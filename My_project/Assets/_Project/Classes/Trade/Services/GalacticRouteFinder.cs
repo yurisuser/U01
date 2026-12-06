@@ -3,46 +3,49 @@ using _Project.Scripts.Galaxy.Data;
 
 namespace _Project.Trade
 {
-    /// <summary>Поиск кратчайшего числа прыжков между системами по HyperlinkEdge с кэшем.</summary>
+    /// <summary>Поиск кратчайшего числа прыжков по links, хранящимся у систем, с кэшем.</summary>
     public static class GalacticRouteFinder
     {
         private static readonly Dictionary<(int, int), int> Cache = new();
         private static readonly Dictionary<(int, int), int[]> PathCache = new();
 
         /// <summary>Возвращает число прыжков между системами, либо -1 если пути нет.</summary>
-        public static int GetHops(int fromSystem, int toSystem, HyperlinkEdge[] edges, int systemsCount)
+        public static int GetHops(int fromSystem, int toSystem, StarSys[] galaxy)
         {
             if (fromSystem == toSystem)
                 return 0;
-            if (fromSystem < 0 || toSystem < 0 || systemsCount <= 0)
+            if (galaxy == null || fromSystem < 0 || toSystem < 0 ||
+                fromSystem >= galaxy.Length || toSystem >= galaxy.Length || galaxy.Length == 0)
                 return -1;
+
+            EnsureCache(galaxy);
 
             var key = NormalizeKey(fromSystem, toSystem);
             if (Cache.TryGetValue(key, out var cached))
                 return cached;
 
-            var adj = BuildAdjacency(edges, systemsCount);
-            int hops = Bfs(fromSystem, toSystem, adj);
+            int hops = Bfs(fromSystem, toSystem, _adjacency);
             Cache[key] = hops;
             return hops;
         }
 
         /// <summary>Возвращает путь по системам (включая start/target), либо null если пути нет.</summary>
-        public static List<int> GetPath(int fromSystem, int toSystem, HyperlinkEdge[] edges, int systemsCount)
+        public static List<int> GetPath(int fromSystem, int toSystem, StarSys[] galaxy)
         {
-            if (fromSystem < 0 || toSystem < 0 || systemsCount <= 0)
+            if (galaxy == null || fromSystem < 0 || toSystem < 0 || galaxy.Length == 0)
                 return null;
-            if (fromSystem >= systemsCount || toSystem >= systemsCount)
+            if (fromSystem >= galaxy.Length || toSystem >= galaxy.Length)
                 return null;
             if (fromSystem == toSystem)
                 return new List<int> { fromSystem };
+
+            EnsureCache(galaxy);
 
             var key = (fromSystem, toSystem);
             if (PathCache.TryGetValue(key, out var cached))
                 return new List<int>(cached);
 
-            var adj = BuildAdjacency(edges, systemsCount);
-            var path = BfsPath(fromSystem, toSystem, adj);
+            var path = BfsPath(fromSystem, toSystem, _adjacency);
             if (path != null)
                 PathCache[key] = path.ToArray();
 
@@ -54,25 +57,66 @@ namespace _Project.Trade
             return a <= b ? (a, b) : (b, a);
         }
 
-        private static List<int>[] BuildAdjacency(HyperlinkEdge[] edges, int systemsCount)
+        private static List<int>[] _adjacency;
+        private static StarSys[] _cachedGalaxy;
+        private static int _cachedGalaxySignature;
+
+        private static void EnsureCache(StarSys[] galaxy)
         {
-            var list = new List<int>[systemsCount];
-            for (int i = 0; i < systemsCount; i++)
+            int signature = ComputeLinksSignature(galaxy);
+            if (ReferenceEquals(_cachedGalaxy, galaxy) && _cachedGalaxySignature == signature && _adjacency != null)
+                return;
+
+            Cache.Clear();
+            PathCache.Clear();
+            _adjacency = BuildAdjacency(galaxy);
+            _cachedGalaxy = galaxy;
+            _cachedGalaxySignature = signature;
+        }
+
+        private static List<int>[] BuildAdjacency(StarSys[] galaxy)
+        {
+            var list = new List<int>[galaxy.Length];
+            for (int i = 0; i < galaxy.Length; i++)
                 list[i] = new List<int>(4);
 
-            if (edges != null)
+            for (int i = 0; i < galaxy.Length; i++)
             {
-                for (int i = 0; i < edges.Length; i++)
+                var links = galaxy[i].links;
+                if (links == null)
+                    continue;
+
+                for (int j = 0; j < links.Length; j++)
                 {
-                    var e = edges[i];
-                    if (e.A < 0 || e.A >= systemsCount || e.B < 0 || e.B >= systemsCount)
+                    int target = links[j];
+                    if (target < 0 || target >= galaxy.Length || target == i)
                         continue;
-                    list[e.A].Add(e.B);
-                    list[e.B].Add(e.A);
+                    if (!list[i].Contains(target))
+                        list[i].Add(target);
                 }
             }
 
             return list;
+        }
+
+        private static int ComputeLinksSignature(StarSys[] galaxy)
+        {
+            unchecked
+            {
+                int hash = 17;
+                for (int i = 0; i < galaxy.Length; i++)
+                {
+                    var links = galaxy[i].links;
+                    hash = hash * 31 + (links?.Length ?? 0);
+                    if (links == null)
+                        continue;
+
+                    for (int j = 0; j < links.Length; j++)
+                        hash = hash * 31 + links[j];
+                }
+
+                return hash;
+            }
         }
 
         private static int Bfs(int start, int target, List<int>[] adj)

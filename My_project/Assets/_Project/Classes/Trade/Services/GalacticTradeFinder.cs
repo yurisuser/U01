@@ -12,15 +12,15 @@ namespace _Project.Trade
         private const int DefaultMaxResults = 10; // Дефолтный размер выборки лучших кандидатов.
         private const int DefaultMaxHops = 6; // Дефолтный лимит хопов для маршрутов поиска.
         private static readonly object AdjacencyCacheLock = new object(); // Общий lock для кэша графа гиперлинков.
-        private static HyperlinkEdge[] _cachedAdjacencyEdges; // Последний массив ребер, под который построен adjacency.
+        private static StarSys[] _cachedAdjacencyGalaxy; // Последняя галактика, под которую построен adjacency.
         private static int _cachedAdjacencySystemsCount = -1; // Размер галактики, соответствующий кэшированному графу.
+        private static int _cachedAdjacencyLinksSignature; // Сигнатура локальных links.
         private static List<int>[] _cachedAdjacency; // Read-only граф соседей для переиспользования в hot path.
 
         // --- Пайплайн: хардкор в начале файла ---
         private sealed class PipelineContext // Общий контекст прохода через стадии поиска.
         {
             public StarSys[] Galaxy;
-            public HyperlinkEdge[] Edges;
             public int SystemsCount;
             public int CurrentSystemIndex;
             public int MaxResults;
@@ -108,13 +108,12 @@ namespace _Project.Trade
         /// </summary>
         public static List<GalacticTradeCandidate> FindCandidates(
             StarSys[] galaxy,
-            HyperlinkEdge[] edges,
             float avgYield,
             int currentSystemIndex,
             int maxResults = DefaultMaxResults,
             int maxHops = DefaultMaxHops)
         {
-            if (!TryCreateContext(galaxy, edges, avgYield, currentSystemIndex, maxResults, maxHops, out var context))
+            if (!TryCreateContext(galaxy, avgYield, currentSystemIndex, maxResults, maxHops, out var context))
                 return new List<GalacticTradeCandidate>(); // Вход невалиден или в 1-hop нет доступных систем.
 
             BuildSystemPairs(context);     // Стадия 1: готовим пары систем.
@@ -131,7 +130,6 @@ namespace _Project.Trade
         /// </summary>
         public static bool TryFindBestCandidate(
             StarSys[] galaxy,
-            HyperlinkEdge[] edges,
             float avgYield,
             int currentSystemIndex,
             out GalacticTradeCandidate bestCandidate,
@@ -147,7 +145,7 @@ namespace _Project.Trade
                 normalizedCurrent = 0; // Фоллбек на 0-ю систему, если индекс вне диапазона.
 
             bool oneHopMode = maxHops == 1;
-            List<int>[] adjacency = oneHopMode ? GetAdjacencyCached(edges, systemsCount) : null;
+            List<int>[] adjacency = oneHopMode ? GetAdjacencyCached(galaxy) : null;
             if (oneHopMode && (adjacency == null || adjacency[normalizedCurrent].Count == 0))
                 return false; // В радиусе 1 перехода нет систем-кандидатов.
 
@@ -200,13 +198,13 @@ namespace _Project.Trade
                         if (buyerSys == sellerSys)
                             continue; // Продавец и покупатель не могут быть в одной системе.
 
-                        int hopsSellerToBuyer = GalacticRouteFinder.GetHops(sellerSys, buyerSys, edges, systemsCount);
+                        int hopsSellerToBuyer = GalacticRouteFinder.GetHops(sellerSys, buyerSys, galaxy);
                         if (hopsSellerToBuyer < 0)
                             continue; // Нет маршрута seller -> buyer.
                         if (maxHops >= 0 && hopsSellerToBuyer > maxHops)
                             continue; // Превышен лимит хопов seller -> buyer.
 
-                        int hopsToSeller = GalacticRouteFinder.GetHops(normalizedCurrent, sellerSys, edges, systemsCount);
+                        int hopsToSeller = GalacticRouteFinder.GetHops(normalizedCurrent, sellerSys, galaxy);
                         if (hopsToSeller < 0)
                             continue; // Нет маршрута current -> seller.
                         if (maxHops >= 0 && hopsToSeller > maxHops)
@@ -231,7 +229,6 @@ namespace _Project.Trade
 
         private static bool TryCreateContext(
             StarSys[] galaxy,
-            HyperlinkEdge[] edges,
             float avgYield,
             int currentSystemIndex,
             int maxResults,
@@ -248,14 +245,13 @@ namespace _Project.Trade
                 normalizedCurrent = 0; // Фоллбек на 0-ю систему, если индекс вне диапазона.
 
             bool oneHopMode = maxHops == 1;
-            List<int>[] adjacency = oneHopMode ? GetAdjacencyCached(edges, systemsCount) : null;
+            List<int>[] adjacency = oneHopMode ? GetAdjacencyCached(galaxy) : null;
             if (oneHopMode && (adjacency == null || adjacency[normalizedCurrent].Count == 0))
                 return false; // В радиусе 1 перехода нет систем-кандидатов.
 
             context = new PipelineContext
             {
                 Galaxy = galaxy,
-                Edges = edges,
                 SystemsCount = systemsCount,
                 CurrentSystemIndex = normalizedCurrent,
                 MaxResults = maxResults,
@@ -344,13 +340,13 @@ namespace _Project.Trade
                 return true;
             }
 
-            hopsSellerToBuyer = GalacticRouteFinder.GetHops(sellerSys, buyerSys, context.Edges, context.SystemsCount);
+            hopsSellerToBuyer = GalacticRouteFinder.GetHops(sellerSys, buyerSys, context.Galaxy);
             if (hopsSellerToBuyer < 0)
                 return false; // Нет маршрута seller -> buyer.
             if (context.MaxHops >= 0 && hopsSellerToBuyer > context.MaxHops)
                 return false; // Превышен лимит хопов seller -> buyer.
 
-            hopsToSeller = GalacticRouteFinder.GetHops(context.CurrentSystemIndex, sellerSys, context.Edges, context.SystemsCount);
+            hopsToSeller = GalacticRouteFinder.GetHops(context.CurrentSystemIndex, sellerSys, context.Galaxy);
             if (hopsToSeller < 0)
                 return false; // Нет маршрута current -> seller.
             if (context.MaxHops >= 0 && hopsToSeller > context.MaxHops)
@@ -454,43 +450,73 @@ namespace _Project.Trade
                 result.RemoveRange(maxResults, result.Count - maxResults); // Оставляем только top-N.
         }
 
-        private static List<int>[] BuildAdjacency(HyperlinkEdge[] edges, int systemsCount)
+        private static List<int>[] BuildAdjacency(StarSys[] galaxy)
         {
-            var adjacency = new List<int>[systemsCount];
-            for (int i = 0; i < systemsCount; i++)
+            var adjacency = new List<int>[galaxy.Length];
+            for (int i = 0; i < galaxy.Length; i++)
                 adjacency[i] = new List<int>(4);
 
-            if (edges == null)
-                return adjacency;
-
-            for (int i = 0; i < edges.Length; i++)
+            for (int i = 0; i < galaxy.Length; i++)
             {
-                var edge = edges[i];
-                if (edge.A < 0 || edge.A >= systemsCount || edge.B < 0 || edge.B >= systemsCount || edge.A == edge.B)
+                var links = galaxy[i].links;
+                if (links == null)
                     continue;
 
-                adjacency[edge.A].Add(edge.B);
-                adjacency[edge.B].Add(edge.A);
+                for (int j = 0; j < links.Length; j++)
+                {
+                    int target = links[j];
+                    if (target < 0 || target >= galaxy.Length || target == i)
+                        continue;
+                    if (!adjacency[i].Contains(target))
+                        adjacency[i].Add(target);
+                }
             }
 
             return adjacency;
         }
 
-        private static List<int>[] GetAdjacencyCached(HyperlinkEdge[] edges, int systemsCount)
+        private static List<int>[] GetAdjacencyCached(StarSys[] galaxy)
         {
+            int systemsCount = galaxy?.Length ?? 0;
+            int linksSignature = ComputeLinksSignature(galaxy);
             lock (AdjacencyCacheLock)
             {
                 if (_cachedAdjacency != null &&
-                    ReferenceEquals(_cachedAdjacencyEdges, edges) &&
-                    _cachedAdjacencySystemsCount == systemsCount)
+                    ReferenceEquals(_cachedAdjacencyGalaxy, galaxy) &&
+                    _cachedAdjacencySystemsCount == systemsCount &&
+                    _cachedAdjacencyLinksSignature == linksSignature)
                 {
-                    return _cachedAdjacency; // Переиспользуем уже построенный граф для того же массива ребер.
+                    return _cachedAdjacency; // Переиспользуем индекс для той же версии links.
                 }
 
-                _cachedAdjacency = BuildAdjacency(edges, systemsCount);
-                _cachedAdjacencyEdges = edges;
+                _cachedAdjacency = BuildAdjacency(galaxy ?? System.Array.Empty<StarSys>());
+                _cachedAdjacencyGalaxy = galaxy;
                 _cachedAdjacencySystemsCount = systemsCount;
+                _cachedAdjacencyLinksSignature = linksSignature;
                 return _cachedAdjacency;
+            }
+        }
+
+        private static int ComputeLinksSignature(StarSys[] galaxy)
+        {
+            unchecked
+            {
+                int hash = 17;
+                if (galaxy == null)
+                    return hash;
+
+                for (int i = 0; i < galaxy.Length; i++)
+                {
+                    var links = galaxy[i].links;
+                    hash = hash * 31 + (links?.Length ?? 0);
+                    if (links == null)
+                        continue;
+
+                    for (int j = 0; j < links.Length; j++)
+                        hash = hash * 31 + links[j];
+                }
+
+                return hash;
             }
         }
 

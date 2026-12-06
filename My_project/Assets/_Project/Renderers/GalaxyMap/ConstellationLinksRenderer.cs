@@ -32,7 +32,7 @@ namespace _Project.Scripts.GalaxyMap.Runtime
         [SerializeField] private Camera targetCamera;
 
         private readonly List<LineRenderer> _lines = new();
-        private readonly List<HyperlinkEdge> _lineEdges = new();
+        private readonly List<RenderEdge> _lineEdges = new();
         private readonly List<float> _lineWidthScales = new();
         private GameStateService _state;
         private Material _runtimeMaterial;
@@ -41,6 +41,18 @@ namespace _Project.Scripts.GalaxyMap.Runtime
         private bool _useHyperlinkColoring;
         private bool _useFractionColoring;
         private Color[] _constellationColors;
+
+        private readonly struct RenderEdge
+        {
+            public readonly int A;
+            public readonly int B;
+
+            public RenderEdge(int a, int b)
+            {
+                A = a;
+                B = b;
+            }
+        }
 
         internal float ConstellationSaturation => constellationSaturation;
         internal float ConstellationValue => constellationValue;
@@ -336,7 +348,7 @@ namespace _Project.Scripts.GalaxyMap.Runtime
                 line.SetPosition(0, aPos);
                 line.SetPosition(1, bPos);
                 _lines.Add(line);
-                _lineEdges.Add(new HyperlinkEdge(aIndex, bIndex));
+                _lineEdges.Add(new RenderEdge(aIndex, bIndex));
                 _lineWidthScales.Add(1f);
                     ApplyLineColor(line, aIndex, bIndex, false);
                 return;
@@ -369,7 +381,7 @@ namespace _Project.Scripts.GalaxyMap.Runtime
                 line.SetPosition(0, start);
                 line.SetPosition(1, end);
                 _lines.Add(line);
-                _lineEdges.Add(new HyperlinkEdge(aIndex, bIndex));
+                _lineEdges.Add(new RenderEdge(aIndex, bIndex));
                 _lineWidthScales.Add(interLinkWidthMultiplier);
                 ApplyLineColor(line, aIndex, bIndex, true);
             }

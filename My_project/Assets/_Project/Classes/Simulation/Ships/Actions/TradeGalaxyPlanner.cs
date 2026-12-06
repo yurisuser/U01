@@ -41,13 +41,11 @@ namespace _Project.Scripts.Simulation.Ships
                 return false;
 
             var galaxy = gameState.Galaxy;
-            var edges = gameState.HyperlinkEdges;
-            if (galaxy == null || galaxy.Length == 0 || edges == null)
+            if (galaxy == null || galaxy.Length == 0)
                 return false;
 
             if (!GalacticTradeFinder.TryFindBestCandidate(
                 galaxy,
-                edges,
                 avgYield: 0f,
                 currentSystemIndex: currentSystemIndex,
                 out candidate,
@@ -65,8 +63,7 @@ namespace _Project.Scripts.Simulation.Ships
                 return;
 
             var galaxy = gameState.Galaxy;
-            var edges = gameState.HyperlinkEdges;
-            if (galaxy == null || galaxy.Length == 0 || edges == null)
+            if (galaxy == null || galaxy.Length == 0)
                 return;
 
             if (!TryResolveTradeAnchorData(
@@ -85,8 +82,8 @@ namespace _Project.Scripts.Simulation.Ships
             if (continuum == null)
                 return;
 
-            var pathToSeller = GalacticRouteFinder.GetPath(currentSystemIndex, candidate.SellerSystemIndex, edges, galaxy.Length);
-            var pathSellerToBuyer = GalacticRouteFinder.GetPath(candidate.SellerSystemIndex, candidate.BuyerSystemIndex, edges, galaxy.Length);
+            var pathToSeller = GalacticRouteFinder.GetPath(currentSystemIndex, candidate.SellerSystemIndex, galaxy);
+            var pathSellerToBuyer = GalacticRouteFinder.GetPath(candidate.SellerSystemIndex, candidate.BuyerSystemIndex, galaxy);
             if (!TryBuildRouteSteps(pathToSeller, continuum, out var toSellerSteps))
                 return;
             if (!TryBuildRouteSteps(pathSellerToBuyer, continuum, out var sellerToBuyerSteps))

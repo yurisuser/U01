@@ -1,7 +1,6 @@
 using System;
 using _Project.Scripts.Core;
 using _Project.Scripts.Galaxy.Data;
-using _Project.Scripts.Galaxy.Generation;
 using _Project.Scripts.Simulation.Continuum;
 using _Project.Scripts.Simulation.Global.Debug;
 using _Project.Scripts.Core.GameState.GameStateMembers;
@@ -12,7 +11,6 @@ namespace _Project.Scripts.Core.GameState
     public sealed class GameStateService
     {
         private StarSys[] _galaxy = Array.Empty<StarSys>(); // Массив всех систем галактики (основной mutable state).
-        private HyperlinkEdge[] _hyperlinkEdges = Array.Empty<HyperlinkEdge>(); // Кэш графа гиперсвязей между системами.
         private int[][] _constellationList = Array.Empty<int[]>(); // Группировка систем по созвездиям.
         private ERunMode _runMode = ERunMode.Paused; // Фактический режим симуляции, который сейчас исполняет ядро.
         private ERunMode _requestedRunMode = ERunMode.Paused; // Желаемый режим от UI (может применяться на границе хода).
@@ -40,7 +38,6 @@ namespace _Project.Scripts.Core.GameState
         public ERunMode RunMode => _runMode; // Публичный read-only доступ к фактическому run mode.
         public ERunMode RequestedRunMode => _requestedRunMode; // Публичный read-only доступ к запрошенному run mode.
         public StarSys[] Galaxy => _galaxy; // Публичный доступ к массиву систем.
-        public HyperlinkEdge[] HyperlinkEdges => _hyperlinkEdges; // Публичный доступ к графу гиперсвязей.
         public int[][] ConstellationList => _constellationList; // Публичный доступ к списку созвездий.
         public int SelectedSystemIndex => _selectedService.SelectedSystemService.SelectedSystemIndex; // Индекс системы, выбранной в UI (галактическая карта).
         public int ActiveLocalSystemIndex => _activeLocalSystemIndex; // Индекс системы, активной для локальной симуляции.
@@ -91,8 +88,7 @@ namespace _Project.Scripts.Core.GameState
             _selectedService.SelectedSystemService.OnGalaxySet(_galaxy); // Нормализуем текущий selected index.
             if (_activeLocalSystemIndex >= _galaxy.Length)
                 _activeLocalSystemIndex = -1; // Если галактика пересоздана и индекс вышел за границы.
-            _hyperlinkEdges = ConstellationCreator.BuildHyperlinkEdges(_galaxy); // Пересчитываем граф переходов.
-            ContinuumService.Instance?.EnsureZones(this); // Перестраиваем зоны континуума под новый граф.
+            ContinuumService.Instance?.EnsureZones(this); // Перестраиваем зоны по links систем.
             NotifyChanged(); // Отдаем единое уведомление о смене state.
         }
 

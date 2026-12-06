@@ -17,8 +17,8 @@ namespace _Project.Scripts.Simulation.Continuum
 
         private readonly List<ContinuumTransit> _transits = new(32); // Активные прыжки
         private readonly Dictionary<int, List<ContinuumZone>> _zonesBySystem = new(); // Зоны на систему
-        private int _cachedGalaxyVersion = -1; // Кэш для пересчёта зон
-        private int _cachedHyperEdgeCount = -1;
+        private int _cachedGalaxyVersion = -1; // Длина массива галактики для кэша зон.
+        private int _cachedLinksSignature = 0; // Сигнатура локальных links, из которых построены зоны.
 
         public IReadOnlyList<ContinuumTransit> Transits => _transits;
         public IReadOnlyDictionary<int, List<ContinuumZone>> ZonesBySystem => _zonesBySystem;
@@ -111,62 +111,73 @@ namespace _Project.Scripts.Simulation.Continuum
         public void EnsureZones(GameStateService gameState)
         {
             var galaxy = gameState?.Galaxy;
-            var edges = gameState?.HyperlinkEdges;
-
-            if (galaxy == null || galaxy.Length == 0 || edges == null)
+            if (galaxy == null || galaxy.Length == 0)
                 return;
 
             lock (_sync)
             {
                 int version = galaxy.Length;
-                int edgesCount = edges.Length;
-                if (version == _cachedGalaxyVersion && edgesCount == _cachedHyperEdgeCount)
+                int linksSignature = ComputeLinksSignature(galaxy);
+                if (version == _cachedGalaxyVersion && linksSignature == _cachedLinksSignature)
                     return;
 
-                RebuildZones(galaxy, edges);
+                RebuildZones(galaxy);
                 _cachedGalaxyVersion = version;
-                _cachedHyperEdgeCount = edgesCount;
+                _cachedLinksSignature = linksSignature;
             }
         }
 
-        private void RebuildZones(StarSys[] galaxy, HyperlinkEdge[] edges)
+        private void RebuildZones(StarSys[] galaxy)
         {
             _zonesBySystem.Clear();
 
-            for (int i = 0; i < edges.Length; i++)
+            for (int fromIndex = 0; fromIndex < galaxy.Length; fromIndex++)
             {
-                var edge = edges[i];
-                if (!IsValidSystemIndex(edge.A, galaxy) || !IsValidSystemIndex(edge.B, galaxy))
+                var links = galaxy[fromIndex].links;
+                if (links == null || links.Length == 0)
                     continue;
 
-                var sysA = galaxy[edge.A];
-                var sysB = galaxy[edge.B];
+                var sysA = galaxy[fromIndex];
+                for (int linkIndex = 0; linkIndex < links.Length; linkIndex++)
+                {
+                    int targetIndex = links[linkIndex];
+                    if (!IsValidSystemIndex(targetIndex, galaxy) || targetIndex == fromIndex)
+                        continue;
 
-                Vector3 dirAB = (sysB.GalaxyPosition - sysA.GalaxyPosition).normalized;
-                Vector3 dirBA = -dirAB;
+                    var sysB = galaxy[targetIndex];
+                    Vector3 direction = (sysB.GalaxyPosition - sysA.GalaxyPosition).normalized;
+                    if (direction.sqrMagnitude <= 0.0001f)
+                        continue;
 
-                float radiusA = ComputeZoneRadius(sysA);
-                float radiusB = ComputeZoneRadius(sysB);
+                    var zone = new ContinuumZone(
+                        fromIndex,
+                        targetIndex,
+                        direction * ComputeZoneOffset(sysA),
+                        ComputeZoneRadius(sysA),
+                        direction);
 
-                float offsetA = ComputeZoneOffset(sysA);
-                float offsetB = ComputeZoneOffset(sysB);
+                    AddZone(fromIndex, zone);
+                }
+            }
+        }
 
-                var zoneA = new ContinuumZone(
-                    edge.A,
-                    edge.B,
-                    dirAB * offsetA,
-                    radiusA,
-                    dirAB);
+        private static int ComputeLinksSignature(StarSys[] galaxy)
+        {
+            unchecked
+            {
+                int hash = 17;
+                for (int i = 0; i < galaxy.Length; i++)
+                {
+                    var links = galaxy[i].links;
+                    hash = hash * 31 + (links?.Length ?? 0);
+                    if (links == null)
+                        continue;
 
-                var zoneB = new ContinuumZone(
-                    edge.B,
-                    edge.A,
-                    dirBA * offsetB,
-                    radiusB,
-                    dirBA);
+                    for (int j = 0; j < links.Length; j++)
+                        hash = hash * 31 + links[j];
+                }
 
-                AddZone(edge.A, zoneA);
-                AddZone(edge.B, zoneB);
+                return hash;
             }
         }
 
