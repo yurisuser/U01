@@ -4,6 +4,7 @@ using _Project.Scripts.Core.GameState;
 using _Project.Scripts.Galaxy.Data;
 using _Project.Prefabs; // prefab catalog access
 using UnityEngine;
+using SettingsService = _Project.Scripts.Core.SettingsService;
 #if UNITY_EDITOR
 using UnityEditor;
 #endif
@@ -61,6 +62,7 @@ namespace _Project.Scripts.GalaxyMap.Runtime
         private void OnEnable()
         {
             _state = GameBootstrap.GameState;
+            SettingsService.Instance.Changed += OnStateChanged;
             if (_state != null)
             {
                 _state.StateChanged += OnStateChanged;
@@ -70,6 +72,7 @@ namespace _Project.Scripts.GalaxyMap.Runtime
 
         private void OnDisable()
         {
+            SettingsService.Instance.Changed -= OnStateChanged;
             if (_state != null)
                 _state.StateChanged -= OnStateChanged;
             _state = null;
@@ -124,25 +127,25 @@ namespace _Project.Scripts.GalaxyMap.Runtime
                 return;
 
             var galaxy = _state.Galaxy;
-            bool coloringChanged = _lastUseHyperlinkColoring != _state.UseHyperlinkColoring
-                                   || _lastUseFractionColoring != _state.UseFractionColoring
-                                   || _lastUseSecurityColoring != _state.UseSecurityColoring;
+            bool coloringChanged = _lastUseHyperlinkColoring != SettingsService.Instance.UseHyperlinkColoring
+                                   || _lastUseFractionColoring != SettingsService.Instance.UseFractionColoring
+                                   || _lastUseSecurityColoring != SettingsService.Instance.UseSecurityColoring;
 
             if (_currentGalaxy != galaxy)
             {
                 Render(galaxy, clearBefore: true);
                 _currentGalaxy = galaxy;
-                _lastUseHyperlinkColoring = _state.UseHyperlinkColoring;
-                _lastUseFractionColoring = _state.UseFractionColoring;
-                _lastUseSecurityColoring = _state.UseSecurityColoring;
+                _lastUseHyperlinkColoring = SettingsService.Instance.UseHyperlinkColoring;
+                _lastUseFractionColoring = SettingsService.Instance.UseFractionColoring;
+                _lastUseSecurityColoring = SettingsService.Instance.UseSecurityColoring;
                 return;
             }
 
             if (coloringChanged)
             {
-                _lastUseHyperlinkColoring = _state.UseHyperlinkColoring;
-                _lastUseFractionColoring = _state.UseFractionColoring;
-                _lastUseSecurityColoring = _state.UseSecurityColoring;
+                _lastUseHyperlinkColoring = SettingsService.Instance.UseHyperlinkColoring;
+                _lastUseFractionColoring = SettingsService.Instance.UseFractionColoring;
+                _lastUseSecurityColoring = SettingsService.Instance.UseSecurityColoring;
                 RefreshSpawnedColors();
             }
         }
@@ -190,9 +193,9 @@ namespace _Project.Scripts.GalaxyMap.Runtime
             _currentGalaxy = systems;
             if (_state != null)
             {
-                _lastUseHyperlinkColoring = _state.UseHyperlinkColoring;
-                _lastUseFractionColoring = _state.UseFractionColoring;
-                _lastUseSecurityColoring = _state.UseSecurityColoring;
+                _lastUseHyperlinkColoring = SettingsService.Instance.UseHyperlinkColoring;
+                _lastUseFractionColoring = SettingsService.Instance.UseFractionColoring;
+                _lastUseSecurityColoring = SettingsService.Instance.UseSecurityColoring;
             }
         }
 

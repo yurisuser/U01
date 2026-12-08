@@ -1,3 +1,4 @@
+using System;
 using UnityEngine;
 
 namespace _Project.Scripts.Core
@@ -15,6 +16,8 @@ namespace _Project.Scripts.Core
         private bool _useHyperlinkColoring;
         private bool _useFractionColoring;
         private bool _useSecurityColoring;
+
+        public event Action Changed; // Уведомляем представления после сохранения настройки.
 
         public static SettingsService Instance
         {
@@ -49,9 +52,7 @@ namespace _Project.Scripts.Core
             PlayerPrefs.SetInt(ShowHyperlinksKey, show ? 1 : 0);
             PlayerPrefs.Save();
 
-            var gameState = GameBootstrap.GameState;
-            if (gameState != null)
-                gameState.ApplyShowHyperlinks(show);
+            Changed?.Invoke();
         }
 
         public void SetUseHyperlinkColoring(bool use)
@@ -63,9 +64,7 @@ namespace _Project.Scripts.Core
             PlayerPrefs.SetInt(UseHyperlinkColoringKey, use ? 1 : 0);
             PlayerPrefs.Save();
 
-            var gameState = GameBootstrap.GameState;
-            if (gameState != null)
-                gameState.ApplyUseHyperlinkColoring(use);
+            Changed?.Invoke();
         }
 
         public void SetUseFractionColoring(bool use)
@@ -77,9 +76,7 @@ namespace _Project.Scripts.Core
             PlayerPrefs.SetInt(UseFractionColoringKey, use ? 1 : 0);
             PlayerPrefs.Save();
 
-            var gameState = GameBootstrap.GameState;
-            if (gameState != null)
-                gameState.ApplyUseFractionColoring(use);
+            Changed?.Invoke();
         }
 
         public void SetUseSecurityColoring(bool use)
@@ -91,9 +88,7 @@ namespace _Project.Scripts.Core
             PlayerPrefs.SetInt(UseSecurityColoringKey, use ? 1 : 0);
             PlayerPrefs.Save();
 
-            var gameState = GameBootstrap.GameState;
-            if (gameState != null)
-                gameState.ApplyUseSecurityColoring(use);
+            Changed?.Invoke();
         }
     }
 }

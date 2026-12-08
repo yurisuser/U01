@@ -47,6 +47,7 @@ namespace _Project.Scripts.UI
             _state = GameBootstrap.GameState;
             if (_state != null)
                 _state.StateChanged += OnStateChanged;
+            SettingsService.Instance.Changed += OnStateChanged;
 
             _onClick = OnLinkClicked;
             _linkButton?.UnregisterCallback(_onClick);
@@ -78,6 +79,7 @@ namespace _Project.Scripts.UI
 
         private void OnDisable()
         {
+            SettingsService.Instance.Changed -= OnStateChanged;
             if (_state != null)
                 _state.StateChanged -= OnStateChanged;
             _state = null;
@@ -230,9 +232,14 @@ namespace _Project.Scripts.UI
         private void OnFractionsClicked(ClickEvent evt)
         {
             var settings = SettingsService.Instance;
+            if (settings.UseSecurityColoring)
+            {
+                settings.SetUseFractionColoring(true); // В Security фракции уже включены для линий.
+                settings.SetUseSecurityColoring(false); // Оставляем раскраску фракций для звёзд.
+                return;
+            }
+
             bool newValue = !settings.UseFractionColoring;
-            if (newValue == false && _state != null && _state.UseSecurityColoring)
-                return; // В режиме Security гиперлинии должны оставаться в цветах фракций.
             settings.SetUseFractionColoring(newValue);
             if (newValue && settings.UseHyperlinkColoring)
                 settings.SetUseHyperlinkColoring(false);
@@ -277,7 +284,7 @@ namespace _Project.Scripts.UI
             }
 
             if (_linkLabel != null)
-                _linkLabel.style.color = _state.ShowHyperlinks ? linkOnColor : linkOffColor;
+                _linkLabel.style.color = SettingsService.Instance.ShowHyperlinks ? linkOnColor : linkOffColor;
         }
 
         private void RefreshFractionsVisual()
@@ -293,7 +300,7 @@ namespace _Project.Scripts.UI
             }
 
             if (_fractionsLabel != null)
-                _fractionsLabel.style.color = _state.UseFractionColoring ? linkOnColor : linkOffColor;
+                _fractionsLabel.style.color = SettingsService.Instance.UseFractionColoring ? linkOnColor : linkOffColor;
         }
 
         private void RefreshConstellationsVisual()
@@ -309,7 +316,7 @@ namespace _Project.Scripts.UI
             }
 
             if (_constellationsLabel != null)
-                _constellationsLabel.style.color = _state.UseHyperlinkColoring ? linkOnColor : linkOffColor;
+                _constellationsLabel.style.color = SettingsService.Instance.UseHyperlinkColoring ? linkOnColor : linkOffColor;
         }
 
         private void RefreshSecurityVisual()
@@ -325,7 +332,7 @@ namespace _Project.Scripts.UI
             }
 
             if (_securityLabel != null)
-                _securityLabel.style.color = _state.UseSecurityColoring ? linkOnColor : linkOffColor;
+                _securityLabel.style.color = SettingsService.Instance.UseSecurityColoring ? linkOnColor : linkOffColor;
         }
 
         private void RefreshTurnVisual()

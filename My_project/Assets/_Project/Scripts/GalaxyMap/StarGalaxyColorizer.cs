@@ -33,6 +33,7 @@ namespace _Project.Scripts.GalaxyMap.Runtime
         private void OnEnable()
         {
             _state = GameBootstrap.GameState;
+            SettingsService.Instance.Changed += OnStateChanged;
             if (_state != null)
                 _state.StateChanged += OnStateChanged;
 
@@ -42,6 +43,7 @@ namespace _Project.Scripts.GalaxyMap.Runtime
 
         private void OnDisable()
         {
+            SettingsService.Instance.Changed -= OnStateChanged;
             if (_state != null)
                 _state.StateChanged -= OnStateChanged;
             _state = null;
@@ -82,21 +84,21 @@ namespace _Project.Scripts.GalaxyMap.Runtime
             if (_systemIndex < 0 || _systemIndex >= systems.Length)
                 return;
 
-            if (_state.UseSecurityColoring)
+            if (SettingsService.Instance.UseSecurityColoring)
             {
                 var securityLevel = Mathf.Clamp01(systems[_systemIndex].SecurityLevel);
                 ApplyToRenderers(GetSecurityColor(securityLevel));
                 return;
             }
 
-            bool coloringOn = _state.UseHyperlinkColoring || _state.UseFractionColoring;
+            bool coloringOn = SettingsService.Instance.UseHyperlinkColoring || SettingsService.Instance.UseFractionColoring;
             if (!coloringOn)
             {
                 ClearRendererOverrides();
                 return;
             }
 
-            bool useFractionColoring = _state.UseFractionColoring;
+            bool useFractionColoring = SettingsService.Instance.UseFractionColoring;
             if (_links)
             {
                 _constellationColors = _links.GetConstellationColors();
@@ -119,8 +121,8 @@ namespace _Project.Scripts.GalaxyMap.Runtime
             var finalColor = GalaxyMapColorProvider.GetSystemColor(
                 systems,
                 _systemIndex,
-                _state.UseHyperlinkColoring,
-                _state.UseFractionColoring,
+                SettingsService.Instance.UseHyperlinkColoring,
+                SettingsService.Instance.UseFractionColoring,
                 _constellationColors,
                 colorSettings.ConstellationSaturation,
                 colorSettings.ConstellationValue,

@@ -15,10 +15,6 @@ namespace _Project.Scripts.Core.GameState
         private ERunMode _requestedRunMode = ERunMode.Paused; // Желаемый режим от UI (может применяться на границе хода).
         private readonly SelectedService _selectedService = new SelectedService(); // Сервис текущего выбора в UI.
         private int _activeLocalSystemIndex = -1; // Система, которая реально тикается локальным пайплайном (SystemMap).
-        private bool _showHyperlinks = true; // Флаг показа гиперлинков в представлении.
-        private bool _useHyperlinkColoring = true; // Флаг раскраски по гиперлинкам.
-        private bool _useFractionColoring = true; // Флаг раскраски по фракциям.
-        private bool _useSecurityColoring; // Флаг раскраски по уровню безопасности.
         private int _currentTurnNumber; // Текущий номер игрового хода (день глобальной симуляции).
         private Func<bool> _waitGlobalIdle; // Колбэк ожидания idle у global worker (handshake выбора системы).
         private ERunMode _runModeBeforeSelection = ERunMode.Paused; // Режим до входа в handshake выбора системы.
@@ -26,24 +22,12 @@ namespace _Project.Scripts.Core.GameState
 
         public event Action StateChanged; // Уведомление для UI/логики о смене состояния.
 
-        public GameStateService()
-        {
-            _showHyperlinks = SettingsService.Instance.ShowHyperlinks;
-            _useHyperlinkColoring = SettingsService.Instance.UseHyperlinkColoring;
-            _useFractionColoring = SettingsService.Instance.UseFractionColoring;
-            _useSecurityColoring = SettingsService.Instance.UseSecurityColoring;
-        }
-
         public ERunMode RunMode => _runMode; // Публичный read-only доступ к фактическому run mode.
         public ERunMode RequestedRunMode => _requestedRunMode; // Публичный read-only доступ к запрошенному run mode.
         public StarSys[] Galaxy => _galaxy; // Публичный доступ к массиву систем.
         public int[][] ConstellationList => _constellationList; // Публичный доступ к списку созвездий.
         public int SelectedSystemIndex => _selectedService.SelectedSystemService.SelectedSystemIndex; // Индекс системы, выбранной в UI (галактическая карта).
         public int ActiveLocalSystemIndex => _activeLocalSystemIndex; // Индекс системы, активной для локальной симуляции.
-        public bool ShowHyperlinks => _showHyperlinks; // UI-флаг показа гиперлинков.
-        public bool UseHyperlinkColoring => _useHyperlinkColoring; // UI-флаг раскраски по гиперлинкам.
-        public bool UseFractionColoring => _useFractionColoring; // UI-флаг раскраски по фракциям.
-        public bool UseSecurityColoring => _useSecurityColoring; // UI-флаг раскраски по security level.
         public int CurrentTurnNumber => _currentTurnNumber; // Текущий номер хода для UI.
         /// <summary>Сервис выбора объекта.</summary>
         public SelectedService SelectedService => _selectedService;
@@ -93,42 +77,6 @@ namespace _Project.Scripts.Core.GameState
         internal void SetConstellationList(int[][] list)
         {
             _constellationList = list ?? Array.Empty<int[]>(); // Обновляем кэш созвездий.
-        }
-
-        internal void ApplyShowHyperlinks(bool show)
-        {
-            if (_showHyperlinks == show)
-                return; // Игнорируем noop.
-
-            _showHyperlinks = show;
-            NotifyChanged(); // Уведомляем UI.
-        }
-
-        internal void ApplyUseHyperlinkColoring(bool use)
-        {
-            if (_useHyperlinkColoring == use)
-                return; // Игнорируем noop.
-
-            _useHyperlinkColoring = use;
-            NotifyChanged(); // Уведомляем UI.
-        }
-
-        internal void ApplyUseFractionColoring(bool use)
-        {
-            if (_useFractionColoring == use)
-                return; // Игнорируем noop.
-
-            _useFractionColoring = use;
-            NotifyChanged(); // Уведомляем UI.
-        }
-
-        internal void ApplyUseSecurityColoring(bool use)
-        {
-            if (_useSecurityColoring == use)
-                return; // Игнорируем noop.
-
-            _useSecurityColoring = use;
-            NotifyChanged(); // Уведомляем UI.
         }
 
         internal void ApplyCurrentTurnNumber(int currentTurnNumber)

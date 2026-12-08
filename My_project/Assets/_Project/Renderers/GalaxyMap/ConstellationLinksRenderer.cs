@@ -41,6 +41,7 @@ namespace _Project.Scripts.GalaxyMap.Runtime
         private bool _useHyperlinkColoring;
         private bool _useFractionColoring;
         private Color[] _constellationColors;
+        private bool _constellationColorsUseFractionColoring;
 
         private readonly struct RenderEdge
         {
@@ -64,7 +65,8 @@ namespace _Project.Scripts.GalaxyMap.Runtime
 
         internal Color[] GetConstellationColors()
         {
-            if (_constellationColors == null && _renderedGalaxy != null)
+            if (_renderedGalaxy != null && (_constellationColors == null ||
+                _constellationColorsUseFractionColoring != SettingsService.Instance.UseFractionColoring))
                 BuildConstellationColors();
             return _constellationColors;
         }
@@ -84,16 +86,18 @@ namespace _Project.Scripts.GalaxyMap.Runtime
         private void OnEnable()
         {
             _state = GameBootstrap.GameState;
+            SettingsService.Instance.Changed += OnStateChanged;
             if (_state != null)
             {
                 _state.StateChanged += OnStateChanged;
-                _lastShowHyperlinks = _state.ShowHyperlinks;
+                _lastShowHyperlinks = SettingsService.Instance.ShowHyperlinks;
                 OnStateChanged();
             }
         }
 
         private void OnDisable()
         {
+            SettingsService.Instance.Changed -= OnStateChanged;
             if (_state != null)
                 _state.StateChanged -= OnStateChanged;
             _state = null;
@@ -107,12 +111,12 @@ namespace _Project.Scripts.GalaxyMap.Runtime
 
         private void OnStateChanged()
         {
-            if (_state != null && !_state.ShowHyperlinks)
+            if (_state != null && !SettingsService.Instance.ShowHyperlinks)
             {
                 SetLinesVisible(false);
-                _useHyperlinkColoring = _state.UseHyperlinkColoring;
-                _useFractionColoring = _state.UseFractionColoring;
-                _lastShowHyperlinks = _state.ShowHyperlinks;
+                _useHyperlinkColoring = SettingsService.Instance.UseHyperlinkColoring;
+                _useFractionColoring = SettingsService.Instance.UseFractionColoring;
+                _lastShowHyperlinks = SettingsService.Instance.ShowHyperlinks;
                 return;
             }
 
@@ -120,10 +124,10 @@ namespace _Project.Scripts.GalaxyMap.Runtime
                 return;
 
             SetLinesVisible(true);
-            bool showChanged = _lastShowHyperlinks != _state.ShowHyperlinks;
-            _lastShowHyperlinks = _state.ShowHyperlinks;
-            bool newColoring = _state.UseHyperlinkColoring;
-            bool newFractions = _state.UseFractionColoring;
+            bool showChanged = _lastShowHyperlinks != SettingsService.Instance.ShowHyperlinks;
+            _lastShowHyperlinks = SettingsService.Instance.ShowHyperlinks;
+            bool newColoring = SettingsService.Instance.UseHyperlinkColoring;
+            bool newFractions = SettingsService.Instance.UseFractionColoring;
             if (_renderedGalaxy != _state.Galaxy)
             {
                 _useHyperlinkColoring = newColoring;
@@ -158,8 +162,8 @@ namespace _Project.Scripts.GalaxyMap.Runtime
             var edgeSet = new HashSet<long>();
 
             _renderedGalaxy = systems;
-            _useHyperlinkColoring = _state != null && _state.UseHyperlinkColoring;
-            _useFractionColoring = _state != null && _state.UseFractionColoring;
+            _useHyperlinkColoring = _state != null && SettingsService.Instance.UseHyperlinkColoring;
+            _useFractionColoring = _state != null && SettingsService.Instance.UseFractionColoring;
             BuildConstellationColors();
 
             for (int i = 0; i < systems.Length; i++)
@@ -433,9 +437,10 @@ namespace _Project.Scripts.GalaxyMap.Runtime
 
         private void BuildConstellationColors()
         {
+            _constellationColorsUseFractionColoring = SettingsService.Instance.UseFractionColoring;
             _constellationColors = GalaxyMapColorProvider.BuildConstellationColors(
                 _renderedGalaxy,
-                _useFractionColoring,
+                _constellationColorsUseFractionColoring,
                 constellationSaturation,
                 constellationValue,
                 constellationAlpha,
