@@ -3,6 +3,7 @@ using _Project.Scripts.Ships;
 using _Project.Scripts.Const;
 using _Project.Scripts.Simulation.Continuum;
 using _Project.Scripts.Simulation.Core;
+using _Project.Scripts.Simulation.Jump;
 using _Project.Scripts.Simulation.Ships;
 using _Project.Scripts.Simulation.Ships.Movement;
 using _Project.Scripts.Simulation.AI;
@@ -150,12 +151,12 @@ namespace _Project.Scripts.Simulation.Global.Stages.Movement
                 toSystemIndex < 0 || toSystemIndex >= galaxy.Length)
                 return false; // Некорректные индексы систем.
 
-            if (!service.TryGetZone(fromSystemIndex, toSystemIndex, out var zone))
-                return false; // Между системами нет зоны перехода.
+            if (!JumpPoint.TryCreate(galaxy, fromSystemIndex, toSystemIndex, out var jumpPoint))
+                return false; // Между системами нет jump point.
 
-            float distance = Vector3.Distance(ship.Position, zone.Center);
-            if (distance > zone.Radius)
-                return false; // Корабль ещё не дошёл до зоны.
+            float distance = Vector3.Distance(ship.Position, jumpPoint.Center);
+            if (distance > jumpPoint.Radius)
+                return false; // Корабль ещё не дошёл до jump point.
 
             ships.RemoveAt(shipIndex);
             var transit = service.CreateTransit(ship, fromSystemIndex, toSystemIndex, galaxy);

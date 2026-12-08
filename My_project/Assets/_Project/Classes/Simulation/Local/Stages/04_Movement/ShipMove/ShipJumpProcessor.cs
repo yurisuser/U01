@@ -2,6 +2,7 @@ using System.Collections.Generic;
 using UnityEngine;
 using _Project.Scripts.Ships;
 using _Project.Scripts.Simulation.Continuum;
+using _Project.Scripts.Simulation.Jump;
 using _Project.Scripts.Simulation.Ships;
 
 namespace _Project.Scripts.Simulation.Local.Stages.Movement
@@ -25,12 +26,12 @@ namespace _Project.Scripts.Simulation.Local.Stages.Movement
             if (galaxy == null || fromIndex < 0 || fromIndex >= galaxy.Length || toIndex < 0 || toIndex >= galaxy.Length)
                 return false; // Некорректные индексы систем.
 
-            if (!service.TryGetZone(fromIndex, toIndex, out var zone))
-                return false; // Нет зоны перехода между системами.
+            if (!JumpPoint.TryCreate(galaxy, fromIndex, toIndex, out var jumpPoint))
+                return false; // Нет jump point между системами.
 
-            float distance = Vector3.Distance(ship.Position, zone.Center);
-            if (distance > zone.Radius)
-                return false; // Корабль еще не вошел в зону jump.
+            float distance = Vector3.Distance(ship.Position, jumpPoint.Center);
+            if (distance > jumpPoint.Radius)
+                return false; // Корабль еще не вошел в jump point.
 
             ships.RemoveAt(index); // Убираем корабль из локального списка системы.
 

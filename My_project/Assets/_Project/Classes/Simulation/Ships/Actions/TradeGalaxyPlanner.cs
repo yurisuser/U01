@@ -3,7 +3,7 @@ using _Project.Scripts.Const;
 using _Project.Scripts.Core.GameState;
 using _Project.Scripts.Galaxy.Data;
 using _Project.Scripts.Ships;
-using _Project.Scripts.Simulation.Continuum;
+using _Project.Scripts.Simulation.Jump;
 using _Project.Trade;
 
 namespace _Project.Scripts.Simulation.Ships
@@ -14,12 +14,14 @@ namespace _Project.Scripts.Simulation.Ships
         private readonly struct RouteStep
         {
             public readonly int ToSystemIndex;
-            public readonly UnityEngine.Vector3 ZoneCenter;
+            public readonly UnityEngine.Vector3 JumpPointCenter;
+            public readonly float JumpPointRadius;
 
-            public RouteStep(int toSystemIndex, in UnityEngine.Vector3 zoneCenter)
+            public RouteStep(int toSystemIndex, in UnityEngine.Vector3 jumpPointCenter, float jumpPointRadius)
             {
                 ToSystemIndex = toSystemIndex;
-                ZoneCenter = zoneCenter;
+                JumpPointCenter = jumpPointCenter;
+                JumpPointRadius = jumpPointRadius;
             }
         }
 
@@ -78,15 +80,11 @@ namespace _Project.Scripts.Simulation.Ships
                 return; // Не удалось собрать валидные опорные данные маршрута.
             }
 
-            var continuum = ContinuumService.Instance;
-            if (continuum == null)
-                return;
-
             var pathToSeller = GalacticRouteFinder.GetPath(currentSystemIndex, candidate.SellerSystemIndex, galaxy);
             var pathSellerToBuyer = GalacticRouteFinder.GetPath(candidate.SellerSystemIndex, candidate.BuyerSystemIndex, galaxy);
-            if (!TryBuildRouteSteps(pathToSeller, continuum, out var toSellerSteps))
+            if (!TryBuildRouteSteps(pathToSeller, galaxy, out var toSellerSteps))
                 return;
-            if (!TryBuildRouteSteps(pathSellerToBuyer, continuum, out var sellerToBuyerSteps))
+            if (!TryBuildRouteSteps(pathSellerToBuyer, galaxy, out var sellerToBuyerSteps))
                 return;
 
             int amount = FitToCargo(candidate.Amount, ship.Cargo.Capacity, ship.Cargo.Used);
@@ -138,7 +136,7 @@ namespace _Project.Scripts.Simulation.Ships
             return true;
         }
 
-        private static bool TryBuildRouteSteps(List<int> path, ContinuumService continuum, out List<RouteStep> steps)
+        private static bool TryBuildRouteSteps(List<int> path, StarSys[] galaxy, out List<RouteStep> steps)
         {
             steps = new List<RouteStep>(4);
             if (path == null || path.Count == 0)
@@ -150,10 +148,10 @@ namespace _Project.Scripts.Simulation.Ships
             {
                 int from = path[i];
                 int to = path[i + 1];
-                if (!continuum.TryGetZone(from, to, out var zone))
+                if (!JumpPoint.TryCreate(galaxy, from, to, out var jumpPoint))
                     return false;
 
-                steps.Add(new RouteStep(to, zone.Center));
+                steps.Add(new RouteStep(to, jumpPoint.Center, jumpPoint.Radius));
             }
 
             return true;
@@ -170,8 +168,8 @@ namespace _Project.Scripts.Simulation.Ships
                 var step = steps[i];
                 ship.TaskState.PushTask(ShipTaskBuilder.JumpToSystem(step.ToSystemIndex));
                 ship.TaskState.PushTask(ShipTaskBuilder.MoveToPosition(
-                    step.ZoneCenter,
-                    ContinuumConsts.EntryZoneRadius,
+                    step.JumpPointCenter,
+                    step.JumpPointRadius,
                     keepSpeed: true));
             }
         }

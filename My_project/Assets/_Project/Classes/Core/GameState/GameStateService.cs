@@ -1,7 +1,6 @@
 using System;
 using _Project.Scripts.Core;
 using _Project.Scripts.Galaxy.Data;
-using _Project.Scripts.Simulation.Continuum;
 using _Project.Scripts.Simulation.Global.Debug;
 using _Project.Scripts.Core.GameState.GameStateMembers;
 
@@ -88,7 +87,6 @@ namespace _Project.Scripts.Core.GameState
             _selectedService.SelectedSystemService.OnGalaxySet(_galaxy); // Нормализуем текущий selected index.
             if (_activeLocalSystemIndex >= _galaxy.Length)
                 _activeLocalSystemIndex = -1; // Если галактика пересоздана и индекс вышел за границы.
-            ContinuumService.Instance?.EnsureZones(this); // Перестраиваем зоны по links систем.
             NotifyChanged(); // Отдаем единое уведомление о смене state.
         }
 

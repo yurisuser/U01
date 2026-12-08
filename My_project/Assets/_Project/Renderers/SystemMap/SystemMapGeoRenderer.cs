@@ -5,9 +5,10 @@ using _Project.Scripts.Core;
 using _Project.Scripts.Core.GameState.GameStateMembers.SelectedObj;
 using _Project.Scripts.Galaxy.Data;
 using _Project.Scripts.Selection;
-using _Project.Scripts.Simulation.Continuum;
+using _Project.Scripts.Simulation.Jump;
 using _Project.Scripts.GalaxyMap.Runtime;
 using UnityEngine;
+using UnityEngine.Serialization;
 
 namespace _Project.Scripts.SystemMap
 {
@@ -22,7 +23,7 @@ namespace _Project.Scripts.SystemMap
         [SerializeField] private Material orbitMaterial;
         [SerializeField] private Color planetOrbitColor = new(0.6f, 0.8f, 1f, 0.35f);
         [SerializeField] private Color moonOrbitColor = new(1f, 1f, 1f, 0.18f);
-        [SerializeField] private Color continuumZoneColor = new(0.3f, 0.9f, 1f, 0.45f);
+        [SerializeField, FormerlySerializedAs("continuumZoneColor")] private Color jumpPointColor = new(0.3f, 0.9f, 1f, 0.45f);
 
         [Header("Orbit geometry")]
         private int segments = 128;
@@ -43,10 +44,10 @@ namespace _Project.Scripts.SystemMap
         private Transform _moonOrbitsRoot;
         private Transform _planetsRoot;
         private Transform _deadZoneRoot;
-        private Transform _continuumZonesRoot;
+        private Transform _jumpPointsRoot;
 
         private readonly List<LineRenderer> _allOrbitLines = new();
-        private readonly List<LineRenderer> _continuumLines = new();
+        private readonly List<LineRenderer> _jumpPointLines = new();
         private float _starScaleOverride = 1f;
         private float _planetScaleOverride = 1f;
         private float _moonScaleOverride = 1f;
@@ -65,7 +66,7 @@ namespace _Project.Scripts.SystemMap
                 _moonOrbitsRoot = CreateRoot("MoonOrbits", _layerRoot);
                 _planetsRoot = CreateRoot("Planets", _layerRoot);
                 _deadZoneRoot = CreateRoot("DeadZones", _layerRoot);
-                _continuumZonesRoot = CreateRoot("ContinuumZones", _layerRoot);
+                _jumpPointsRoot = CreateRoot("JumpPoints", _layerRoot);
             }
 
             EnsureMaterial();
@@ -81,7 +82,7 @@ namespace _Project.Scripts.SystemMap
             DrawStar(system);
             DrawDeadZones();
             DrawPlanetsAndMoons(system);
-            DrawContinuumZones();
+            DrawJumpPoints();
             UpdateLineWidthsImmediate();
         }
 
@@ -266,13 +267,13 @@ namespace _Project.Scripts.SystemMap
         private void ClearAll()
         {
             _allOrbitLines.Clear();
-            _continuumLines.Clear();
+            _jumpPointLines.Clear();
             ClearChildren(_starRoot);
             ClearChildren(_planetOrbitsRoot);
             ClearChildren(_moonOrbitsRoot);
             ClearChildren(_planetsRoot);
             ClearChildren(_deadZoneRoot);
-            ClearChildren(_continuumZonesRoot);
+            ClearChildren(_jumpPointsRoot);
         }
 
         private static void ClearChildren(Transform target)
@@ -357,40 +358,39 @@ namespace _Project.Scripts.SystemMap
             return lr;
         }
 
-        private void DrawContinuumZones()
+        private void DrawJumpPoints()
         {
-            if (_continuumZonesRoot == null || orbitMaterial == null)
+            if (_jumpPointsRoot == null || orbitMaterial == null)
                 return;
 
-            ClearChildren(_continuumZonesRoot);
-            _continuumLines.Clear();
+            ClearChildren(_jumpPointsRoot);
+            _jumpPointLines.Clear();
 
-            var svc = ContinuumService.Instance;
             var gameState = GameBootstrap.GameState;
-            if (svc == null || gameState == null)
+            if (gameState == null)
                 return;
 
             int sysIndex = gameState.SelectedSystemIndex;
-            if (sysIndex < 0)
+            var galaxy = gameState.Galaxy;
+            if (galaxy == null || sysIndex < 0 || sysIndex >= galaxy.Length)
                 return;
 
             // гарантия, что зоны посчитаны (если SetGalaxy уже вызывал EnsureZones, этот вызов быструю)
-            svc.EnsureZones(gameState);
-
-            if (!svc.ZonesBySystem.TryGetValue(sysIndex, out var zones) || zones == null)
+            var links = galaxy[sysIndex].links;
+            if (links == null)
                 return;
 
-            var galaxy = gameState.Galaxy;
-
-            for (int i = 0; i < zones.Count; i++)
+            for (int i = 0; i < links.Length; i++)
             {
-                var zone = zones[i];
-                var color = continuumZoneColor;
-                if (galaxy != null && GalaxyMapColorProvider.TryGetSystemFractionColor(galaxy, zone.TargetSystemIndex, continuumZoneColor.a, out var fracColor))
+                if (!JumpPoint.TryCreate(galaxy, sysIndex, links[i], out var jumpPoint))
+                    continue;
+
+                var color = jumpPointColor;
+                if (GalaxyMapColorProvider.TryGetSystemFractionColor(galaxy, jumpPoint.TargetSystemIndex, jumpPointColor.a, out var fracColor))
                     color = fracColor;
 
-                var line = CreateCircle(_continuumZonesRoot, zone.Center, zone.Radius, color);
-                _continuumLines.Add(line);
+                var line = CreateCircle(_jumpPointsRoot, jumpPoint.Center, jumpPoint.Radius, color);
+                _jumpPointLines.Add(line);
                 _allOrbitLines.Add(line); // ширина линий обновляется вместе с орбитами
             }
         }

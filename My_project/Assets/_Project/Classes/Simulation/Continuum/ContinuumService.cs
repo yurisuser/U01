@@ -5,23 +5,20 @@ using _Project.Scripts.Galaxy.Data;
 using _Project.Scripts.Ships;
 using _Project.Scripts.Simulation;
 using _Project.Scripts.Simulation.Core;
+using _Project.Scripts.Simulation.Jump;
 using UnityEngine;
 
 namespace _Project.Scripts.Simulation.Continuum
 {
-    /// <summary>Сервис Continuum: хранит зоны и активные транзиты, тикается в глобальной симуляции.</summary>
+    /// <summary>Сервис Continuum: хранит активные транзиты и тикается в глобальной симуляции.</summary>
     public sealed class ContinuumService
     {
         public static ContinuumService Instance { get; private set; }
-        private readonly object _sync = new object(); // Единый lock для транзитов и зон континуума.
+        private readonly object _sync = new object(); // Единый lock для транзитов.
 
-        private readonly List<ContinuumTransit> _transits = new(32); // Активные прыжки
-        private readonly Dictionary<int, List<ContinuumZone>> _zonesBySystem = new(); // Зоны на систему
-        private int _cachedGalaxyVersion = -1; // Длина массива галактики для кэша зон.
-        private int _cachedLinksSignature = 0; // Сигнатура локальных links, из которых построены зоны.
+        private readonly List<ContinuumTransit> _transits = new(32); // Активные прыжки.
 
         public IReadOnlyList<ContinuumTransit> Transits => _transits;
-        public IReadOnlyDictionary<int, List<ContinuumZone>> ZonesBySystem => _zonesBySystem;
 
         public ContinuumService()
         {
@@ -33,8 +30,6 @@ namespace _Project.Scripts.Simulation.Continuum
         {
             if (context.IsPaused || context.GameState == null)
                 return;
-
-            EnsureZones(context.GameState);
 
             lock (_sync)
             {
@@ -72,10 +67,9 @@ namespace _Project.Scripts.Simulation.Continuum
                 IsValidSystemIndex(fromSystemIndex, galaxy) &&
                 IsValidSystemIndex(toSystemIndex, galaxy))
             {
-                var dir = (galaxy[toSystemIndex].GalaxyPosition - galaxy[fromSystemIndex].GalaxyPosition).normalized;
-                if (dir.sqrMagnitude > 0.0001f)
+                if (JumpPoint.TryCreate(galaxy, fromSystemIndex, toSystemIndex, out var jumpPoint))
                 {
-                    ship.Rotation = Quaternion.LookRotation(dir);
+                    ship.Rotation = Quaternion.LookRotation(jumpPoint.Direction);
                     ship.CurrentSpeed = ShipSpeed.GetWarpSpeed(in ship);
                 }
             }
@@ -85,125 +79,6 @@ namespace _Project.Scripts.Simulation.Continuum
                 fromSystemIndex,
                 toSystemIndex,
                 ContinuumConsts.JumpDurationTurns);
-        }
-
-        public bool TryGetZone(int fromSystemIndex, int toSystemIndex, out ContinuumZone zone)
-        {
-            zone = default;
-            lock (_sync)
-            {
-                if (_zonesBySystem.TryGetValue(fromSystemIndex, out var list))
-                {
-                    for (int i = 0; i < list.Count; i++)
-                    {
-                        if (list[i].TargetSystemIndex == toSystemIndex)
-                        {
-                            zone = list[i];
-                            return true;
-                        }
-                    }
-                }
-            }
-            return false;
-        }
-
-        /// <summary>Пересчитать зоны, если изменилась галактика или список гиперлинков.</summary>
-        public void EnsureZones(GameStateService gameState)
-        {
-            var galaxy = gameState?.Galaxy;
-            if (galaxy == null || galaxy.Length == 0)
-                return;
-
-            lock (_sync)
-            {
-                int version = galaxy.Length;
-                int linksSignature = ComputeLinksSignature(galaxy);
-                if (version == _cachedGalaxyVersion && linksSignature == _cachedLinksSignature)
-                    return;
-
-                RebuildZones(galaxy);
-                _cachedGalaxyVersion = version;
-                _cachedLinksSignature = linksSignature;
-            }
-        }
-
-        private void RebuildZones(StarSys[] galaxy)
-        {
-            _zonesBySystem.Clear();
-
-            for (int fromIndex = 0; fromIndex < galaxy.Length; fromIndex++)
-            {
-                var links = galaxy[fromIndex].links;
-                if (links == null || links.Length == 0)
-                    continue;
-
-                var sysA = galaxy[fromIndex];
-                for (int linkIndex = 0; linkIndex < links.Length; linkIndex++)
-                {
-                    int targetIndex = links[linkIndex];
-                    if (!IsValidSystemIndex(targetIndex, galaxy) || targetIndex == fromIndex)
-                        continue;
-
-                    var sysB = galaxy[targetIndex];
-                    Vector3 direction = (sysB.GalaxyPosition - sysA.GalaxyPosition).normalized;
-                    if (direction.sqrMagnitude <= 0.0001f)
-                        continue;
-
-                    var zone = new ContinuumZone(
-                        fromIndex,
-                        targetIndex,
-                        direction * ComputeZoneOffset(sysA),
-                        ComputeZoneRadius(sysA),
-                        direction);
-
-                    AddZone(fromIndex, zone);
-                }
-            }
-        }
-
-        private static int ComputeLinksSignature(StarSys[] galaxy)
-        {
-            unchecked
-            {
-                int hash = 17;
-                for (int i = 0; i < galaxy.Length; i++)
-                {
-                    var links = galaxy[i].links;
-                    hash = hash * 31 + (links?.Length ?? 0);
-                    if (links == null)
-                        continue;
-
-                    for (int j = 0; j < links.Length; j++)
-                        hash = hash * 31 + links[j];
-                }
-
-                return hash;
-            }
-        }
-
-        private void AddZone(int systemIndex, in ContinuumZone zone)
-        {
-            if (!_zonesBySystem.TryGetValue(systemIndex, out var list))
-            {
-                list = new List<ContinuumZone>(4);
-                _zonesBySystem[systemIndex] = list;
-            }
-
-            list.Add(zone);
-        }
-
-        private static float ComputeZoneRadius(in StarSys system)
-        {
-            // Радиус зоны берём минимум из константы и радиуса последней орбиты/звезды
-            return ContinuumConsts.EntryZoneRadius;
-        }
-
-        private static float ComputeZoneOffset(in StarSys system)
-        {
-            // Орбиты — фиксированные слоты 1..OrbitSlots, даже если планет нет.
-            float outerOrbitUnits = StarSysemConstants.OrbitSlots * StarSysemConstants.PlanetOrbitUnit;
-            float starRadius = system.Star.radius;
-            return Mathf.Max(outerOrbitUnits, starRadius) + ContinuumConsts.EntryZoneOffset;
         }
 
         private static bool IsValidSystemIndex(int index, StarSys[] galaxy)
@@ -248,7 +123,7 @@ namespace _Project.Scripts.Simulation.Continuum
             if (orbits != null && orbits.Length >= orbitIndex && orbits[orbitIndex - 1] > 0f)
                 return orbits[orbitIndex - 1] * StarSysemConstants.PlanetOrbitUnit;
 
-            return Mathf.Max(system.Star.radius, ContinuumConsts.EntryZoneOffset * orbitIndex);
+            return Mathf.Max(system.Star.radius, ContinuumConsts.JumpPointOffset * orbitIndex);
         }
     }
 }
