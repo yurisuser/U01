@@ -3,7 +3,6 @@ using _Project.Scripts.Ships;
 using _Project.Scripts.Const;
 using _Project.Scripts.Simulation.Continuum;
 using _Project.Scripts.Simulation.Core;
-using _Project.Scripts.Simulation.Jump;
 using _Project.Scripts.Simulation.Ships;
 using _Project.Scripts.Simulation.Ships.Movement;
 using _Project.Scripts.Simulation.AI;
@@ -14,6 +13,8 @@ namespace _Project.Scripts.Simulation.Global.Stages.Movement
     /// <summary>Глобальное дискретное перемещение: один шаг задачи движения за ход.</summary>
     public sealed class GlobalMovementStage : ISimulationStage
     {
+        private readonly ShipJumpProcessor _jumpProcessor = new(); // Общая обработка прыжка для обеих симуляций.
+
         public void Run(in SimulationStepContext context)
         {
             var gameState = context.GameState;
@@ -42,7 +43,7 @@ namespace _Project.Scripts.Simulation.Global.Stages.Movement
                         continue;
                     }
 
-                    if (TryProcessJump(ref ship, gameState, systemIndex, ships, i))
+                    if (_jumpProcessor.TryProcessJump(ref ship, galaxy, systemIndex, ContinuumService.Instance, ships, i))
                     {
                         i--; // Компенсация RemoveAt при уходе в континуум.
                         continue;
@@ -130,39 +131,5 @@ namespace _Project.Scripts.Simulation.Global.Stages.Movement
             ship.TaskState.Pop();
         }
 
-        private static bool TryProcessJump(
-            ref Ship ship,
-            _Project.Scripts.Core.GameState.GameStateService gameState,
-            int fromSystemIndex,
-            List<Ship> ships,
-            int shipIndex)
-        {
-            if (!ship.TaskState.TryPeek(out var task) || task.Type != EShipTaskType.JumpToSystem)
-                return false; // Верхняя задача не прыжок.
-
-            var service = ContinuumService.Instance;
-            if (service == null)
-                return false; // Сервис континуума не инициализирован.
-
-            int toSystemIndex = task.Params.JumpToSystemParams.TargetSystemIndex;
-            var galaxy = gameState.Galaxy;
-            if (galaxy == null ||
-                fromSystemIndex < 0 || fromSystemIndex >= galaxy.Length ||
-                toSystemIndex < 0 || toSystemIndex >= galaxy.Length)
-                return false; // Некорректные индексы систем.
-
-            if (!JumpPoint.TryCreate(galaxy, fromSystemIndex, toSystemIndex, out var jumpPoint))
-                return false; // Между системами нет jump point.
-
-            float distance = Vector3.Distance(ship.Position, jumpPoint.Center);
-            if (distance > jumpPoint.Radius)
-                return false; // Корабль ещё не дошёл до jump point.
-
-            ships.RemoveAt(shipIndex);
-            var transit = service.CreateTransit(ship, fromSystemIndex, toSystemIndex, galaxy);
-            service.Enqueue(in transit);
-            ship.TaskState.Pop();
-            return true;
-        }
     }
 }

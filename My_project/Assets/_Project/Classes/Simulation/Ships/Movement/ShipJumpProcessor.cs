@@ -1,29 +1,26 @@
 using System.Collections.Generic;
 using UnityEngine;
+using _Project.Scripts.Galaxy.Data;
 using _Project.Scripts.Ships;
 using _Project.Scripts.Simulation.Continuum;
 using _Project.Scripts.Simulation.Jump;
 using _Project.Scripts.Simulation.Ships;
 
-namespace _Project.Scripts.Simulation.Local.Stages.Movement
+namespace _Project.Scripts.Simulation.Ships.Movement
 {
     /// <summary>Обработчик задачи JumpToSystem: удаление из системы и постановка транзита.</summary>
     internal sealed class ShipJumpProcessor
     {
-        public bool TryProcessJump(ref Ship ship, in LocalSimulationContext context, List<Ship> ships, int index)
+        public bool TryProcessJump(ref Ship ship, StarSys[] galaxy, int fromIndex, ContinuumService service, List<Ship> ships, int index)
         {
             if (!ship.TaskState.TryPeek(out var task) || task.Type != EShipTaskType.JumpToSystem)
                 return false; // Верхняя задача не jump.
 
-            var service = ContinuumService.Instance;
-            var gameState = context.GameState;
-            if (service == null || gameState == null)
+            if (service == null || galaxy == null)
                 return false; // Нет сервиса или состояния мира.
 
-            int fromIndex = gameState.ActiveLocalSystemIndex;
             int toIndex = task.Params.JumpToSystemParams.TargetSystemIndex;
-            var galaxy = gameState.Galaxy;
-            if (galaxy == null || fromIndex < 0 || fromIndex >= galaxy.Length || toIndex < 0 || toIndex >= galaxy.Length)
+            if (fromIndex < 0 || fromIndex >= galaxy.Length || toIndex < 0 || toIndex >= galaxy.Length)
                 return false; // Некорректные индексы систем.
 
             if (!JumpPoint.TryCreate(galaxy, fromIndex, toIndex, out var jumpPoint))

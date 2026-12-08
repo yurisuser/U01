@@ -1,4 +1,5 @@
 using UnityEngine;
+using _Project.Scripts.Simulation.Continuum;
 using _Project.Scripts.Simulation.Ships.Movement;
 
 namespace _Project.Scripts.Simulation.Local.Stages.Movement
@@ -28,7 +29,7 @@ namespace _Project.Scripts.Simulation.Local.Stages.Movement
                     continue;
                 }
 
-                if (_jumpProcessor.TryProcessJump(ref ship, in context, ships, i))
+                if (_jumpProcessor.TryProcessJump(ref ship, context.GameState?.Galaxy, context.GameState?.ActiveLocalSystemIndex ?? -1, ContinuumService.Instance, ships, i))
                 {
                     i--; // RemoveAt сдвинул хвост списка.
                     continue;
