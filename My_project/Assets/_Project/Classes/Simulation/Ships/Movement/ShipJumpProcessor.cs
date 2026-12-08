@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using UnityEngine;
+using _Project.Scripts.Const;
 using _Project.Scripts.Galaxy.Data;
 using _Project.Scripts.Ships;
 using _Project.Scripts.Simulation.Continuum;
@@ -30,11 +31,11 @@ namespace _Project.Scripts.Simulation.Ships.Movement
             if (distance > jumpPoint.Radius)
                 return false; // Корабль еще не вошел в jump point.
 
-            ships.RemoveAt(index); // Убираем корабль из локального списка системы.
-
-            var transit = service.CreateTransit(ship, fromIndex, toIndex, galaxy);
+            ship.Rotation = Quaternion.LookRotation(jumpPoint.Direction);
+            ship.CurrentSpeed = ShipSpeed.GetWarpSpeed(in ship);
+            var transit = ContinuumTransit.Create(ship, fromIndex, toIndex, ContinuumConsts.JumpDurationTurns);
             service.Enqueue(in transit); // Передаем владение кораблем континууму.
-
+            ships.RemoveAt(index); // Убираем корабль из списка системы после постановки транзита.
             ship.TaskState.Pop(); // Jump-задача выполнена.
             return true;
         }

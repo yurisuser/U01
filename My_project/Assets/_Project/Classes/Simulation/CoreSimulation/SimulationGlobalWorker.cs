@@ -18,7 +18,7 @@ namespace _Project.Scripts.Simulation.Core
 
         private readonly GameStateService _gameState; // Общее состояние игры, читается при сборке контекста шага.
         private readonly ISimulationPipeline _globalPipeline; // Глобальный конвейер стадий.
-        private readonly ContinuumService _continuumService; // Глобальный сервис межсистемных транзитов.
+        private readonly ContinuumPipeline _continuumPipeline; // Проход транзитов до глобальной симуляции.
 
         private Thread _thread; // Выделенный поток исполнения глобальной симуляции.
         private bool _running; // Флаг жизненного цикла потока.
@@ -28,7 +28,7 @@ namespace _Project.Scripts.Simulation.Core
         {
             _gameState = gameState;
             _globalPipeline = globalPipeline;
-            _continuumService = continuumService;
+            _continuumPipeline = new ContinuumPipeline(continuumService);
         }
 
         public void Start()
@@ -122,7 +122,7 @@ namespace _Project.Scripts.Simulation.Core
                     item.ActiveSystemIndex,
                     true); // Контекст глобального шага всегда начинается на границе игрового хода.
 
-                _continuumService?.Tick(in context);
+                _continuumPipeline.RunStep(in context);
                 _globalPipeline?.RunStep(in context);
                 GlobalSyncDebugLog.Log("GlobalWorker", "step-end day=" + item.Day);
 

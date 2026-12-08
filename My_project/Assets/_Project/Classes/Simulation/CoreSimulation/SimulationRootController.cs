@@ -83,7 +83,8 @@ namespace _Project.Scripts.Simulation.Core
         {
             int activeSystemIndex = _gameState?.ActiveLocalSystemIndex ?? -1; // Снимок реально активной локальной системы.
             var localCtx = new SimulationStepContext(_gameState, _clock.Day, deltaTime, mode, _eventBus, activeSystemIndex, _localTurnStartPending); // Контекст локального тика.
-            _localPipeline?.RunStep(in localCtx); // Локальный конвейер.
+            lock (_continuumService.SyncRoot)
+                _localPipeline?.RunStep(in localCtx); // Прибытие не меняет систему во время локального шага.
             _localTurnStartPending = false; // Только первый локальный тик после границы считает начало хода.
         }
 
