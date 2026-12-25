@@ -44,7 +44,6 @@ namespace _Project.Scripts.Core.GameState
         public ERunMode RunMode { get; private set; } = ERunMode.Paused;
         public ERunMode RequestedRunMode { get; private set; } = ERunMode.Paused;
         public int CurrentTurnNumber { get; private set; }
-        public bool IsUpdatingWorld { get; internal set; } // Старые обработчики записывают результат в общий мир.
         public double TurnProgress { get; private set; } = 1d; // До первого хода показываем исходное состояние.
         public StarSys[] Galaxy => _galaxy;
         public int[][] ConstellationList => _constellationList;

@@ -2,10 +2,6 @@
 using System;
 using _Project.Items;
 using _Project.Scripts.NPC.Fraction;    // для Fraction
-using _Project.Scripts.Ships.Actions;
-using _Project.Scripts.Ships.Orders;
-using _Project.Scripts.Simulation.Ships;
-using _Project.Scripts.Simulation.AI;
 using _Project.Trade;
 using UnityEngine;                      // для Vector3, Quaternion
 
@@ -27,12 +23,7 @@ namespace _Project.Scripts.Ships
         public ShipWarpState Warp;        // состояние внутрисистемного варпа
         public bool IsActive;             // активен ли корабль в мире
         public InstalledEquip Equipment;  // установленное оборудование корабля
-        public ShipTaskStack TaskState;   // задачи корабля
-        public ShipAction CurrentAction;  // текущее действие (стыковка/торговля и т.д.)
-        public EShipActionFailReason LastActionFailReason; // причина последнего сбоя действия
-        public TopShipOrder TopOrder;     // верхний приказ
         public Cargo Cargo;               // содержимое и вместимость трюма
-        public ShipAiRuntime Ai;          // новое состояние ИИ корабля
 
         public Fraction Owner { get; set; }
         public Thinker.ShipWork Work; // Приказ и обе задачи относятся только к этому снимку.

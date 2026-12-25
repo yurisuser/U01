@@ -17,11 +17,7 @@ public static class TravelForecastVerification
     {
         try
         {
-            var args = Environment.GetCommandLineArgs();
-            int argumentIndex = Array.IndexOf(args, "-u01TravelAssembly");
-            if (argumentIndex < 0 || argumentIndex + 1 >= args.Length)
-                throw new ArgumentException("Missing -u01TravelAssembly argument");
-            Runtime = Assembly.LoadFrom(args[argumentIndex + 1]);
+            Runtime = typeof(_Project.Scripts.Ships.Ship).Assembly;
             ShipType = Runtime.GetType("_Project.Scripts.Ships.Ship", true);
             StatsType = Runtime.GetType("_Project.Scripts.Ships.ShipStats", true);
             MoveType = Runtime.GetType("_Project.Scripts.Simulation.Ships.MoveToPointParams", true);
@@ -62,7 +58,7 @@ public static class TravelForecastVerification
             var coarseShip = Ship(50, 50, 130, 0, 0.2f, 0.001f);
             var coarseMove = Move(1);
             var coarse = Estimate.Invoke(null, new[] { coarseShip, coarseMove, (object)2f });
-            Near(Turns(coarse, "Metric") * 2, ReplayGlobalMetric(coarseShip, coarseMove), 0.0001, "Forecast matches actual global task executor");
+            Near(Turns(coarse, "Metric") * 2, ReplayGlobalMetric(coarseShip, coarseMove), 0.0001, "Forecast matches metric motion at a coarse time step");
             var stoppingMove = Move(1, 0.002f);
             Set(stoppingMove, "KeepSpeed", false);
             var stopping = Compare(Ship(50, 0, 90, 0), stoppingMove);
@@ -102,7 +98,7 @@ public static class TravelForecastVerification
                     throw new Exception("Parallel forecasts differ");
             });
             Check(true, "Parallel forecasts are deterministic");
-            Checks += ShipTravelAiVerification.Run(Runtime);
+            Checks += ShipTravelAiVerification.Run();
             Debug.Log("TRAVEL_VERIFICATION_PASS checks=" + Checks);
             EditorApplication.Exit(0);
         }
@@ -160,23 +156,11 @@ public static class TravelForecastVerification
 
     private static double ReplayGlobalMetric(object ship, object move)
     {
-        var aiType = Runtime.GetType("_Project.Scripts.Simulation.AI.ShipAiRuntime", true);
-            var taskType = Runtime.GetType("_Project.Scripts.Simulation.AI.FlyToPointTask", true);
-        var executionType = Runtime.GetType("_Project.Scripts.Simulation.AI.ShipAiTaskExecution", true);
-        var task = Activator.CreateInstance(taskType, Field(move, "Destination"), Field(move, "Tolerance"), Field(move, "KeepSpeed"));
-        var execution = Activator.CreateInstance(executionType, task);
-        var ai = Activator.CreateInstance(aiType);
-        Set(ai, "TaskExecution", execution);
-        Set(ship, "Ai", ai);
-        var process = Runtime.GetType("_Project.Scripts.Simulation.Global.Stages.Movement.GlobalMovementStage", true)
-            .GetMethod("ProcessMoveTo", BindingFlags.Static | BindingFlags.NonPublic);
-        double elapsed = 0;
+        // Крупный шаг остаётся отдельной проверкой математического прогноза.
         for (int turn = 0; turn < 10000; turn++)
         {
-            if (Arrived(ship, move)) return elapsed;
-            process.Invoke(null, new[] { ship, (object)2f });
-            elapsed += 2;
-            if ((bool)executionType.GetProperty("IsFinished").GetValue(execution)) return elapsed;
+            if (Arrived(ship, move)) return turn * 2;
+            MetricStep.Invoke(null, new[] { ship, move, (object)2f });
         }
         throw new Exception("Global replay exceeded test horizon");
     }
