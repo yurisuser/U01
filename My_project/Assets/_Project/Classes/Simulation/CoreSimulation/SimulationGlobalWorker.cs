@@ -1,159 +1,86 @@
 using System;
-using System.Collections.Generic;
+using System.Runtime.ExceptionServices;
 using System.Threading;
-using _Project.Scripts.Const;
-using _Project.Scripts.Core.GameState;
 using _Project.Scripts.Simulation.Continuum;
-using _Project.Scripts.Simulation.Global.Debug;
 
 namespace _Project.Scripts.Simulation.Core
 {
-    /// <summary>Отдельный поток глобальной симуляции: принимает команды хода и выполняет pipeline вне main thread.</summary>
-    public sealed class SimulationGlobalWorker : IDisposable
+    /// <summary>Один фоновый поток и один расчёт. Следующий ход до приёмки текущего недопустим.</summary>
+    internal sealed class SimulationGlobalWorker : IDisposable
     {
-        private readonly object _queueLock = new object(); // Мьютекс на очередь задач worker-потока.
-        private readonly Queue<WorkItem> _queue = new Queue<WorkItem>(8); // Очередь глобальных шагов, поставленных с main thread.
-        private readonly AutoResetEvent _signal = new AutoResetEvent(false); // Будит поток, когда в очереди появилась новая задача.
-        private readonly ManualResetEventSlim _idle = new ManualResetEventSlim(true); // Сигнал "worker простаивает" для handshake выбора системы.
+        private readonly ISimulationPipeline _global;
+        private readonly ContinuumPipeline _continuum;
+        private readonly AutoResetEvent _start = new(false);
+        private readonly Thread _thread;
+        private SimulationStepContext _context;
+        private ExceptionDispatchInfo _failure;
+        private volatile bool _finished = true;
+        private volatile bool _stopping;
 
-        private readonly GameStateService _gameState; // Общее состояние игры, читается при сборке контекста шага.
-        private readonly ISimulationPipeline _globalPipeline; // Глобальный конвейер стадий.
-        private readonly ContinuumPipeline _continuumPipeline; // Проход транзитов до глобальной симуляции.
-
-        private Thread _thread; // Выделенный поток исполнения глобальной симуляции.
-        private bool _running; // Флаг жизненного цикла потока.
-        private bool _disposed; // Защита от повторного Dispose.
-
-        public SimulationGlobalWorker(GameStateService gameState, ISimulationPipeline globalPipeline, ContinuumService continuumService)
+        public SimulationGlobalWorker(ISimulationPipeline global, ContinuumService continuum)
         {
-            _gameState = gameState;
-            _globalPipeline = globalPipeline;
-            _continuumPipeline = new ContinuumPipeline(continuumService);
-        }
-
-        public void Start()
-        {
-            if (_running)
-                return; // Уже запущено.
-
-            _running = true;
-            _thread = new Thread(ThreadLoop)
-            {
-                IsBackground = true, // Не блокируем завершение процесса.
-                Name = "SimulationGlobalWorker" // Имя для диагностики/профайлера.
-            };
+            _global = global;
+            _continuum = new ContinuumPipeline(continuum);
+            _thread = new Thread(Run) { IsBackground = true, Name = nameof(SimulationGlobalWorker) };
             _thread.Start();
-            GlobalSyncDebugLog.Log("GlobalWorker", "started");
         }
 
-        public void EnqueueRunStep(int day, ERunMode mode, int activeSystemIndex)
+        public void StartTurn(in SimulationStepContext context)
         {
-            if (!_running || _disposed)
-                return; // В остановленном состоянии новые шаги не принимаем.
+            if (_stopping)
+                throw new ObjectDisposedException(nameof(SimulationGlobalWorker));
+            if (!_finished)
+                throw new InvalidOperationException("Предыдущий глобальный расчёт ещё выполняется.");
 
-            int queued;
-            lock (_queueLock)
+            _failure?.Throw();
+            _context = context;
+            _finished = false;
+            _start.Set();
+        }
+
+        // Чтение volatile предшествует обращению к результатам фонового расчёта.
+        public bool IsComplete()
+        {
+            if (!_finished)
+                return false;
+
+            _failure?.Throw(); // Ошибка расчёта не должна выглядеть как вечное ожидание или успех.
+            return true;
+        }
+
+        private void Run()
+        {
+            while (true)
             {
-                _queue.Enqueue(new WorkItem
+                _start.WaitOne();
+                if (_stopping)
+                    return;
+
+                try
                 {
-                    Day = day, // Игровой день, который должен посчитать worker.
-                    Mode = mode, // Режим симуляции на момент постановки шага.
-                    ActiveSystemIndex = activeSystemIndex // Снимок active system на границе хода.
-                });
-                queued = _queue.Count;
+                    _continuum.RunStep(in _context);
+                    _global.RunStep(in _context);
+                }
+                catch (Exception error)
+                {
+                    _failure = ExceptionDispatchInfo.Capture(error);
+                }
+                finally
+                {
+                    _finished = true;
+                }
             }
-
-            _idle.Reset(); // Появилась работа — worker больше не idle.
-            _signal.Set();
-            GlobalSyncDebugLog.Log("GlobalWorker", "enqueue day=" + day + " mode=" + mode + " active=" + activeSystemIndex + " queue=" + queued);
-        }
-
-        public bool WaitForIdle(int timeoutMs)
-        {
-            if (_disposed)
-                return true; // После Dispose считаем worker неактивным.
-
-            if (timeoutMs <= 0)
-                timeoutMs = 1; // Защита от некорректного таймаута.
-
-            bool ok = _idle.Wait(timeoutMs);
-            GlobalSyncDebugLog.Log("GlobalWorker", "wait-idle timeoutMs=" + timeoutMs + " result=" + ok);
-            return ok;
         }
 
         public void Dispose()
         {
-            if (_disposed)
-                return; // Повторный вызов игнорируем.
+            if (_stopping)
+                return;
 
-            _disposed = true;
-            _running = false; // Просим цикл ThreadLoop завершиться.
-            _signal.Set(); // Будим поток, если он ждёт signal.
-
-            var thread = _thread;
-            if (thread != null && thread.IsAlive)
-                thread.Join(1000); // Даем время на мягкую остановку.
-
-            _signal.Dispose();
-            _idle.Dispose();
-            GlobalSyncDebugLog.Log("GlobalWorker", "disposed");
-        }
-
-        private void ThreadLoop()
-        {
-            while (_running)
-            {
-                WorkItem item;
-                if (!TryDequeue(out item))
-                {
-                    _signal.WaitOne(50); // Периодическое ожидание новых задач.
-                    continue;
-                }
-
-                GlobalSyncDebugLog.Log("GlobalWorker", "step-start day=" + item.Day + " mode=" + item.Mode + " active=" + item.ActiveSystemIndex);
-
-                var bus = new SimulationEventBus();
-                var context = new SimulationStepContext(
-                    _gameState,
-                    item.Day,
-                    SimulationConsts.GlobalStepSeconds,
-                    item.Mode,
-                    bus,
-                    item.ActiveSystemIndex,
-                    true); // Контекст глобального шага всегда начинается на границе игрового хода.
-
-                _continuumPipeline.RunStep(in context);
-                _globalPipeline?.RunStep(in context);
-                GlobalSyncDebugLog.Log("GlobalWorker", "step-end day=" + item.Day);
-
-                lock (_queueLock)
-                {
-                    if (_queue.Count == 0)
-                        _idle.Set(); // Очередь пуста, worker вернулся в idle.
-                }
-            }
-        }
-
-        private bool TryDequeue(out WorkItem item)
-        {
-            lock (_queueLock)
-            {
-                if (_queue.Count == 0)
-                {
-                    item = default;
-                    return false; // Нечего исполнять.
-                }
-
-                item = _queue.Dequeue(); // Берём следующую задачу FIFO.
-                return true;
-            }
-        }
-
-        private struct WorkItem
-        {
-            public int Day; // День симуляции для этого глобального шага.
-            public ERunMode Mode; // Режим (Auto/Step/Paused) на момент постановки.
-            public int ActiveSystemIndex; // Индекс активной системы, которую глобал должен пропустить.
+            _stopping = true;
+            _start.Set();
+            _thread.Join(); // Только при остановке игры. Не освобождаем сигнал под работающим потоком.
+            _start.Dispose();
         }
     }
 }

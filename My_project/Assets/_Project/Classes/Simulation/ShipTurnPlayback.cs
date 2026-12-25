@@ -1,0 +1,77 @@
+using System;
+using System.Collections.Generic;
+using _Project.Scripts.Const;
+using _Project.Scripts.Ships;
+using UnityEngine;
+
+namespace _Project.Scripts.Simulation
+{
+    /// <summary>Траектории только показываемой системы. Списки используются повторно в каждом ходу.</summary>
+    internal sealed class ShipTurnPlayback
+    {
+        private readonly List<(Ship source, Vector3 position, Quaternion rotation)> _poses = new();
+        private readonly int[] _ends = new int[SimulationConsts.LocalStepsPerTurn + 1];
+        private readonly Dictionary<Ship, (Ship previous, Ship current)> _views = new();
+        private readonly List<Ship> _previous = new();
+        private readonly List<Ship> _current = new();
+        private int _count;
+        private int _frame = -1;
+
+        public IReadOnlyList<Ship> Previous => _previous;
+        public IReadOnlyList<Ship> Current => _current;
+        public float Interpolation { get; private set; }
+
+        public void Clear()
+        {
+            _poses.Clear();
+            _views.Clear();
+            _previous.Clear();
+            _current.Clear();
+            _count = 0;
+            _frame = -1;
+        }
+
+        // Для каждой точки пути достаточно позиции и поворота. Корабли могут появляться и исчезать.
+        public void Record(List<Ship> ships)
+        {
+            foreach (var ship in ships)
+                _poses.Add((ship, ship.Position, ship.Rotation));
+            _ends[_count++] = _poses.Count;
+        }
+
+        public void Seek(double progress)
+        {
+            double sample = progress * (_count - 1);
+            int next = (int)Math.Ceiling(sample);
+            int previous = Math.Max(0, next - 1);
+            Interpolation = (float)(sample - previous);
+            if (_frame == next)
+                return; // Обе точки прежние, меняется только доля между ними.
+
+            _frame = next;
+            ReadFrame(previous, _previous, false);
+            ReadFrame(next, _current, true);
+        }
+
+        private void ReadFrame(int frame, List<Ship> destination, bool current)
+        {
+            destination.Clear();
+            int first = frame == 0 ? 0 : _ends[frame - 1];
+            for (int i = first; i < _ends[frame]; i++)
+            {
+                var pose = _poses[i];
+                if (!_views.TryGetValue(pose.source, out var pair))
+                {
+                    // Две копии для отрисовки на корабль за ход. Координаты мира при показе не меняются.
+                    pair = (pose.source.Clone(), pose.source.Clone());
+                    _views.Add(pose.source, pair);
+                }
+
+                var view = current ? pair.current : pair.previous;
+                view.Position = pose.position;
+                view.Rotation = pose.rotation;
+                destination.Add(view);
+            }
+        }
+    }
+}

@@ -1,221 +1,139 @@
 using System;
-using _Project.Scripts.Core;
-using _Project.Scripts.Galaxy.Data;
-using _Project.Scripts.Simulation.Global.Debug;
 using _Project.Scripts.Core.GameState.GameStateMembers;
+using _Project.Scripts.Galaxy.Data;
 
 namespace _Project.Scripts.Core.GameState
 {
-    /// <summary>Минимальное состояние игры: режим, галактика и выбранная система.</summary>
+    /// <summary>Состояние игры для интерфейса и расчёта. Переходами управляет TurnController.</summary>
     public sealed class GameStateService
     {
-        private StarSys[] _galaxy = Array.Empty<StarSys>(); // Массив всех систем галактики (основной mutable state).
-        private int[][] _constellationList = Array.Empty<int[]>(); // Группировка систем по созвездиям.
-        private ERunMode _runMode = ERunMode.Paused; // Фактический режим симуляции, который сейчас исполняет ядро.
-        private ERunMode _requestedRunMode = ERunMode.Paused; // Желаемый режим от UI (может применяться на границе хода).
-        private readonly SelectedService _selectedService = new SelectedService(); // Сервис текущего выбора в UI.
-        private int _activeLocalSystemIndex = -1; // Система, которая реально тикается локальным пайплайном (SystemMap).
-        private int _currentTurnNumber; // Текущий номер игрового хода (день глобальной симуляции).
-        private Func<bool> _waitGlobalIdle; // Колбэк ожидания idle у global worker (handshake выбора системы).
-        private ERunMode _runModeBeforeSelection = ERunMode.Paused; // Режим до входа в handshake выбора системы.
-        private bool _selectionHandshakeActive; // Защита от повторного входа в handshake выбора системы.
+        private StarSys[] _galaxy = Array.Empty<StarSys>();
+        private int[][] _constellationList = Array.Empty<int[]>();
+        private readonly SelectedService _selectedService = new SelectedService();
+        private int _activeLocalSystemIndex = -1;
+        private int _requestedLocalSystemIndex = -1;
 
-        public event Action StateChanged; // Уведомление для UI/логики о смене состояния.
+        public event Action StateChanged;
 
-        public ERunMode RunMode => _runMode; // Публичный read-only доступ к фактическому run mode.
-        public ERunMode RequestedRunMode => _requestedRunMode; // Публичный read-only доступ к запрошенному run mode.
-        public StarSys[] Galaxy => _galaxy; // Публичный доступ к массиву систем.
-        public int[][] ConstellationList => _constellationList; // Публичный доступ к списку созвездий.
-        public int SelectedSystemIndex => _selectedService.SelectedSystemService.SelectedSystemIndex; // Индекс системы, выбранной в UI (галактическая карта).
-        public int ActiveLocalSystemIndex => _activeLocalSystemIndex; // Индекс системы, активной для локальной симуляции.
-        public int CurrentTurnNumber => _currentTurnNumber; // Текущий номер хода для UI.
-        /// <summary>Сервис выбора объекта.</summary>
+        public ERunMode RunMode { get; private set; } = ERunMode.Paused;
+        public ERunMode RequestedRunMode { get; private set; } = ERunMode.Paused;
+        public int CurrentTurnNumber { get; private set; }
+        public bool IsUpdatingWorld { get; internal set; } // Старые обработчики записывают результат в общий мир.
+        public double TurnProgress { get; private set; } = 1d; // До первого хода показываем исходное состояние.
+        public StarSys[] Galaxy => _galaxy;
+        public int[][] ConstellationList => _constellationList;
+        public int SelectedSystemIndex => _selectedService.SelectedSystemService.SelectedSystemIndex;
+        public int ActiveLocalSystemIndex => _activeLocalSystemIndex;
         public SelectedService SelectedService => _selectedService;
 
         public StarSys? GetSelectedSystem()
         {
-            return _selectedService.SelectedSystemService.GetSelectedSystem(_galaxy); // Безопасно вернуть выбранную систему или null.
+            return _selectedService.SelectedSystemService.GetSelectedSystem(_galaxy);
         }
 
         public StarSys? GetActiveLocalSystem()
         {
-            if (_galaxy == null || _galaxy.Length == 0)
-                return null;
             if (_activeLocalSystemIndex < 0 || _activeLocalSystemIndex >= _galaxy.Length)
                 return null;
 
             return _galaxy[_activeLocalSystemIndex];
         }
 
+        // Интерфейс меняет только запрос. Контроллер применит его на границе.
         public void SetRequestedRunMode(ERunMode mode)
         {
-            if (_requestedRunMode == mode)
-                return; // Не шлем лишние уведомления при том же режиме.
+            if (RequestedRunMode == mode)
+                return;
 
-            _requestedRunMode = mode;
-            NotifyChanged(); // Уведомляем подписчиков о смене желаемого режима.
+            RequestedRunMode = mode;
+            NotifyChanged();
         }
 
-        public void SetRunMode(ERunMode mode)
+        internal void SetRunMode(ERunMode mode)
         {
-            if (_runMode == mode)
-                return; // Не шлем лишние уведомления при том же режиме.
+            if (RunMode == mode)
+                return;
 
-            _runMode = mode;
-            NotifyChanged(); // Уведомляем подписчиков о смене режима.
+            RunMode = mode;
+            NotifyChanged();
+        }
+
+        // Обновление каждого кадра не вызывает перерисовку всех панелей через StateChanged.
+        internal void SetTurnProgress(double progress)
+        {
+            TurnProgress = progress;
+            GetActiveLocalSystem()?.State?.Playback?.Seek(progress);
+        }
+
+        internal void PublishTurn(int turn, ERunMode mode)
+        {
+            CurrentTurnNumber = turn;
+            RunMode = mode;
+            SetTurnProgress(0);
+            NotifyChanged(); // Одно уведомление после смены всех данных показа.
         }
 
         public void SetGalaxy(StarSys[] galaxy)
         {
-            _galaxy = galaxy ?? Array.Empty<StarSys>(); // Обновляем базовый state галактики.
-            _selectedService.SelectedSystemService.OnGalaxySet(_galaxy); // Нормализуем текущий selected index.
+            _galaxy = galaxy ?? Array.Empty<StarSys>();
+            _selectedService.SelectedSystemService.OnGalaxySet(_galaxy);
             if (_activeLocalSystemIndex >= _galaxy.Length)
-                _activeLocalSystemIndex = -1; // Если галактика пересоздана и индекс вышел за границы.
-            NotifyChanged(); // Отдаем единое уведомление о смене state.
+                _activeLocalSystemIndex = -1;
+            if (_requestedLocalSystemIndex >= _galaxy.Length)
+                _requestedLocalSystemIndex = -1;
+
+            NotifyChanged();
         }
 
         internal void SetConstellationList(int[][] list)
         {
-            _constellationList = list ?? Array.Empty<int[]>(); // Обновляем кэш созвездий.
+            _constellationList = list ?? Array.Empty<int[]>();
         }
 
-        internal void ApplyCurrentTurnNumber(int currentTurnNumber)
-        {
-            if (currentTurnNumber < 0)
-                currentTurnNumber = 0; // Негативный номер хода в UI не допускаем.
-
-            if (_currentTurnNumber == currentTurnNumber)
-                return; // Игнорируем noop.
-
-            _currentTurnNumber = currentTurnNumber;
-            NotifyChanged(); // Уведомляем UI о смене номера хода.
-        }
-
+        // Выбор на карте не меняет режим времени и не ждёт фоновый поток.
         public bool SelectSystemByIndex(int index)
         {
-            GlobalSyncDebugLog.Log("GameState", "select-by-index request target=" + index + " current=" + SelectedSystemIndex + " mode=" + _runMode);
-            if (!PauseAndWaitGlobalForSelection())
-                return false; // Не прошли handshake с global worker.
-
-            var success = _selectedService.SelectedSystemService.SelectSystemByIndex(index, _galaxy, out var changed); // Применяем выбор.
+            bool success = _selectedService.SelectedSystemService.SelectSystemByIndex(index, _galaxy, out var changed);
             if (changed)
-                NotifyChanged(); // Уведомляем UI о смене selected системы.
-
-            GlobalSyncDebugLog.Log("GameState", "select-by-index applied target=" + index + " success=" + success + " changed=" + changed + " selected=" + SelectedSystemIndex);
-            RestoreRunModeAfterSelection(); // Возвращаем run mode после handshake.
+                NotifyChanged();
             return success;
         }
 
         public bool SelectSystemByUid(UID uid)
         {
-            GlobalSyncDebugLog.Log("GameState", "select-by-uid request uid=" + uid.Id + " current=" + SelectedSystemIndex + " mode=" + _runMode);
-            if (!PauseAndWaitGlobalForSelection())
-                return false; // Не прошли handshake с global worker.
-
-            var success = _selectedService.SelectedSystemService.SelectSystemByUid(uid, _galaxy, out var changed); // Применяем выбор по UID.
+            bool success = _selectedService.SelectedSystemService.SelectSystemByUid(uid, _galaxy, out var changed);
             if (changed)
-                NotifyChanged(); // Уведомляем UI о смене selected системы.
-
-            GlobalSyncDebugLog.Log("GameState", "select-by-uid applied uid=" + uid.Id + " success=" + success + " changed=" + changed + " selected=" + SelectedSystemIndex);
-            RestoreRunModeAfterSelection(); // Возвращаем run mode после handshake.
+                NotifyChanged();
             return success;
         }
 
         public void ClearSelectedSystem()
         {
-            GlobalSyncDebugLog.Log("GameState", "clear-selected request current=" + SelectedSystemIndex + " mode=" + _runMode);
-            if (!PauseAndWaitGlobalForSelection())
-                return; // Не прошли handshake с global worker.
-
             if (_selectedService.SelectedSystemService.ClearSelectedSystem())
-                NotifyChanged(); // Уведомляем UI о сбросе selected системы.
-
-            GlobalSyncDebugLog.Log("GameState", "clear-selected applied selected=" + SelectedSystemIndex);
-            RestoreRunModeAfterSelection(); // Возвращаем run mode после handshake.
+                NotifyChanged();
         }
 
         public bool ActivateLocalFromSelectedSystem()
         {
             int selected = SelectedSystemIndex;
             if (selected < 0 || selected >= _galaxy.Length)
-                return false; // В UI ничего не выбрано, локал активировать нельзя.
+                return false;
 
-            return SetActiveLocalSystemIndex(selected);
+            _requestedLocalSystemIndex = selected;
+            return true;
         }
 
         public bool DeactivateLocalSystem()
         {
-            return SetActiveLocalSystemIndex(-1);
-        }
-
-        internal void SetGlobalIdleWaiter(Func<bool> waitGlobalIdle)
-        {
-            _waitGlobalIdle = waitGlobalIdle; // Инжект из SimulationRootController.
-        }
-
-        private void NotifyChanged()
-        {
-            StateChanged?.Invoke(); // Единая точка рассылки уведомлений.
-        }
-
-        private bool SetActiveLocalSystemIndex(int index)
-        {
-            if (index < -1)
-                return false;
-            if (index >= _galaxy.Length)
-                return false;
-            if (_activeLocalSystemIndex == index)
-                return true; // Уже в нужном состоянии.
-
-            GlobalSyncDebugLog.Log("GameState", "set-active-local request target=" + index + " current=" + _activeLocalSystemIndex + " mode=" + _runMode);
-            if (!PauseAndWaitGlobalForSelection())
-                return false; // Границу переключения держим только при idle global worker.
-
-            _activeLocalSystemIndex = index;
-            NotifyChanged();
-            GlobalSyncDebugLog.Log("GameState", "set-active-local applied active=" + _activeLocalSystemIndex + " selected=" + SelectedSystemIndex);
-            RestoreRunModeAfterSelection();
+            _requestedLocalSystemIndex = -1;
             return true;
         }
 
-        private bool PauseAndWaitGlobalForSelection()
-        {
-            if (_selectionHandshakeActive)
-                return true; // Уже внутри handshake, повторно не стартуем.
+        // Выбор для следующего хода независим от уже показанной системы.
+        internal int RequestedLocalSystemIndex => _requestedLocalSystemIndex;
 
-            _runModeBeforeSelection = _runMode; // Запоминаем режим до handshake.
-            if (_runMode != ERunMode.Paused)
-                SetRunMode(ERunMode.Paused); // Смена активной системы допустима только из паузы.
+        internal void ApplyLocalSystem(int index) => _activeLocalSystemIndex = index;
 
-            GlobalSyncDebugLog.Log("GameState", "handshake start runModeBefore=" + _runModeBeforeSelection + " requested=" + _requestedRunMode + " current=" + _runMode);
-            _selectionHandshakeActive = true; // Помечаем начало handshake.
-            if (_waitGlobalIdle == null)
-            {
-                GlobalSyncDebugLog.Log("GameState", "handshake skip-wait (worker waiter is null)");
-                return true; // В тестовом контуре без worker просто продолжаем.
-            }
-
-            bool idle = _waitGlobalIdle.Invoke();
-            GlobalSyncDebugLog.Log("GameState", "handshake wait-global-idle result=" + idle);
-            if (idle)
-                return true; // Global worker подтвердил idle.
-
-            _selectionHandshakeActive = false; // Сбрасываем флаг при таймауте ожидания.
-            if (_runModeBeforeSelection == ERunMode.Auto && _requestedRunMode == ERunMode.Auto && _runMode == ERunMode.Paused)
-                SetRunMode(ERunMode.Auto); // Не удалось дождаться idle — возвращаем авто, только если оно все еще запрошено.
-            GlobalSyncDebugLog.Log("GameState", "handshake failed; runMode restored to " + _runMode);
-            return false;
-        }
-
-        private void RestoreRunModeAfterSelection()
-        {
-            if (!_selectionHandshakeActive)
-                return; // Вызвано вне handshake — ничего не делаем.
-
-            _selectionHandshakeActive = false; // Завершаем handshake.
-            if (_runModeBeforeSelection == ERunMode.Auto && _requestedRunMode == ERunMode.Auto && _runMode == ERunMode.Paused)
-                SetRunMode(ERunMode.Auto); // Возвращаем автопрогон после безопасной смены системы, если UI по-прежнему просит Auto.
-            GlobalSyncDebugLog.Log("GameState", "handshake done; runMode=" + _runMode + " requested=" + _requestedRunMode + " selected=" + SelectedSystemIndex);
-        }
+        private void NotifyChanged() => StateChanged?.Invoke();
     }
 }

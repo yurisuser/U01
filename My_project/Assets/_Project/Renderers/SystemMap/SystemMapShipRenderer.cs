@@ -49,7 +49,7 @@ namespace _Project.Scripts.SystemMap
 
             var current = state.CurrShipSnapshots;
             var previous = state.PrevShipSnapshots;
-            float lerpT = state.GetShipInterpolation(Time.unscaledTime);
+            float lerpT = state.ShipInterpolation;
 
             _reusableKeys.Clear();
             foreach (var key in _shipInstances.Keys)

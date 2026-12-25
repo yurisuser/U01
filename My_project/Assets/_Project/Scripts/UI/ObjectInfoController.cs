@@ -306,17 +306,6 @@ namespace _Project.Scripts.UI
             var runtime = system.State;
             if (runtime != null)
             {
-                var ships = runtime.Ships;
-                for (int i = 0; i < ships.Count; i++)
-                {
-                    var candidate = ships[i];
-                    if (candidate.Uid.Type == uid.Type && candidate.Uid.Id == uid.Id)
-                    {
-                        ship = candidate;
-                        return true;
-                    }
-                }
-
                 var snapshot = runtime.CurrShipSnapshots;
                 for (int i = 0; i < snapshot.Count; i++)
                 {
@@ -360,6 +349,12 @@ namespace _Project.Scripts.UI
 
         private bool TryGetSystem(int index, out StarSys system)
         {
+            if (GameBootstrap.GameState.IsUpdatingWorld)
+            {
+                system = default;
+                return false; // Оставляем данные панели до окончания записи в общий мир.
+            }
+
             var galaxy = GameBootstrap.GameState.Galaxy;
             if (galaxy == null || galaxy.Length == 0)
             {

@@ -27,6 +27,9 @@ namespace _Project.Scripts.Const
         public const float AgilityTurnConeFactor = 10f; // множитель ширины конуса разворота
 
         // --- Тайминги ---
-        public const float GlobalStepSeconds = 2f; // длительность хода глобальной симуляции (1 ход = 1 день)
+        public const float GlobalStepSeconds = 2f; // Расчётный интервал за один игровой день в единицах движения.
+        public const int LocalStepsPerTurn = 100; // Разбиение того же дня независимо от частоты кадров.
+        public const float LocalStepSeconds = GlobalStepSeconds / LocalStepsPerTurn;
+        public const double DefaultPlaybackSeconds = 2d; // Реальные секунды показа готового хода.
     }
 }

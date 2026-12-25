@@ -1,5 +1,5 @@
 using System.Collections;
-using System.IO;
+using _Project.Scripts.Const;
 using _Project.DataAccess;             // для каталога и прогрева БД
 using _Project.Scripts.Core.GameState;
 using _Project.Scripts.Core.Input;
@@ -15,8 +15,10 @@ namespace _Project.Scripts.Core
     public sealed class GameBootstrap : MonoBehaviour
     {
         private static GameStateService _gameState;
-        private SimulationRootController _simulation;
-        private SimulationClock _simulationClock;
+        [SerializeField] private double turnPlaybackSeconds = SimulationConsts.DefaultPlaybackSeconds;
+        private TurnController _turns;
+        private SimulationTurnCalculation _calculation;
+        private double _previousFrameTime;
 
         /// <summary>Глобальный сервис состояния игры.</summary>
         public static GameStateService GameState
@@ -59,9 +61,9 @@ namespace _Project.Scripts.Core
             _gameState.SetGalaxy(galaxy);
             _gameState.DeactivateLocalSystem(); // До входа в SystemMap локальная симуляция всегда отключена.
 
-            // Стартуем минимальный каркас симуляции: пока заглушки.
-            _simulationClock = new SimulationClock(Time.fixedDeltaTime);
-            _simulation = new SimulationRootController(_gameState, _simulationClock);
+            _calculation = new SimulationTurnCalculation(_gameState);
+            _turns = new TurnController(_gameState, _calculation, turnPlaybackSeconds);
+            _previousFrameTime = Time.realtimeSinceStartupAsDouble;
             SceneManager.sceneLoaded += OnSceneLoaded;
 
             StartCoroutine(LoadMainMenuDelayed());
@@ -70,17 +72,18 @@ namespace _Project.Scripts.Core
         private void Update()
         {
             Input?.Update();
-        }
-
-        private void FixedUpdate()
-        {
-            _simulation?.TickFixed(Time.fixedDeltaTime);
+            // Unity поставляет только прошедшее время. Расчётный шаг движения от кадра не зависит.
+            double now = Time.realtimeSinceStartupAsDouble;
+            int shown = _gameState.CurrentTurnNumber;
+            _turns?.Tick(now - _previousFrameTime);
+            // Работа на границе до публикации не расходует длительность нового показа.
+            _previousFrameTime = shown == _gameState.CurrentTurnNumber ? now : Time.realtimeSinceStartupAsDouble;
         }
 
         private void OnDestroy()
         {
             SceneManager.sceneLoaded -= OnSceneLoaded;
-            _simulation?.Dispose();
+            _calculation?.Dispose();
         }
 
         private void OnSceneLoaded(UnityEngine.SceneManagement.Scene scene, LoadSceneMode mode)

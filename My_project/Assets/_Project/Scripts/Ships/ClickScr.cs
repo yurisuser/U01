@@ -114,7 +114,7 @@ namespace _Project.Scripts.Ships
             }
 
             var uid = _data.Uid;
-            var ships = runtime.Ships;
+            var ships = runtime.CurrShipSnapshots; // По клику читаем показанный корабль.
             for (int i = 0; i < ships.Count; i++)
             {
                 var ship = ships[i];
