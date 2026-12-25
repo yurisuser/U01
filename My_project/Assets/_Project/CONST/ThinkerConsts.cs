@@ -1,0 +1,11 @@
+namespace _Project.Scripts.Const
+{
+    public static class ThinkerConsts
+    {
+        public const int BlockLimit = 200;
+        public const int RetryTurns = 10;
+        public const int SignalTurns = 15;
+        public const float PatrolTolerance = 0.1f;
+        public const int SaveFormat = 1;
+    }
+}

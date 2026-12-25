@@ -78,6 +78,15 @@ namespace _Project.Items
                 _stock[key] = amount;
         }
 
+        // Повторно используем словарь, не сохраняя товар из предыдущего содержимого буфера.
+        internal void CopyFrom(Cargo source)
+        {
+            Capacity = source.Capacity;
+            _stock.Clear();
+            foreach (var item in source._stock)
+                _stock.Add(item.Key, item.Value);
+        }
+
         public bool Contains(ItemKey key)
         {
             return _stock.ContainsKey(key);

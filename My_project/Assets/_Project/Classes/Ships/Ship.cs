@@ -1,4 +1,4 @@
-﻿
+
 using System;
 using _Project.Items;
 using _Project.Scripts.NPC.Fraction;    // для Fraction
@@ -16,7 +16,7 @@ namespace _Project.Scripts.Ships
     {
         public readonly Core.UID Uid;     // уникальный ID корабля
         public Core.UID PilotUid;         // ID пилота-NPC или пустой UID, если корабль брошенный
-        public readonly Fraction MakerFraction; // фракция завода кораблей
+        public Fraction MakerFraction { get; internal set; } // фракция завода кораблей
         public readonly EShipType Type;   // тип корабля (Fighter, Trader и т.п.)
         public Vector3 Position;          // мировая позиция центра масс
         public Quaternion Rotation;       // мировая ориентация корабля
@@ -34,11 +34,12 @@ namespace _Project.Scripts.Ships
         public Cargo Cargo;               // содержимое и вместимость трюма
         public ShipAiRuntime Ai;          // новое состояние ИИ корабля
 
-        public Fraction Owner => MakerFraction;
+        public Fraction Owner { get; set; }
+        public Thinker.ShipWork Work; // Приказ и обе задачи относятся только к этому снимку.
 
         Cargo ITradeActor.Cargo => Cargo;
 
-        long ITradeActor.Money => MakerFraction.Money;
+        long ITradeActor.Money => Owner.Money;
 
         /// <summary>Конструктор, инициализирующий все поля корабля.</summary>
         public Ship(                      // конструктор, инициализирующий все поля
@@ -61,6 +62,7 @@ namespace _Project.Scripts.Ships
         {
             Uid = uid;                    // присваиваем уникальный ID
             PilotUid = pilotUid;          // сохраняем пилота
+            Owner = fraction;
             MakerFraction = fraction;     // сохраняем фракцию
             Type = type;                  // сохраняем тип корабля
             Position = position;          // сохраняем позицию
