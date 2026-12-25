@@ -107,7 +107,14 @@ try {
     }
     Assert-TestPath $testRoot
     if (!(Test-Path -LiteralPath $marker -PathType Leaf)) { throw "Папка не создана для тестов $testRoot" }
-    if (Test-Path -LiteralPath "$testRoot/Temp/UnityLockfile") { throw "Тестовый проект открыт в Unity" }
+    # При ошибке пакетного запуска Unity оставляет файл, но освобождает блокировку.
+    $unityLock = Join-Path $testRoot 'Temp/UnityLockfile'
+    if (Test-Path -LiteralPath $unityLock) {
+        Assert-TestPath (Join-Path $testRoot 'Temp')
+        Assert-TestPath $unityLock
+        try { [IO.File]::Open($unityLock, 'Open', 'ReadWrite', 'None').Dispose() }
+        catch [IO.IOException] { throw "Тестовый проект открыт в Unity" }
+    }
 
     # Проверяем возможность удалить собственный файл до синхронизации.
     $probe = Join-Path $testRoot ([IO.Path]::GetRandomFileName())
