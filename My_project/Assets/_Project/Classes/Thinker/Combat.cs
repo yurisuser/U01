@@ -20,7 +20,8 @@ namespace _Project.Scripts.Thinker
                     ship.Work.Escaping ? ship.Work.AttackerId : 0;
                 if (target == 0) continue;
                 var victim = state.Ships.Find(other => other.Uid.Id == target);
-                if (victim == null || victim == ship) continue;
+                if (victim == null || victim == ship || victim.Work.Current.Command.Type == CommandType.Dock)
+                    continue; // С началом стыковки корабль уже под защитой дока.
                 float distance = Vector3.Distance(ship.Position, victim.Position);
                 int guns = ship.Equipment.WeaponSlotsCount;
                 for (int i = 0; i < guns; i++)

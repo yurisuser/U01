@@ -126,12 +126,56 @@ namespace _Project.Scripts.Editor
                 victim.Position == Vector3.up && attack.Systems[0].State.Signals.Count == 1, "Атака в 20");
             var refuge = Step(attack, local, purchased);
             Check(Dock(refuge, 1).DockedShips[0].Work.Escaping, "Спасение в доке B в 21");
+            Check(refuge.Systems[0].State.Ships.Find(s => s.Uid.Id == 91).Work.Mission.Order.Type == OrderType.Investigate,
+                "Патруль не принял вызов");
+            Check(Dock(refuge, 1).DockedShips[0].Stats.Hp == 90, "Урон во время стыковки");
+            VerifySave(refuge, local);
             var unload = Step(refuge, local, flight);
             Check(unload.Systems[0].Stations[1].Cargo.Used == 100 && Dock(unload, 1).DockedShips[0].Cargo.Used == 0,
                 "Разгрузка в 22");
             var final = Step(unload, local, attack);
             Check(Dock(final, 1).DockedShips[0].Work.CompletedOn == 23 &&
                 final.Systems[0].Stations[1].Cargo.Used == 100, "Одно завершение в 23");
+        }
+
+        private static void VerifySave(WorldSnapshot refuge, int local)
+        {
+            using var calc = new TurnCalculation();
+            var state = new Core.GameState.GameStateService();
+            var turns = new TurnController(state, calc, 1, refuge);
+            if (local >= 0)
+            {
+                state.SelectSystemByIndex(local);
+                state.ActivateLocalFromSelectedSystem();
+            }
+            Check(SpinWait.SpinUntil(() => { turns.Tick(0); return turns.CanSave; }, TimeSpan.FromSeconds(10)),
+                "Нет готового 22");
+            state.InputFormOpen = true;
+            Check(!turns.CanSave && !turns.RequestSave("blocked"), "Открытая форма не закрыла сохранение");
+            state.InputFormOpen = false;
+            using var stream = new System.IO.MemoryStream();
+            turns.Save(stream);
+            stream.Position = 0;
+            var restored = new Core.GameState.GameStateService();
+            using var other = new TurnCalculation();
+            var loaded = new TurnController(restored, other, 1);
+            loaded.Load(stream);
+            Check(restored.CurrentTurnNumber == 21 && Dock(restored.Current, 1).DockedShips[0].Work.Escaping,
+                "Не восстановлена граница 21");
+            restored.SetRequestedRunMode(Core.GameState.ERunMode.Step);
+            loaded.Tick(0);
+            Check(restored.CurrentTurnNumber == 22 && restored.Galaxy[0].Stations[1].Cargo.Used == 100 &&
+                restored.Current.Events.FindAll(e => e.Command == CommandType.Unload).Count == 1 &&
+                restored.Current.Events.TrueForAll(e => e.Command != CommandType.Dock) &&
+                restored.Galaxy[0].OwnerFrac == Dock(restored.Current, 1).DockedShips[0].Owner &&
+                restored.Galaxy[0].OwnerFrac.Money == 100, "Неверная сделка после загрузки");
+            loaded.Tick(1);
+            Check(SpinWait.SpinUntil(() => { loaded.Tick(0); return loaded.CanSave; }, TimeSpan.FromSeconds(10)),
+                "Нет готового 23");
+            restored.SetRequestedRunMode(Core.GameState.ERunMode.Step);
+            loaded.Tick(0);
+            Check(Dock(restored.Current, 1).DockedShips[0].Work.CompletedOn == 23 &&
+                restored.Galaxy[0].Stations[1].Cargo.Used == 100, "Повторная разгрузка");
         }
 
         private static void VerifyShortage()

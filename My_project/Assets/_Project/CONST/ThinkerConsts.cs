@@ -7,5 +7,6 @@ namespace _Project.Scripts.Const
         public const int SignalTurns = 15;
         public const float PatrolTolerance = 0.1f;
         public const int SaveFormat = 1;
+        public const int SaveCollectionLimit = 10000000;
     }
 }

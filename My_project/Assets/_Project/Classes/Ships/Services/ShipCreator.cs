@@ -1,4 +1,4 @@
-﻿using _Project.DataAccess;
+using _Project.DataAccess;
 using _Project.Scripts.Core;
 using _Project.Scripts.NPC.Fraction;
 using UnityEngine;
@@ -9,10 +9,10 @@ namespace _Project.Scripts.Ships
     public static class ShipCreator
     {
         /// <summary>Создаёт корабль указанной фракции и пилота, подбирая шаблон из каталога.</summary>
-        public static Ship CreateShip(Fraction frac, UID pilotUid)
+        public static Ship CreateShip(Fraction frac, UID pilotUid, EShipType? role = null)
         {
             var catalog = ShipCatalogReader.GetRandomShip();
-            var shipType = ResolveShipType(in catalog);
+            var shipType = role ?? ResolveShipType(in catalog);
 
             var ship = new Ship(
                 UIDService.Create(EntityType.Ship),

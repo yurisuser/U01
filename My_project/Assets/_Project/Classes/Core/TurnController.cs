@@ -24,18 +24,20 @@ namespace _Project.Scripts.Core
         private ShipTurnPlayback _pending = new();
 
         public TurnController(GameStateService state, ITurnCalculation calculation,
-            double playbackSeconds = SimulationConsts.DefaultPlaybackSeconds)
+            double playbackSeconds = SimulationConsts.DefaultPlaybackSeconds, WorldSnapshot initial = null)
         {
             if (!(playbackSeconds > 0) || double.IsInfinity(playbackSeconds))
                 throw new ArgumentOutOfRangeException(nameof(playbackSeconds));
             _state = state ?? throw new ArgumentNullException(nameof(state));
             _calculation = calculation ?? throw new ArgumentNullException(nameof(calculation));
             _playbackSeconds = _elapsed = playbackSeconds;
-            _current = new WorldSnapshot { Systems = state.Galaxy, Turn = state.CurrentTurnNumber };
+            _current = initial ?? new WorldSnapshot { Systems = state.Galaxy, Turn = state.CurrentTurnNumber };
+            _state.StartAt(_current);
         }
 
         private void Prepare()
         {
+            _loaded = false;
             _local = _state.RequestedLocalSystemIndex;
             _inputClosed = _ready = false;
             _state.AtBoundary = false;
@@ -49,7 +51,7 @@ namespace _Project.Scripts.Core
             if (!(elapsedSeconds >= 0) || double.IsInfinity(elapsedSeconds))
                 throw new ArgumentOutOfRangeException(nameof(elapsedSeconds));
 
-            if (!_prepared) Prepare();
+            if (!_prepared || (_loaded && _state.Orders.Dirty)) Prepare();
             // Приказы последнего кадра попадают в этот расчёт до закрытия ввода.
             if (_state.Orders.Dirty && _state.RequestedLocalSystemIndex == _local)
             {
@@ -85,6 +87,7 @@ namespace _Project.Scripts.Core
             }
 
             if (!_state.AtBoundary) _state.ReachBoundary();
+            if (_saveRequested && CanSave) WriteRequestedSave();
             var mode = _state.RequestedRunMode;
             if (mode == ERunMode.Paused || _state.Orders.Dirty)
             {

@@ -51,6 +51,10 @@ namespace _Project.Scripts.Thinker
                     work.Mission = new TaskFrame { Order = new ShipOrder { Type = OrderType.Attack, TargetId = work.AttackerId } };
             }
 
+            if (!player && !work.Escaping && work.Behavior == ShipBehavior.Guard &&
+                work.Mission.Order.Type == OrderType.Move && index.Source.Systems[system].State.Signals.Count > 0)
+                work.Mission = default; // Обычный патруль уступает место вызову.
+
             if (!work.Escaping && work.Mission.Order.Type == OrderType.None && turn >= work.RetryAt && !player)
             {
                 work.Mission.Order = DefaultOrder(ship, system, index);

@@ -16,6 +16,7 @@ namespace _Project.Scripts.Core.GameState
 
         public event Action StateChanged;
         public event Action BoundaryReached;
+        public bool InputFormOpen { get; set; }
         public bool AtBoundary { get; internal set; }
         public PlayerOrderBuffer Orders { get; } = new();
         public WorldSnapshot Previous { get; private set; }
@@ -101,6 +102,29 @@ namespace _Project.Scripts.Core.GameState
             RunMode = mode;
             SetTurnProgress(0);
             NotifyChanged(); // Одно уведомление после смены всех данных показа.
+        }
+
+        internal void StartAt(WorldSnapshot snapshot)
+        {
+            Current = snapshot;
+            CurrentTurnNumber = snapshot.Turn;
+            _galaxy = snapshot.Systems;
+        }
+
+        internal void RestoreBoundary(TurnSave save)
+        {
+            Previous = null;
+            Current = save.Current;
+            _galaxy = Current.Systems;
+            _constellationList = save.Constellations;
+            CurrentTurnNumber = Current.Turn;
+            _selectedService.ClearSelected();
+            _selectedService.SelectedSystemService.SelectSystemByIndex(save.Selected, _galaxy, out _);
+            _activeLocalSystemIndex = _requestedLocalSystemIndex = save.Local;
+            TurnProgress = 1;
+            RequestedRunMode = RunMode = save.Paused ? ERunMode.Paused : ERunMode.Auto;
+            AtBoundary = true;
+            NotifyChanged();
         }
 
         public void SetGalaxy(StarSys[] galaxy)

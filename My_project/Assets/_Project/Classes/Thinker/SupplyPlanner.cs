@@ -43,8 +43,15 @@ namespace _Project.Scripts.Thinker
 
         private static ShipOrder Select(TurnIndex index, Station home, Ship ship, Dictionary<ItemKey,int> need)
         {
-            foreach (var system in index.Source.Systems)
+            if (!index.Find(home.Uid.Id, out var port)) return default;
+            var galaxy = index.Source.Systems;
+            // Ищем сначала у себя и только затем в соседних системах с воротами.
+            var links = galaxy[port.system].links ?? System.Array.Empty<int>();
+            for (int i = -1; i < links.Length; i++)
             {
+                int number = i < 0 ? port.system : links[i];
+                if ((uint)number >= galaxy.Length) continue;
+                var system = galaxy[number];
                 if (system.Stations == null) continue;
                 foreach (var seller in system.Stations)
                 {

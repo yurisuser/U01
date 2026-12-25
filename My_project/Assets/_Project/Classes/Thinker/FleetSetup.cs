@@ -2,6 +2,7 @@ using _Project.Scripts.Const;
 using _Project.Scripts.Core;
 using _Project.Scripts.Galaxy.Data;
 using _Project.Scripts.Ships;
+using _Project.Scripts.NPC.Fraction;
 using _Project.Scripts.Simulation;
 using UnityEngine;
 
@@ -10,8 +11,10 @@ namespace _Project.Scripts.Thinker
     public static class FleetSetup
     {
         // Только для новой игры. Обходы, загрузка и смена карты никого не создают.
-        public static void Populate(StarSys[] galaxy)
+        public static int Populate(StarSys[] galaxy)
         {
+            int start = -1;
+            var player = System.Linq.Enumerable.FirstOrDefault(FractionService.GetAll(), f => f.FractionType == EFractionTypes.Player);
             for (int index = 0; index < galaxy.Length; index++)
             {
                 ref var system = ref galaxy[index];
@@ -21,26 +24,39 @@ namespace _Project.Scripts.Thinker
                 if (owner == null || owner.Id <= 0 || system.State.Ships.Count != 0)
                     continue;
 
+                // Роль транспорта назначается отдельно от типа корпуса из каталога.
+                var port = System.Array.Find(system.Stations ?? System.Array.Empty<Stations.Station>(),
+                    station => station.Owner == owner && station.Module<Stations.TradeModuleState>() != null &&
+                        station.Module<Stations.DockModuleState>() != null && station.Module<Stations.IndustryModuleState>() == null);
+                bool hasPort = port.Uid.Id != 0;
                 for (int i = 0; i < SimulationConsts.ShipsPerSystem; i++)
                 {
-                    var ship = ShipCreator.CreateShip(owner, UIDService.Create(EntityType.Individ));
+                    bool supply = i == 0 && hasPort;
+                    var ship = ShipCreator.CreateShip(owner, UIDService.Create(EntityType.Individ),
+                        supply ? EShipType.Transport : (EShipType?)null);
                     ship.Position = Random.insideUnitCircle * SimulationConsts.SpawnRadius;
                     ship.Rotation = Quaternion.Euler(0, 0, Random.value * 360f);
-                    if (ship.Type == EShipType.Fighter)
+                    if (supply)
+                    {
+                        ship.Work.SupervisorId = port.Uid.Id;
+                        ship.Work.Behavior = ShipBehavior.Supply;
+                    }
+                    else if (ship.Type == EShipType.Fighter)
                         ship.Work.Behavior = owner.FractionType == EFractionTypes.Pirate
                             ? ShipBehavior.Pirate : ShipBehavior.Guard;
-                    else if (system.Stations != null)
-                        foreach (var station in system.Stations)
-                            if (station.Owner == owner && station.Module<Stations.TradeModuleState>() != null &&
-                                station.Module<Stations.DockModuleState>() != null && station.Module<Stations.IndustryModuleState>() == null)
-                            {
-                                ship.Work.SupervisorId = station.Uid.Id;
-                                ship.Work.Behavior = ShipBehavior.Supply;
-                                break;
-                            }
+                    system.State.Ships.Add(ship);
+                }
+                // Пока у игрока нет домашнего сектора, стартуем у первого обычного порта.
+                if (start < 0 && hasPort && player != null && owner.FractionType == EFractionTypes.Regular)
+                {
+                    start = index;
+                    var ship = ShipCreator.CreateShip(owner, UIDService.Create(EntityType.Individ));
+                    ship.Owner = player;
+                    ship.Position = port.Position + Vector3.up * SimulationConsts.DestinationPointTolerance;
                     system.State.Ships.Add(ship);
                 }
             }
+            return start;
         }
 
         // Сохраняем начальные предложения по реальным продуктам добычи без генерации случайного товара.

@@ -1,4 +1,6 @@
 using System.Collections;
+using System.IO;
+using UnityEngine.InputSystem;
 using _Project.Scripts.Const;
 using _Project.DataAccess;             // для каталога и прогрева БД
 using _Project.Scripts.Core.GameState;
@@ -19,6 +21,7 @@ namespace _Project.Scripts.Core
         private TurnController _turns;
         private TurnCalculation _calculation;
         private double _previousFrameTime;
+        private string SavePath => Path.Combine(Application.persistentDataPath, "turn.u01");
 
         /// <summary>Глобальный сервис состояния игры.</summary>
         public static GameStateService GameState
@@ -58,8 +61,13 @@ namespace _Project.Scripts.Core
             StarNameCatalog.Initialize();
 
             var galaxy = GalaxyCreator.Create();
-            FleetSetup.Populate(galaxy);
+            int start = FleetSetup.Populate(galaxy);
             _gameState.SetGalaxy(galaxy);
+            if (start >= 0)
+            {
+                _gameState.SelectSystemByIndex(start);
+                UnityEngine.Debug.Log($"Стартовый корабль игрока в системе {galaxy[start].Name} (индекс {start})");
+            }
             _gameState.DeactivateLocalSystem(); // До входа в SystemMap локальная симуляция всегда отключена.
 
             _calculation = new TurnCalculation();
@@ -73,6 +81,15 @@ namespace _Project.Scripts.Core
         private void Update()
         {
             Input?.Update();
+            var keyboard = Keyboard.current;
+            if (keyboard == null) return;
+            if (keyboard.f5Key.wasPressedThisFrame) _turns.RequestSave(SavePath);
+            if (keyboard.f9Key.wasPressedThisFrame && _turns.CanSave && File.Exists(SavePath))
+            {
+                using var input = File.OpenRead(SavePath);
+                _turns.Load(input);
+                _previousFrameTime = Time.realtimeSinceStartupAsDouble;
+            }
         }
 
         private void LateUpdate()

@@ -1,0 +1,415 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Text;
+using _Project.Industry.Recipes;
+using _Project.Items;
+using _Project.Scripts.Const;
+using _Project.Scripts.Galaxy.Data;
+using _Project.Scripts.NPC.Fraction;
+using _Project.Scripts.NPC.Individ;
+using _Project.Scripts.Ships;
+using _Project.Scripts.Simulation;
+using _Project.Scripts.Simulation.Continuum;
+using _Project.Scripts.Stations;
+using _Project.Scripts.Thinker;
+using UnityEngine;
+
+namespace _Project.Scripts.Core
+{
+    // Одна последовательность полей для чтения и записи. Смена формата требует новой версии.
+    internal sealed class TurnArchive : IDisposable
+    {
+        private readonly BinaryReader _reader;
+        private readonly BinaryWriter _writer;
+        private readonly Dictionary<int, Fraction> _owners = new();
+        private readonly Dictionary<int, Ship> _ships = new();
+        private bool Reading => _reader != null;
+
+        public TurnArchive(Stream stream, bool read)
+        {
+            if (read) _reader = new BinaryReader(stream, Encoding.UTF8, true);
+            else _writer = new BinaryWriter(stream, Encoding.UTF8, true);
+        }
+
+        public void Dispose()
+        {
+            _reader?.Dispose();
+            _writer?.Dispose();
+        }
+
+        private int I(int v) { if (Reading) return _reader.ReadInt32(); _writer.Write(v); return v; }
+        private float F(float v) { if (Reading) return _reader.ReadSingle(); _writer.Write(v); return v; }
+        private bool B(bool v) { if (Reading) return _reader.ReadBoolean(); _writer.Write(v); return v; }
+        private string Text(string v)
+        {
+            if (!B(v != null)) return null;
+            if (Reading) return _reader.ReadString();
+            _writer.Write(v);
+            return v;
+        }
+
+        private int Count(int n)
+        {
+            int value = I(n);
+            if ((uint)value > ThinkerConsts.SaveCollectionLimit) throw new InvalidDataException("Размер коллекции");
+            return value;
+        }
+
+        private T[] Sequence<T>(T[] data, Func<T,T> element)
+        {
+            if (!B(data != null)) return null;
+            int n = Count(data?.Length ?? 0);
+            if (Reading) data = new T[n];
+            for (int i = 0; i < n; i++)
+            {
+                var value = element(data[i]);
+                if (Reading) data[i] = value;
+            }
+            return data;
+        }
+
+        private void List<T>(List<T> data, Func<T,T> element)
+        {
+            int n = Count(data.Count);
+            for (int i = 0; i < n; i++)
+                if (Reading) data.Add(element(default));
+                else element(data[i]);
+        }
+
+        private UID Id(UID v) => new((EntityType)I((int)v.Type), I(v.Id));
+        private Vector3 Point(Vector3 v) => new(F(v.x), F(v.y), F(v.z));
+        private Quaternion Rotation(Quaternion v) => new(F(v.x), F(v.y), F(v.z), F(v.w));
+        private ItemKey Key(ItemKey v) => new((ItemType)I((int)v.Type), I(v.Id));
+        private ItemStack Stack(ItemStack v) => new(Key(v.Key), I(v.Quantity));
+
+        public void Transfer(TurnSave save)
+        {
+            if (I(ThinkerConsts.SaveFormat) != ThinkerConsts.SaveFormat) throw new InvalidDataException("Версия сохранения");
+            save.Paused = B(save.Paused);
+            save.Selected = I(save.Selected);
+            save.Local = I(save.Local);
+            save.Constellations = Sequence(save.Constellations, row => Sequence(row, I));
+            save.Orders ??= new();
+            int n = Count(save.Orders.Count);
+            if (Reading)
+                for (int i = 0; i < n; i++) save.Orders.Add(I(0), Order(default));
+            else
+                foreach (var pair in save.Orders) { I(pair.Key); Order(pair.Value); }
+            save.Current = World(save.Current);
+            save.Next = World(save.Next);
+            save.Playback ??= new ShipTurnPlayback();
+            save.Playback.Transfer(this);
+            if (save.Current.Systems == null || save.Next.Systems == null ||
+                save.Current.Systems.Length != save.Next.Systems.Length || save.Next.Turn != save.Current.Turn + 1 ||
+                save.Local < -1 || save.Local >= save.Next.Systems.Length)
+                throw new InvalidDataException("Неверная граница ходов");
+        }
+
+        private WorldSnapshot World(WorldSnapshot world)
+        {
+            // Ссылки по ID разделяются только внутри одного снимка.
+            _owners.Clear();
+            _ships.Clear();
+            world ??= new();
+            int turn = I(world.Turn);
+            var systems = Sequence(world.Systems, SystemData);
+            if (Reading) { world.Turn = turn; world.Systems = systems; }
+            List(world.Transit, t => ContinuumTransit.Create(Vessel(t.Ship), I(t.FromSystemIndex),
+                I(t.ToSystemIndex), I(t.RemainingTurns)));
+            List(world.Events, e => new TurnEvent { Command = (CommandType)I((int)e.Command), ShipId = I(e.ShipId),
+                TargetId = I(e.TargetId), Position = Point(e.Position), Value = I(e.Value), Time = F(e.Time) });
+            return world;
+        }
+
+        private Fraction Owner(Fraction from)
+        {
+            if (!B(from != null)) return null;
+            int id = I(from?.Id ?? 0);
+            if (_owners.TryGetValue(id, out var existing)) return existing;
+            var name = Text(from?.Name);
+            int sector = I(from?.HomeSector ?? 0);
+            int group = I(from?.HomeConstellationId ?? 0);
+            var color = Text(from?.Color);
+            var type = (EFractionTypes)I((int)(from?.FractionType ?? default));
+            if (Reading) from = new Fraction(id, name, sector, group, color, type, _reader.ReadInt64());
+            else _writer.Write(from.Money);
+            _owners.Add(id, from);
+            return from;
+        }
+
+        private StarSys SystemData(StarSys s)
+        {
+            s.Uid = Id(s.Uid);
+            s.DisplayName = Text(s.DisplayName);
+            s.links = Sequence(s.links, I);
+            s.ConstellationId = I(s.ConstellationId);
+            s.OwnerFrac = Owner(s.OwnerFrac);
+            s.CustomName = Text(s.CustomName);
+            s.GalaxyPosition = Point(s.GalaxyPosition);
+            s.Star = Sun(s.Star);
+            s.PlanetSysArr = Sequence(s.PlanetSysArr, Planets);
+            s.IndividArr = Sequence(s.IndividArr, p => new Individ(Id(p.Id), Text(p.Name), I(p.FractionId),
+                (ECurrentRole)I((int)p.CurrentRole), F(p.Intellect), F(p.Perception), F(p.Willpower), F(p.Physique)));
+            s.Stations = Sequence(s.Stations, Port);
+            s.isHome = B(s.isHome);
+            s.SecurityLevel = F(s.SecurityLevel);
+            s.PlanetOrbits = Sequence(s.PlanetOrbits, I);
+            s.OldX = F(s.OldX);
+            s.OldY = F(s.OldY);
+            s.DistanceToCenter = F(s.DistanceToCenter);
+            s.State ??= new LocalSysRuntimeContext();
+            List(s.State.Ships, Vessel);
+            List(s.State.Signals, v => new DistressSignal { VictimId = I(v.VictimId), Point = Point(v.Point), Expires = I(v.Expires) });
+            return s;
+        }
+
+        private Star Sun(Star s) => new()
+        {
+            Uid = Id(s.Uid), Name = Text(s.Name), OldX = F(s.OldX), OldY = F(s.OldY),
+            type = (EStarType)I((int)s.type), size = (EStarSize)I((int)s.size),
+            temperature = F(s.temperature), mass = F(s.mass), radius = F(s.radius), luminosity = F(s.luminosity),
+            age = F(s.age), metallicity = F(s.metallicity), stability = F(s.stability)
+        };
+
+        private PlanetSys Planets(PlanetSys sys)
+        {
+            sys.MotherStar = Sun(sys.MotherStar);
+            sys.OrbitIndex = I(sys.OrbitIndex);
+            sys.OrbitPosition = F(sys.OrbitPosition);
+            var p = sys.Planet;
+            sys.Planet = new Planet
+            {
+                Uid = Id(p.Uid), Name = Text(p.Name), Mass = F(p.Mass), Type = (EPlanetType)I((int)p.Type),
+                Atmosphere = F(p.Atmosphere), Radius = F(p.Radius), OrbitalDistance = F(p.OrbitalDistance),
+                OrbitalPeriod = F(p.OrbitalPeriod), Temperature = F(p.Temperature), Gravity = F(p.Gravity),
+                ResourceDeposits = Sequence(p.ResourceDeposits, Deposit), isHome = B(p.isHome)
+            };
+            sys.Moons = Sequence(sys.Moons, m => new Moon
+            {
+                Uid = Id(m.Uid), Name = Text(m.Name), Type = (EMoonType)I((int)m.Type), Size = (EMoonSize)I((int)m.Size),
+                OrbitIndex = I(m.OrbitIndex), Mass = F(m.Mass), Radius = F(m.Radius), OrbitDistance = F(m.OrbitDistance),
+                OrbitPeriod = F(m.OrbitPeriod), Inclination = F(m.Inclination), Atmosphere = F(m.Atmosphere),
+                Temperature = F(m.Temperature), Gravity = F(m.Gravity), isHome = B(m.isHome),
+                ResourceDeposits = Sequence(m.ResourceDeposits, Deposit)
+            });
+            return sys;
+        }
+
+        private ResourceDeposit Deposit(ResourceDeposit d) => new()
+        {
+            DepositId = I(d.DepositId), ResourceId = I(d.ResourceId),
+            ResourcePurity = F(d.ResourcePurity), Availability = F(d.Availability)
+        };
+
+        private Station Port(Station s)
+        {
+            s.Uid = Id(s.Uid);
+            s.Owner = Owner(s.Owner);
+            s.Position = Point(s.Position);
+            s.TypeKey = Text(s.TypeKey);
+            s.PrefabKey = Text(s.PrefabKey);
+            s.Hull = F(s.Hull);
+            s.PowerCapacity = F(s.PowerCapacity);
+            s.PowerStored = F(s.PowerStored);
+            s.Modules = Sequence(s.Modules, Module);
+            return s;
+        }
+
+
+        private StationModule Module(StationModule source)
+        {
+            if (!B(source != null)) return null;
+            var type = (EStationModuleType)I((int)(source?.Type ?? default));
+            var level = I(source?.Level ?? 0);
+            bool data = B(source?.Data != null), state = B(source?.State != null);
+            var result = Reading ? new StationModule { Type = type, Level = level } : source;
+            if (data)
+            {
+                IStationModuleData definition;
+                switch (type)
+                {
+                    case EStationModuleType.Dock:
+                        var dock = source?.Data as DockModuleData;
+                        definition = new DockModuleData { Slots = I(dock?.Slots ?? 0), DockingRange = F(dock?.DockingRange ?? 0),
+                            Anchors = Sequence(dock?.Anchors, Point) };
+                        break;
+                    case EStationModuleType.Storage:
+                        definition = new StorageModuleData { Capacity = I((source?.Data as StorageModuleData)?.Capacity ?? 0) };
+                        break;
+                    case EStationModuleType.Trade:
+                        var trade = source?.Data as TradeModuleData;
+                        definition = new TradeModuleData { PriceBuyMultiplier = F(trade?.PriceBuyMultiplier ?? 0),
+                            PriceSellMultiplier = F(trade?.PriceSellMultiplier ?? 0) };
+                        break;
+                    case EStationModuleType.Industry:
+                        var r = (source?.Data as IndustryModuleData)?.Recipe;
+                        definition = new IndustryModuleData { Recipe = !B(r != null) ? null : new Recipe
+                        {
+                            Key = Text(r?.Key), FactionId = I(r?.FactionId ?? 0), Id = I(r?.Id ?? 0),
+                            Name = Text(r?.Name), Description = Text(r?.Description), Type = (ERecipeType)I((int)(r?.Type ?? default)),
+                            CycleTurns = I(r?.CycleTurns ?? 0), Inputs = Sequence(r?.Inputs, Stack), Outputs = Sequence(r?.Outputs, Stack)
+                        }};
+                        break;
+                    default: throw new InvalidDataException(type.ToString());
+                }
+                if (Reading) result.Data = definition;
+            }
+            if (!state) return result;
+            IStationModuleState value;
+            switch (type)
+            {
+                case EStationModuleType.Dock:
+                    var berth = source?.State as DockModuleState ?? new DockModuleState();
+                    List(berth.Occupied, Id);
+                    int n = Count(berth.Waiting.Count);
+                    if (Reading)
+                        for (int i = 0; i < n; i++) berth.Waiting.Enqueue(Id(default));
+                    else foreach (var uid in berth.Waiting) Id(uid);
+                    List(berth.DockedShips, Vessel);
+                    value = berth;
+                    break;
+                case EStationModuleType.Trade:
+                    var orders = source?.State as TradeModuleState ?? new TradeModuleState();
+                    int buys = Count(orders.OrdersBuy.Count);
+                    if (Reading)
+                        for (int i = 0; i < buys; i++)
+                        {
+                            var key = Key(default);
+                            orders.OrdersBuy.Add(key, new OrderBy { Key = key, Price = I(0), Amount = I(0) });
+                        }
+                    else foreach (var pair in orders.OrdersBuy) { Key(pair.Key); I(pair.Value.Price); I(pair.Value.Amount); }
+                    int sells = Count(orders.OrdersSell.Count);
+                    if (Reading)
+                        for (int i = 0; i < sells; i++)
+                        {
+                            var key = Key(default);
+                            orders.OrdersSell.Add(key, new OrderSell { Key = key, Price = I(0), Amount = I(0) });
+                        }
+                    else foreach (var pair in orders.OrdersSell) { Key(pair.Key); I(pair.Value.Price); I(pair.Value.Amount); }
+                    value = orders;
+                    break;
+                case EStationModuleType.Storage:
+                    value = new StorageModuleState { Cargo = Hold((source?.State as StorageModuleState)?.Cargo) };
+                    break;
+                case EStationModuleType.Industry:
+                    var industry = source?.State as IndustryModuleState;
+                    value = new IndustryModuleState
+                    {
+                        ResourceId = I(industry?.ResourceId ?? 0), DepositId = I(industry?.DepositId ?? 0),
+                        SourcePlanetIndex = I(industry?.SourcePlanetIndex ?? 0), SourceMoonIndex = I(industry?.SourceMoonIndex ?? 0),
+                        LastProductionTurn = I(industry?.LastProductionTurn ?? 0), ProductionProgressTurns = I(industry?.ProductionProgressTurns ?? 0)
+                    };
+                    break;
+                default: throw new InvalidDataException(type.ToString());
+            }
+            if (Reading) result.State = value;
+            return result;
+        }
+
+        private Cargo Hold(Cargo cargo)
+        {
+            int capacity = I(cargo?.Capacity ?? 0);
+            int n = Count(cargo?.Stock.Count ?? 0);
+            if (Reading)
+            {
+                cargo = new Cargo(capacity);
+                for (int i = 0; i < n; i++) cargo.SetAmount(Key(default), I(0));
+            }
+            else foreach (var pair in cargo.Stock) { Key(pair.Key); I(pair.Value); }
+            return cargo;
+        }
+
+        private Ship Vessel(Ship ship)
+        {
+            var id = Id(ship?.Uid ?? default);
+            if (_ships.TryGetValue(id.Id, out var existing)) return existing;
+            var pilot = Id(ship?.PilotUid ?? default);
+            var maker = Owner(ship?.MakerFraction);
+            var owner = Owner(ship?.Owner);
+            var type = (EShipType)I((int)(ship?.Type ?? default));
+            var position = Point(ship?.Position ?? default);
+            var rotation = Rotation(ship?.Rotation ?? default);
+            var stats = ship?.Stats ?? default;
+            int hp = I(stats.Hp);
+            float warp = F(stats.WarpSpeed), metric = F(stats.MetricSpeed), agility = F(stats.Agility);
+            bool active = B(ship?.IsActive ?? false);
+            float acceleration = F(stats.Acceleration), size = F(ship?.PrefabSize ?? 0);
+            string prefab = Text(ship?.PrefabKey);
+            var cargo = Hold(ship?.Cargo);
+            var speed = F(ship?.CurrentSpeed ?? 0);
+            var travel = Warp(ship?.Warp ?? default);
+            var work = Work(ship?.Work ?? default);
+            var equipment = Equipment(ship?.Equipment ?? default);
+            if (Reading)
+                ship = new Ship(id, pilot, maker, type, position, rotation, hp, warp, metric, agility, active,
+                    acceleration, size, prefab, cargo.Capacity)
+                {
+                    Owner = owner, Cargo = cargo, CurrentSpeed = speed, Warp = travel, Work = work, Equipment = equipment
+                };
+            _ships.Add(id.Id, ship);
+            return ship;
+        }
+
+        private ShipWarpState Warp(ShipWarpState w) => new()
+        {
+            Phase = (EShipWarpPhase)I((int)w.Phase), HasWarpDestination = B(w.HasWarpDestination),
+            WarpDestination = Point(w.WarpDestination), LockedDirection = Point(w.LockedDirection),
+            RemainingTurns = I(w.RemainingTurns)
+        };
+
+        private InstalledEquip Equipment(InstalledEquip e)
+        {
+            e.WeaponSlotsCount = checked((byte)I(e.WeaponSlotsCount));
+            if (e.WeaponSlotsCount > InstalledEquip.MaxWeaponSlots) throw new InvalidDataException("Слоты");
+            for (int i = 0; i < InstalledEquip.MaxWeaponSlots; i++) e.SetWeaponSlot(i, Slot(e.GetWeaponSlot(i)));
+            e.Shield = Slot(e.Shield);
+            e.Scanner = Slot(e.Scanner);
+            e.Engine = Slot(e.Engine);
+            return e;
+        }
+
+        private EquipSlot Slot(EquipSlot slot) => new()
+        {
+            Type = (ItemType)I((int)slot.Type), Id = I(slot.Id),
+            Weapon = new WeaponEntity { Damage = F(slot.Weapon.Damage), Range = F(slot.Weapon.Range), Rate = I(slot.Weapon.Rate) },
+            Engine = new EngineEntity { MaxSpeed = F(slot.Engine.MaxSpeed), Acceleration = F(slot.Engine.Acceleration), Agility = F(slot.Engine.Agility) },
+            Shield = new ShieldEntity { Radius = F(slot.Shield.Radius), Volume = F(slot.Shield.Volume), Regen = F(slot.Shield.Regen) },
+            Scanner = new ScannerEntity { Radius = F(slot.Scanner.Radius) }
+        };
+
+        private ShipWork Work(ShipWork w) => new()
+        {
+            Behavior = (ShipBehavior)I((int)w.Behavior), SupervisorId = I(w.SupervisorId), Mission = Frame(w.Mission),
+            Escape = Frame(w.Escape), RetryAt = I(w.RetryAt), AttackedOn = I(w.AttackedOn), AttackerId = I(w.AttackerId),
+            CompletedOn = I(w.CompletedOn), EscapedOn = I(w.EscapedOn), OutlawUntil = I(w.OutlawUntil), Failure = Text(w.Failure)
+        };
+
+        private TaskFrame Frame(TaskFrame frame)
+        {
+            var c = frame.Command;
+            return new TaskFrame { Order = Order(frame.Order), Step = I(frame.Step), Command = new ShipCommand
+            {
+                Type = (CommandType)I((int)c.Type), Status = (CommandStatus)I((int)c.Status), Target = I(c.Target),
+                Point = Point(c.Point), Reason = Text(c.Reason), Available = I(c.Available), BuyAfterDock = B(c.BuyAfterDock)
+            }};
+        }
+
+        private ShipOrder Order(ShipOrder o) => new()
+        {
+            Type = (OrderType)I((int)o.Type), TargetId = I(o.TargetId), DestinationId = I(o.DestinationId),
+            TargetSystem = I(o.TargetSystem), Point = Point(o.Point), Goods = Key(o.Goods), Amount = I(o.Amount)
+        };
+
+        internal void Playback(ref int count, int[] ends, List<(Ship source, Vector3 position, Quaternion rotation)> poses)
+        {
+            count = Count(count);
+            if (count > ends.Length) throw new InvalidDataException("Размер записи движения");
+            for (int i = 0; i < count; i++) ends[i] = Count(ends[i]);
+            List(poses, p => (Vessel(p.source), Point(p.position), Rotation(p.rotation)));
+            for (int i = 0; i < count; i++)
+                if (ends[i] > poses.Count || i > 0 && ends[i] < ends[i - 1])
+                    throw new InvalidDataException("Границы траектории");
+        }
+    }
+}

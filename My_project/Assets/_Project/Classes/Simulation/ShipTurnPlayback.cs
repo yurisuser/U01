@@ -9,17 +9,20 @@ namespace _Project.Scripts.Simulation
     /// <summary>Траектории только показываемой системы. Списки используются повторно в каждом ходу.</summary>
     public sealed class ShipTurnPlayback
     {
-        private readonly List<(Ship source, Vector3 position, Quaternion rotation)> _poses = new();
-        private readonly int[] _ends = new int[SimulationConsts.LocalStepsPerTurn + 1];
-        private readonly Dictionary<Ship, (Ship previous, Ship current)> _views = new();
-        private readonly List<Ship> _previous = new();
-        private readonly List<Ship> _current = new();
+        private List<(Ship source, Vector3 position, Quaternion rotation)> _poses = new();
+        private int[] _ends = new int[SimulationConsts.LocalStepsPerTurn + 1];
+        private Dictionary<Ship, (Ship previous, Ship current)> _views = new();
+        private List<Ship> _previous = new();
+        private List<Ship> _current = new();
         private int _count;
         private int _frame = -1;
 
         public IReadOnlyList<Ship> Previous => _previous;
         public IReadOnlyList<Ship> Current => _current;
         public float Interpolation { get; private set; }
+
+        internal void Transfer(_Project.Scripts.Core.TurnArchive archive) =>
+            archive.Playback(ref _count, _ends, _poses);
 
         public void Clear()
         {
@@ -41,7 +44,8 @@ namespace _Project.Scripts.Simulation
 
         internal void ReplaceLast(List<Ship> ships)
         {
-            int start = _ends[--_count - 1];
+            _count--;
+            int start = _ends[_count - 1];
             _poses.RemoveRange(start, _poses.Count - start);
             Record(ships);
         }
@@ -52,7 +56,11 @@ namespace _Project.Scripts.Simulation
             double sample = progress * (_count - 1);
             int next = (int)Math.Ceiling(sample);
             // До самой границы остаются видны стыкующиеся корабли. Прибытия видны только в конце.
-            if (next == _count - 1 && progress < 1d) next--;
+            if (next == _count - 1 && progress < 1d)
+            {
+                next--;
+                sample = next;
+            }
             int previous = Math.Max(0, next - 1);
             Interpolation = (float)(sample - previous);
             if (_frame == next)
