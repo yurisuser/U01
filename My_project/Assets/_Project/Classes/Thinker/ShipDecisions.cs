@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using UnityEngine;
 using _Project.Scripts.Const;
+using _Project.Scripts.Galaxy.Config;
 using _Project.Scripts.Ships;
 using _Project.Scripts.Stations;
 
@@ -145,6 +146,14 @@ namespace _Project.Scripts.Thinker
 
             // Маршрут воспроизводится без расхода общего генератора при пересчёте.
             var random = new System.Random(unchecked(ship.Uid.Id * 397 ^ index.Source.Turn));
+            if (behavior == ShipBehavior.Patrol)
+            {
+                // Равномерно по площади круга до внешней орбиты, включая дальние участки.
+                float angle = (float)random.NextDouble() * 2f * Mathf.PI;
+                float radius = Mathf.Sqrt((float)random.NextDouble()) * OrbitMath.OuterOrbitRadius;
+                return ShipOrder.Move(new Vector3(Mathf.Cos(angle), Mathf.Sin(angle), 0f) * radius);
+            }
+
             float axis() => (float)(random.NextDouble() * 2 - 1) * SimulationConsts.SpawnRadius;
             return ShipOrder.Move(new Vector3(axis(), axis(), 0));
         }

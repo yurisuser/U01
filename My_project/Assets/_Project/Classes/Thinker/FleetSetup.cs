@@ -1,5 +1,6 @@
 using _Project.Scripts.Const;
 using _Project.Scripts.Core;
+using _Project.Scripts.Galaxy.Config;
 using _Project.Scripts.Galaxy.Data;
 using _Project.Scripts.Ships;
 using _Project.Scripts.Simulation;
@@ -24,7 +25,7 @@ namespace _Project.Scripts.Thinker
                 {
                     var pilot = UIDService.Create(EntityType.Individ);
                     var ship = ShipCreator.CreateShip(system.OwnerFrac, pilot);
-                    ship.Position = Random.insideUnitCircle * SimulationConsts.SpawnRadius;
+                    ship.Position = Random.insideUnitCircle * OrbitMath.OuterOrbitRadius;
                     ship.Rotation = Quaternion.Euler(0, 0, Random.value * 360f);
                     ship.Work.Behavior = ShipBehavior.Patrol;
                     ships.Add(ship);

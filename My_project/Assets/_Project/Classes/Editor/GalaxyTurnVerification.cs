@@ -15,27 +15,35 @@ namespace _Project.Scripts.Editor
     // Проверяем тот же запуск патруля, что и при старте игры.
     public static class GalaxyTurnVerification
     {
-        public static void Run() => Verify(20);
-        public static void RunExtended() => Verify(100);
+        public static void Run() => Verify(20, requireAllArrivals: false);
+        public static void RunExtended() => Verify(100, requireAllArrivals: true);
 
-        private static void Verify(int turns)
+        private static void Verify(int turns, bool requireAllArrivals)
         {
             CatalogPreloader.PreloadAll(forceReload: true);
             StarNameCatalog.Initialize();
             var galaxy = GalaxyCreator.Create();
             FleetSetup.Populate(galaxy);
             if (galaxy.Length == 0) throw new InvalidOperationException("Пустая галактика");
-            var ids = new HashSet<int>();
+            var starts = new Dictionary<int, Vector3>();
             int unowned = 0;
+            float maxStart = 0f, maxTarget = 0f;
             foreach (var system in galaxy)
             {
                 if (system.OwnerFrac == null || system.OwnerFrac.Id <= 0) unowned++;
                 if (system.State.Ships.Count != SimulationConsts.ShipsPerSystem)
                     throw new InvalidOperationException($"Неверный стартовый состав в {system.Name}");
                 foreach (var ship in system.State.Ships)
-                    if (!ids.Add(ship.Uid.Id)) throw new InvalidOperationException($"Повтор ID {ship.Uid.Id}");
+                {
+                    if (!starts.TryAdd(ship.Uid.Id, ship.Position)) throw new InvalidOperationException($"Повтор ID {ship.Uid.Id}");
+                    maxStart = Mathf.Max(maxStart, ship.Position.magnitude);
+                }
             }
-            Debug.Log($"GALAXY_START systems={galaxy.Length} unowned={unowned} ships={ids.Count}");
+            if (maxStart > StarSysemConstants.OrbitSlots * StarSysemConstants.PlanetOrbitUnit)
+            {
+                throw new InvalidOperationException($"Старт за внешней орбитой на расстоянии {maxStart}");
+            }
+            Debug.Log($"GALAXY_START systems={galaxy.Length} unowned={unowned} ships={starts.Count}");
 
             var state = new GameStateService();
             state.SetGalaxy(galaxy);
@@ -54,15 +62,27 @@ namespace _Project.Scripts.Editor
                 controller.Tick(SimulationConsts.DefaultPlaybackSeconds);
                 if (!SpinWait.SpinUntil(() => { controller.Tick(0); return state.CurrentTurnNumber == turn; },
                     TimeSpan.FromSeconds(120))) throw new TimeoutException($"Не завершён ход {turn}");
-                VerifyTurn(state, turn, continued);
+                VerifyTurn(state, turn, continued, ref maxTarget);
+                if (turn % 20 == 0) Debug.Log($"GALAXY_PROGRESS turn={turn} shipsWithNextPoint={continued.Count}");
             }
-            if (continued.Count != ids.Count)
-                throw new InvalidOperationException($"Следующую точку получили {continued.Count} из {ids.Count}");
+            Debug.Log($"GALAXY_RADII maxStart={maxStart:F2} maxTarget={maxTarget:F2}");
+            // За 20 ходов дальний перелёт ещё может продолжаться. Проверяем продвижение каждого корабля.
+            foreach (var system in state.Galaxy)
+                foreach (var ship in system.State.Ships)
+                {
+                    if (continued.Contains(ship.Uid.Id)) continue;
+                    var point = ship.Work.Current.Order.Point;
+                    var left = Vector3.Distance(ship.Position, point);
+                    var initial = Vector3.Distance(starts[ship.Uid.Id], point);
+                    if (requireAllArrivals || left >= initial)
+                        throw new InvalidOperationException($"Корабль №{ship.Uid.Id}, осталось {left} из {initial}, фаза {ship.Warp.Phase}");
+                }
+            if (continued.Count == 0) throw new InvalidOperationException("Ни один корабль не сменил цель");
             Debug.Log($"GALAXY_PATROL turns={turns} shipsWithNextPoint={continued.Count}");
             Debug.Log("GALAXY_VERIFICATION_PASS");
         }
 
-        private static void VerifyTurn(GameStateService state, int turn, HashSet<int> continued)
+        private static void VerifyTurn(GameStateService state, int turn, HashSet<int> continued, ref float maxTarget)
         {
             if (state.Previous.Turn != turn - 1 || state.Current.Turn != turn ||
                 state.Current.Events.Count != 0 || state.Current.Transit.Count != 0)
@@ -84,6 +104,9 @@ namespace _Project.Scripts.Editor
                         task.Command.Type != CommandType.Move || task.Command.Point != task.Order.Point ||
                         task.Command.Status == CommandStatus.Failed || ship.Cargo.Used != 0)
                         throw new InvalidOperationException($"Нарушен патруль №{ship.Uid.Id}, ход {turn}");
+                    maxTarget = Mathf.Max(maxTarget, task.Order.Point.magnitude);
+                    if (maxTarget > StarSysemConstants.OrbitSlots * StarSysemConstants.PlanetOrbitUnit)
+                        throw new InvalidOperationException($"Цель за внешней орбитой у №{ship.Uid.Id}, ход {turn}");
                     if (turn == 1 || task.Order.Point == previous.Work.Current.Order.Point) continue;
                     if (previous.Work.Current.Command.Status != CommandStatus.Success ||
                         previous.Position != previous.Work.Current.Order.Point)
