@@ -14,9 +14,13 @@ namespace _Project.Scripts.Thinker
         private readonly Dictionary<int, int> _docks = new();
         public readonly WorldSnapshot Source;
 
-        public TurnIndex(WorldSnapshot source)
+        public readonly bool PatrolOnly;
+
+        public TurnIndex(WorldSnapshot source, bool patrolOnly)
         {
             Source = source;
+            PatrolOnly = patrolOnly;
+            if (patrolOnly) return;
             for (int i = 0; i < source.Systems.Length; i++)
             {
                 var stations = source.Systems[i].Stations;

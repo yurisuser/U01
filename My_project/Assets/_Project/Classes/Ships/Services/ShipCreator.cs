@@ -9,10 +9,10 @@ namespace _Project.Scripts.Ships
     public static class ShipCreator
     {
         /// <summary>Создаёт корабль указанной фракции и пилота, подбирая шаблон из каталога.</summary>
-        public static Ship CreateShip(Fraction frac, UID pilotUid, EShipType? role = null)
+        public static Ship CreateShip(Fraction frac, UID pilotUid)
         {
             var catalog = ShipCatalogReader.GetRandomShip();
-            var shipType = role ?? ResolveShipType(in catalog);
+            var shipType = ResolveShipType(in catalog);
 
             var ship = new Ship(
                 UIDService.Create(EntityType.Ship),

@@ -12,6 +12,7 @@ namespace _Project.Scripts.Thinker
     public sealed class TurnCalculation : Core.ITurnCalculation, IDisposable
     {
         private readonly WorldCopy _copy = new();
+        private readonly bool _patrolOnly;
         private SystemTurn[] _plans = Array.Empty<SystemTurn>();
         private readonly List<ContinuumTransit> _remaining = new();
         private readonly List<ContinuumTransit> _arrivals = new();
@@ -24,6 +25,13 @@ namespace _Project.Scripts.Thinker
         private bool _closed;
         private bool _complete;
 
+        public TurnCalculation(bool patrolOnly = false)
+        {
+            _patrolOnly = patrolOnly;
+            // Патруль не получает поручений станций. Один пустой набор на все ходы.
+            if (patrolOnly) _assigned = new Dictionary<int, ShipOrder>();
+        }
+
         public void PrepareTurn(WorldSnapshot source, WorldSnapshot target, int local,
             ShipTurnPlayback playback, IReadOnlyDictionary<int, ShipOrder> manual)
         {
@@ -34,11 +42,11 @@ namespace _Project.Scripts.Thinker
             _playback = playback;
             _playback.Clear();
             _copy.Prepare(source, target);
-            _index = new TurnIndex(source);
-            _assigned = SupplyPlanner.Assign(_index, _copy.BySupervisor);
+            _index = new TurnIndex(source, _patrolOnly);
+            if (!_patrolOnly) _assigned = SupplyPlanner.Assign(_index, _copy.BySupervisor);
             Array.Resize(ref _plans, target.Systems.Length);
             for (int i = 0; i < _plans.Length; i++) _plans[i] ??= new SystemTurn();
-            PrepareTransit();
+            if (!_patrolOnly) PrepareTransit();
 
             // Фоновый проход не обращается к Unity-сцене, вводу или локальным объектам N+1.
             var frozen = manual == null || manual.Count == 0 ? null : new Dictionary<int, ShipOrder>(manual);
@@ -60,7 +68,7 @@ namespace _Project.Scripts.Thinker
         public void Revise(IReadOnlyDictionary<int, ShipOrder> manual)
         {
             if (_local < 0) throw new InvalidOperationException("Нет локальной системы для приказов");
-            if (_complete)
+            if (_complete && !_patrolOnly)
             {
                 // Возвращаемся к независимым результатам удалённых систем до общего расчёта.
                 foreach (var entry in _arrivals)
@@ -81,11 +89,14 @@ namespace _Project.Scripts.Thinker
             if (_complete) return true;
             if (!_closed || !_worker.IsCompleted) return false;
             _worker.GetAwaiter().GetResult(); // Исключение из расчёта запрещает публикацию.
-            Settlement.Apply(_target, _plans);
-            _target.Transit.AddRange(_remaining);
-            foreach (var entry in _arrivals)
-                _target.Systems[entry.ToSystemIndex].State.Ships.Add(entry.Ship);
-            if (_local >= 0) _playback.ReplaceLast(_target.Systems[_local].State.Ships);
+            if (!_patrolOnly)
+            {
+                Settlement.Apply(_target, _plans);
+                _target.Transit.AddRange(_remaining);
+                foreach (var entry in _arrivals)
+                    _target.Systems[entry.ToSystemIndex].State.Ships.Add(entry.Ship);
+                if (_local >= 0) _playback.ReplaceLast(_target.Systems[_local].State.Ships);
+            }
             _complete = true;
             return true;
         }

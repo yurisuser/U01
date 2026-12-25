@@ -24,10 +24,11 @@ namespace _Project.Scripts.Thinker
             playback?.Clear();
             int turn = index.Source.Turn + 1;
             var state = system.State;
-            foreach (var ship in system.Residents())
+            var ships = index.PatrolOnly ? state.Ships : system.Residents();
+            foreach (var ship in ships)
                 ShipDecisions.Plan(ship, number, index, assigned, manual);
 
-            Combat.Resolve(state, turn, Events);
+            if (!index.PatrolOnly) Combat.Resolve(state, turn, Events);
             foreach (var ship in state.Ships)
                 if (ship.IsActive) Flight.Begin(ship);
 
@@ -39,6 +40,13 @@ namespace _Project.Scripts.Thinker
                         if (ship.IsActive) Flight.Step(ship, tick);
                     if (tick + 1 < SimulationConsts.LocalStepsPerTurn) playback?.Record(state.Ships);
                 }
+
+            // В проверке патруля расчёт заканчивается полётом. Доков и взаимодействий нет.
+            if (index.PatrolOnly)
+            {
+                playback?.Record(state.Ships);
+                return;
+            }
 
             // Меняем место корабля только после обхода. Только что прибывшие повторно не обрабатываются.
             var stations = system.Stations ?? Array.Empty<Station>();

@@ -479,7 +479,7 @@ namespace _Project.Scripts.UI
             valueList.Append(ship.Type).Append('\n');
 
             paramList.Append("maker:").Append('\n');
-            valueList.Append(string.IsNullOrWhiteSpace(ship.MakerFraction.Name) ? "no info" : ship.MakerFraction.Name).Append('\n');
+            valueList.Append(string.IsNullOrWhiteSpace(ship.MakerFraction?.Name) ? "no info" : ship.MakerFraction.Name).Append('\n');
 
             paramList.Append("hp:").Append('\n');
             valueList.Append(ship.Stats.Hp).Append('\n');

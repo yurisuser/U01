@@ -2,7 +2,7 @@ using System;
 using _Project.Scripts.Core;
 using _Project.Scripts.Core.GameState;
 using _Project.Scripts.SystemMap;
-using _Project.Scripts.NPC.Fraction;
+using _Project.Scripts.Const;
 using _Project.Scripts.Thinker;
 using UnityEditor;
 using UnityEditor.SceneManagement;
@@ -18,7 +18,6 @@ namespace _Project.Scripts.Editor
         private static int _stage;
         private static double _start;
         private static int _expected;
-        private static int _player;
 
         static SceneTurnVerification()
         {
@@ -69,30 +68,23 @@ namespace _Project.Scripts.Editor
                         _stage++;
                         break;
                     case 1 when state.AtBoundary:
-                        int system = Array.FindIndex(state.Galaxy, s =>
-                            s.State.Ships.Exists(x => x.Owner?.FractionType == EFractionTypes.Player));
-                        if (system < 0 || !state.SelectSystemByIndex(system)) throw new InvalidOperationException("Нет системы");
+                        if (!state.SelectSystemByIndex(0)) throw new InvalidOperationException("Нет системы");
                         SceneManager.LoadSceneAsync("SystemMap");
                         _stage++;
                         break;
                     case 2 when scene == "SystemMap" && state.AtBoundary:
-                        var player = state.Galaxy[state.SelectedSystemIndex].State.Ships.Find(x =>
-                            x.Owner?.FractionType == EFractionTypes.Player);
-                        _player = player.Uid.Id;
-                        if (!state.TryOrder(_player, ShipOrder.Move(Vector3.up)) ||
-                            !state.TryOrder(_player, ShipOrder.Move(Vector3.right)))
-                            throw new InvalidOperationException("Не принят приказ на локальной карте");
                         _expected = state.CurrentTurnNumber + 1;
                         state.SetRequestedRunMode(ERunMode.Step);
                         _stage++;
                         break;
                     case 3 when state.CurrentTurnNumber == _expected && state.TurnProgress > 0 && state.TurnProgress < 1:
                         var map = UnityEngine.Object.FindFirstObjectByType<SystemMapRenderer>();
-                        if (!map || state.GetActiveLocalSystem()?.State.CurrShipSnapshots.Count == 0)
-                            throw new InvalidOperationException("Снимок кораблей не передан карте");
-                        var result = state.GetActiveLocalSystem().Value.State.Ships.Find(x => x.Uid.Id == _player);
-                        if (result.Work.Mission.Order.Point != Vector3.right || state.Orders.TryGet(_player, out _))
-                            throw new InvalidOperationException("Корабль не получил последний приказ");
+                        var snapshots = state.GetActiveLocalSystem()?.State.CurrShipSnapshots;
+                        if (!map || snapshots == null || snapshots.Count != SimulationConsts.ShipsPerSystem)
+                            throw new InvalidOperationException("Неверное число кораблей на карте");
+                        foreach (var ship in snapshots)
+                            if (ship.Work.Behavior != ShipBehavior.Patrol || ship.Work.Current.Command.Type != CommandType.Move)
+                                throw new InvalidOperationException($"Корабль №{ship.Uid.Id} не патрулирует");
                         map.SendMessage("OnEscPressed", SendMessageOptions.RequireReceiver);
                         _stage++;
                         break;
