@@ -66,7 +66,7 @@ namespace _Project.Scripts.Editor
 
         private static void VerifyFile()
         {
-            string path = System.IO.Path.Combine(System.IO.Path.GetTempPath(), $"turn-{Guid.NewGuid():N}.u01");
+            string path = System.IO.Path.Combine(UnityEngine.Application.dataPath, "..", "Temp", $"turn-{Guid.NewGuid():N}.u01");
             try
             {
                 var state = new GameStateService();

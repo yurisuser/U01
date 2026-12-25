@@ -1,4 +1,7 @@
-﻿# Unity
+﻿# Local Unity verification project
+/.tests/
+
+# Unity
 [Ll]ibrary/
 [Tt]emp/
 [Oo]bj/
