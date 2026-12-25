@@ -11,6 +11,8 @@ namespace _Project.Scripts.Thinker
         public int AttackedOn;
         public int AttackerId;
         public int CompletedOn;
+        public int EscapedOn;
+        public int OutlawUntil;
         public string Failure;
 
         public bool Escaping => Escape.Order.Type != OrderType.None;

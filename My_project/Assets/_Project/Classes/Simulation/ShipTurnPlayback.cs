@@ -7,7 +7,7 @@ using UnityEngine;
 namespace _Project.Scripts.Simulation
 {
     /// <summary>Траектории только показываемой системы. Списки используются повторно в каждом ходу.</summary>
-    internal sealed class ShipTurnPlayback
+    public sealed class ShipTurnPlayback
     {
         private readonly List<(Ship source, Vector3 position, Quaternion rotation)> _poses = new();
         private readonly int[] _ends = new int[SimulationConsts.LocalStepsPerTurn + 1];
@@ -39,10 +39,20 @@ namespace _Project.Scripts.Simulation
             _ends[_count++] = _poses.Count;
         }
 
+        internal void ReplaceLast(List<Ship> ships)
+        {
+            int start = _ends[--_count - 1];
+            _poses.RemoveRange(start, _poses.Count - start);
+            Record(ships);
+        }
+
         public void Seek(double progress)
         {
+            if (_count == 0) return;
             double sample = progress * (_count - 1);
             int next = (int)Math.Ceiling(sample);
+            // До самой границы остаются видны стыкующиеся корабли. Прибытия видны только в конце.
+            if (next == _count - 1 && progress < 1d) next--;
             int previous = Math.Max(0, next - 1);
             Interpolation = (float)(sample - previous);
             if (_frame == next)

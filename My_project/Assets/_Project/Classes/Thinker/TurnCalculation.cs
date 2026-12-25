@@ -1,0 +1,116 @@
+using System;
+using System.Collections.Generic;
+using System.Threading.Tasks;
+using _Project.Scripts.Ships;
+using _Project.Scripts.Simulation;
+using _Project.Scripts.Simulation.Continuum;
+using _Project.Scripts.Simulation.Jump;
+
+namespace _Project.Scripts.Thinker
+{
+    // Координатор одного расчёта. Время, публикация и выбор буферов остаются у ядра игры.
+    public sealed class TurnCalculation : IDisposable
+    {
+        private readonly WorldCopy _copy = new();
+        private SystemTurn[] _plans = Array.Empty<SystemTurn>();
+        private readonly List<ContinuumTransit> _remaining = new();
+        private readonly List<ContinuumTransit> _arrivals = new();
+        private Task _worker;
+        private TurnIndex _index;
+        private WorldSnapshot _target;
+        private Dictionary<int, ShipOrder> _assigned;
+        private ShipTurnPlayback _playback;
+        private int _local;
+        private bool _closed;
+        private bool _complete;
+
+        public void PrepareTurn(WorldSnapshot source, WorldSnapshot target, int local,
+            ShipTurnPlayback playback, IReadOnlyDictionary<int, ShipOrder> manual)
+        {
+            if (_worker != null && !_complete) throw new InvalidOperationException("Предыдущий расчёт ещё занят");
+            _target = target;
+            _local = local;
+            _closed = _complete = false;
+            _playback = playback;
+            _playback.Clear();
+            _copy.Prepare(source, target);
+            _index = new TurnIndex(source);
+            _assigned = SupplyPlanner.Assign(_index, _copy.BySupervisor);
+            Array.Resize(ref _plans, target.Systems.Length);
+            for (int i = 0; i < _plans.Length; i++) _plans[i] ??= new SystemTurn();
+            PrepareTransit();
+
+            // Фоновый проход не обращается к Unity-сцене, вводу или локальным объектам N+1.
+            _worker = Task.Run(() =>
+            {
+                for (int i = 0; i < _plans.Length; i++)
+                    if (i != _local) _plans[i].Calculate(i, target.Systems[i], _index, _assigned, null, null);
+            });
+            CalculateLocal(manual);
+        }
+
+        private void CalculateLocal(IReadOnlyDictionary<int, ShipOrder> manual)
+        {
+            if (_local < 0) return;
+            _plans[_local].Calculate(_local, _target.Systems[_local], _index, _assigned, manual, _playback);
+            _target.Systems[_local].State.Playback = _playback;
+        }
+
+        public void Revise(IReadOnlyDictionary<int, ShipOrder> manual)
+        {
+            if (_local < 0) throw new InvalidOperationException("Нет локальной системы для приказов");
+            if (_complete)
+            {
+                // Возвращаемся к независимым результатам удалённых систем до общего расчёта.
+                foreach (var entry in _arrivals)
+                    _target.Systems[entry.ToSystemIndex].State.Ships.Remove(entry.Ship);
+                _target.Transit.Clear();
+                _target.Events.Clear();
+                _copy.ResetMarkets(_index.Source, _target, _plans);
+            }
+            _closed = _complete = false;
+            _copy.ResetLocal(_index.Source, _target, _local);
+            CalculateLocal(manual);
+        }
+
+        public void CloseInput() => _closed = true;
+
+        public bool TryCompleteTurn()
+        {
+            if (_complete) return true;
+            if (!_closed || !_worker.IsCompleted) return false;
+            _worker.GetAwaiter().GetResult(); // Исключение из расчёта запрещает публикацию.
+            Settlement.Apply(_target, _plans);
+            _target.Transit.AddRange(_remaining);
+            foreach (var entry in _arrivals)
+                _target.Systems[entry.ToSystemIndex].State.Ships.Add(entry.Ship);
+            if (_local >= 0) _playback.ReplaceLast(_target.Systems[_local].State.Ships);
+            _complete = true;
+            return true;
+        }
+
+        private void PrepareTransit()
+        {
+            _arrivals.Clear();
+            _remaining.Clear();
+            foreach (var current in _target.Transit)
+            {
+                var entry = current;
+                if (entry.RemainingTurns > 0) entry.RemainingTurns--;
+                if (entry.RemainingTurns > 0 || !JumpPoint.TryCreate(_target.Systems, entry.ToSystemIndex,
+                    entry.FromSystemIndex, out var exit))
+                {
+                    _remaining.Add(entry);
+                    continue;
+                }
+                entry.Ship.Position = exit.Center;
+                entry.Ship.CurrentSpeed = 0;
+                entry.Ship.Work.Mission.Command.Status = CommandStatus.Success;
+                _arrivals.Add(entry);
+            }
+            _target.Transit.Clear();
+        }
+
+        public void Dispose() => _worker?.GetAwaiter().GetResult();
+    }
+}
