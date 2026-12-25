@@ -106,8 +106,10 @@ namespace _Project.Scripts.Simulation.Ships.Movement
                 float delta = GetTickDuration(stepSeconds, tickInTurn, ticksPerTurn);
                 ShipMetricMotion.Step(ref ship, in move, delta);
                 seconds += delta;
-                if (ShipMetricMotion.HasArrived(in ship, in move))
-                    return EShipTravelEstimateStatus.Completed; // Время включает последний тик прибытия, как у исполнителя.
+                // На дальних орбитах последний шаг может теряться при округлении координат.
+                // Допуск относится только к оценке времени, факт прибытия определяет полёт.
+                if (Vector3.Distance(ship.Position, move.Destination) <= move.Tolerance + SimulationConsts.MovementPositionEpsilon)
+                    return EShipTravelEstimateStatus.Completed;
                 tickInTurn = (tickInTurn + 1) % ticksPerTurn;
             }
             return EShipTravelEstimateStatus.StepLimitReached;

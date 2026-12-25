@@ -72,6 +72,20 @@ public static class TravelForecastVerification
             Check(Status(Compare(Ship(50, 0), Move(1)), "Warp") == "Unavailable", "Zero warp speed is unavailable");
             Check(Status(Compare(Ship(0, 50, 0, 0), Move(1)), "Metric") == "Unavailable", "Zero metric speed is unavailable");
 
+            // Возле внешней орбиты последний шаг прогноза может быть меньше шага сетки float.
+            var outerShip = Ship(30, 0, -53.13f, agility: 1, acceleration: 2);
+            var point = new Vector3(1300f, 1300f, 0f);
+            var start = point - new Vector3(0.08f, 0.06f, 0f);
+            var outerMove = Move(0, 0.1f);
+            Set(outerMove, "KeepSpeed", false);
+            Set(outerShip, "Position", start);
+            Set(outerMove, "Destination", point);
+            var outerForecast = Compare(outerShip, outerMove);
+            Check(Status(outerForecast, "Metric") == "Completed" && Turns(outerForecast, "Metric") > 0,
+                "Forecast reaches a patrol target near the outer orbit without exhausting the step budget");
+            Check(start.Equals(Field(outerShip, "Position")) && point.Equals(Field(outerMove, "Destination")),
+                "Forecast preserves absolute ship and target coordinates");
+
             var limited = Compare(Ship(50, 50), Move(1000));
             Check(Status(limited, "Metric") == "LowerBound", "Long route uses a proven metric lower bound");
             Check(Preferred(limited) == "Warp", "Warp is faster than the best possible metric route");
