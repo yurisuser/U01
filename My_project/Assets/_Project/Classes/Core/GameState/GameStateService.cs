@@ -119,7 +119,8 @@ namespace _Project.Scripts.Core.GameState
             _constellationList = save.Constellations;
             CurrentTurnNumber = Current.Turn;
             _selectedService.ClearSelected();
-            _selectedService.SelectedSystemService.SelectSystemByIndex(save.Selected, _galaxy, out _);
+            if (save.Selected < 0) _selectedService.SelectedSystemService.ClearSelectedSystem();
+            else _selectedService.SelectedSystemService.SelectSystemByIndex(save.Selected, _galaxy, out _);
             _activeLocalSystemIndex = _requestedLocalSystemIndex = save.Local;
             TurnProgress = 1;
             RequestedRunMode = RunMode = save.Paused ? ERunMode.Paused : ERunMode.Auto;

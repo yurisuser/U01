@@ -19,6 +19,7 @@ namespace _Project.Scripts.Core
         private static GameStateService _gameState;
         [SerializeField] private double turnPlaybackSeconds = SimulationConsts.DefaultPlaybackSeconds;
         private TurnController _turns;
+        private bool _restoringMap;
         private TurnCalculation _calculation;
         private double _previousFrameTime;
         private string SavePath => Path.Combine(Application.persistentDataPath, "turn.u01");
@@ -88,18 +89,50 @@ namespace _Project.Scripts.Core
             {
                 using var input = File.OpenRead(SavePath);
                 _turns.Load(input);
-                _previousFrameTime = Time.realtimeSinceStartupAsDouble;
+                // Карта могла остаться от другого мира с совпадающими ID объектов.
+                _restoringMap = true;
+                SceneController.Load(_gameState.ActiveLocalSystemIndex < 0 ? SceneId.GalaxyMap : SceneId.SystemMap);
             }
         }
 
         private void LateUpdate()
         {
             // Unity поставляет только прошедшее время. Расчётный шаг движения от кадра не зависит.
+            if (_restoringMap) return;
             double now = Time.realtimeSinceStartupAsDouble;
             int shown = _gameState.CurrentTurnNumber;
             _turns?.Tick(now - _previousFrameTime);
+            if (shown != _gameState.CurrentTurnNumber) TraceSelectedShip();
             // Работа на границе до публикации не расходует длительность нового показа.
             _previousFrameTime = shown == _gameState.CurrentTurnNumber ? now : Time.realtimeSinceStartupAsDouble;
+        }
+
+        [System.Diagnostics.Conditional("UNITY_EDITOR")]
+        [System.Diagnostics.Conditional("DEVELOPMENT_BUILD")]
+        private void TraceSelectedShip()
+        {
+            var selected = _gameState.SelectedService.SelectedObjectService.GetSelectedObject();
+            if (!selected.HasValue || selected.Value.UID.Type != EntityType.Ship) return;
+            int id = selected.Value.UID.Id;
+            int system = selected.Value.SysIndex;
+            if (system < 0 || system >= _gameState.Galaxy.Length) return;
+            foreach (var ship in _gameState.Galaxy[system].Residents())
+                if (ship.Uid.Id == id) { Trace(ship); return; }
+            foreach (var entry in _gameState.Current.Transit)
+                if (entry.Ship.Uid.Id == id) { Trace(entry.Ship); return; }
+
+            void Trace(Ships.Ship ship)
+            {
+                var work = ship.Work;
+                var task = work.Current;
+                var command = task.Command;
+                int turn = _gameState.CurrentTurnNumber;
+                string reason = command.Reason ?? work.Failure ??
+                    (work.Escaping ? $"атака №{work.AttackerId}" : work.EscapedOn == turn ? "спасение завершено" :
+                    work.CompletedOn == turn ? "поручение завершено" : "выполнение");
+                UnityEngine.Debug.Log($"Ход {turn}, корабль №{id}, поручение {work.Mission.Order.Type}, " +
+                    $"задача {task.Order.Type}, шаг {task.Step}, команда {command.Type} ({command.Status}), {reason}");
+            }
         }
 
         private void OnDestroy()
@@ -113,6 +146,11 @@ namespace _Project.Scripts.Core
             if (_gameState == null)
                 return;
 
+            if (_restoringMap)
+            {
+                _restoringMap = false;
+                _previousFrameTime = Time.realtimeSinceStartupAsDouble;
+            }
             if (scene.name == "SystemMap")
             {
                 _gameState.ActivateLocalFromSelectedSystem(); // Локал активен только в сцене системы.

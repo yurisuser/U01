@@ -13,7 +13,10 @@ namespace _Project.Scripts.Editor
     // Проверка запуска на данных игры в отдельной копии проекта.
     public static class GalaxyTurnVerification
     {
-        public static void Run()
+        public static void Run() => Verify(0);
+        public static void RunExtended() => Verify(100);
+
+        private static void Verify(int additionalTurns)
         {
             TurnControllerVerification.Run();
             CatalogPreloader.PreloadAll(forceReload: true);
@@ -49,6 +52,7 @@ namespace _Project.Scripts.Editor
                     ship.Work.Mission.Order.Type == OrderType.Deliver)));
                 Debug.Log($"GALAXY_TURN {turn} events={state.Current.Events.Count} jobs={jobs}");
             }
+            if (jobs == 0) throw new InvalidOperationException("Снабженцы не получили поручений");
             state.SetRequestedRunMode(ERunMode.Paused);
             controller.Tick(2);
             if (!SpinWait.SpinUntil(() => { controller.Tick(0); return controller.CanSave; }, TimeSpan.FromSeconds(120)))
@@ -67,7 +71,33 @@ namespace _Project.Scripts.Editor
                 throw new InvalidOperationException("Ошибка загрузки галактики");
             Debug.Log($"GALAXY_LOADED bytes={stream.Length} local={local} transports=" +
                 state.Galaxy.Sum(s => s.State.Ships.Count(ship => ship.Work.Behavior == ShipBehavior.Supply)));
+            if (additionalTurns > 0) ContinueAfterLoad(state, controller, additionalTurns);
             Debug.Log("GALAXY_VERIFICATION_PASS");
+        }
+
+        // Продолжаем загруженную партию без задержки на анимацию.
+        private static void ContinueAfterLoad(GameStateService state, TurnController controller, int count)
+        {
+            state.SetRequestedRunMode(ERunMode.Auto);
+            var timer = System.Diagnostics.Stopwatch.StartNew();
+            int buys = 0;
+            int unloads = 0;
+            int first = state.CurrentTurnNumber;
+            int collections = GC.CollectionCount(0);
+            for (int i = 1; i <= count; i++)
+            {
+                controller.Tick(2);
+                if (!SpinWait.SpinUntil(() => { controller.Tick(0); return state.CurrentTurnNumber == first + i; },
+                    TimeSpan.FromSeconds(120))) throw new TimeoutException($"Ожидание хода {first + i}");
+                foreach (var e in state.Current.Events)
+                {
+                    if (e.Command == CommandType.Buy) buys++;
+                    if (e.Command == CommandType.Unload) unloads++;
+                }
+                if (i % 10 == 0)
+                    Debug.Log($"GALAXY_CONTINUED turn={state.CurrentTurnNumber} buys={buys} unloads={unloads} " +
+                        $"ms={timer.ElapsedMilliseconds} collections={GC.CollectionCount(0) - collections}");
+            }
         }
     }
 }

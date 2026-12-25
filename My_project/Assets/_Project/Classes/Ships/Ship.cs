@@ -26,6 +26,7 @@ namespace _Project.Scripts.Ships
         public Cargo Cargo;               // содержимое и вместимость трюма
 
         public Fraction Owner { get; set; }
+        public System.Collections.Generic.Dictionary<int, int> Threats { get; } = new(); // ID и последний ход агро.
         public Thinker.ShipWork Work; // Приказ и обе задачи относятся только к этому снимку.
 
         Cargo ITradeActor.Cargo => Cargo;

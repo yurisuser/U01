@@ -52,12 +52,19 @@ namespace _Project.Scripts.UI
             _playToggle.UnregisterValueChangedCallback(_onToggleChanged); // Чистим защитно – вдруг кто-то уже подписал
             _playToggle.RegisterValueChangedCallback(_onToggleChanged);   // Подписываемся у UI Toolkit
 
-            _isPlaying = _playToggle.value;                           // Считываем начальное состояние
-            GameBootstrap.GameState.SetRequestedRunMode(_isPlaying ? ERunMode.Auto : ERunMode.Paused); // Передаем желаемый режим в ядро
+            GameBootstrap.GameState.StateChanged += SyncPlaybackToggle;
+            SyncPlaybackToggle();
+        }
+
+        private void SyncPlaybackToggle()
+        {
+            _isPlaying = GameBootstrap.GameState.RequestedRunMode == ERunMode.Auto;
+            _playToggle.SetValueWithoutNotify(_isPlaying);
         }
 
         private void OnDisable()
         {
+            GameBootstrap.GameState.StateChanged -= SyncPlaybackToggle;
             if (_playToggle != null && _onToggleChanged != null)
                 _playToggle.UnregisterValueChangedCallback(_onToggleChanged); // снимаем подписку
         }

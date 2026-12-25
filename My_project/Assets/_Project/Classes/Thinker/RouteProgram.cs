@@ -17,6 +17,20 @@ namespace _Project.Scripts.Thinker
 
         private static readonly CommandType[] Delivery = CompileDelivery();
 
+        // Имя этапа в сохранении не зависит от индекса развёрнутой инструкции.
+        internal static string Name(int step)
+        {
+            var operation = Delivery[step];
+            return (Returning(step) ? "receiver." : "seller.") + operation;
+        }
+
+        internal static int Resolve(string name)
+        {
+            for (int step = 0; step < Delivery.Length; step++)
+                if (Name(step) == name) return step;
+            throw new System.IO.InvalidDataException($"Неизвестный шаг рейса {name}");
+        }
+
         private static CommandType[] CompileDelivery()
         {
             var visit = new Node(new Node(CommandType.Move), new Node(CommandType.Dock));

@@ -52,6 +52,8 @@ namespace _Project.Scripts.Thinker
                 }
                 ref var task = ref (ship.Work.Escaping ? ref ship.Work.Escape : ref ship.Work.Mission);
                 ref var command = ref task.Command;
+                if (task.Order.Type == OrderType.Investigate && command.Type == CommandType.Move)
+                    CheckDistressPoint(ship, state);
                 if (command.Type == CommandType.Jump)
                 {
                     Departures.Add(ContinuumTransit.Create(ship, number, command.Target, ContinuumConsts.JumpDurationTurns));
@@ -103,6 +105,27 @@ namespace _Project.Scripts.Thinker
             }
             playback?.Record(state.Ships);
             Trades.Sort((a,b) => a.Priority != b.Priority ? a.Priority.CompareTo(b.Priority) : a.Ship.Uid.Id.CompareTo(b.Ship.Uid.Id));
+        }
+
+        private static void CheckDistressPoint(Ship ship, LocalSysRuntimeContext state)
+        {
+            ref var task = ref ship.Work.Mission;
+            float radius = ThinkerConsts.DetectionRadius * 0.5f;
+            if ((ship.Position - task.Order.Point).sqrMagnitude > radius * radius) return;
+            task.Command.Status = CommandStatus.Success;
+            for (int i = 0; i < state.Signals.Count; i++)
+            {
+                var signal = state.Signals[i];
+                if (signal.VictimId != task.Order.TargetId) continue;
+                if ((ship.Position - signal.Point).sqrMagnitude <= radius * radius)
+                    state.Signals.RemoveAt(i);
+                else
+                {
+                    task.Order.Point = signal.Point; // Сначала проверили исходную точку вызова.
+                    task.Command.Status = CommandStatus.Running;
+                }
+                return;
+            }
         }
     }
 }

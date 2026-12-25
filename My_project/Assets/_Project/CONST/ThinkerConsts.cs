@@ -5,6 +5,9 @@ namespace _Project.Scripts.Const
         public const int BlockLimit = 200;
         public const int RetryTurns = 10;
         public const int SignalTurns = 15;
+        public const float DetectionRadius = 200f;
+        public const int ThreatTurns = 15;
+        public const int OutlawTurns = 15;
         public const float PatrolTolerance = 0.1f;
         public const int SaveFormat = 1;
         public const int SaveCollectionLimit = 10000000;

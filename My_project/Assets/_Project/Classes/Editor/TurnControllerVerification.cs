@@ -34,6 +34,7 @@ namespace _Project.Scripts.Editor
         public static void Run()
         {
             VerifyBoundary();
+            VerifyFile();
             VerifyOrders(1);
             VerifyOrders(2);
             ThinkerVerification.Run();
@@ -63,6 +64,38 @@ namespace _Project.Scripts.Editor
                 state.RunMode == ERunMode.Paused, "Одиночный шаг");
         }
 
+        private static void VerifyFile()
+        {
+            string path = System.IO.Path.Combine(System.IO.Path.GetTempPath(), $"turn-{Guid.NewGuid():N}.u01");
+            try
+            {
+                var state = new GameStateService();
+                using var calc = new TurnCalculation();
+                var controller = new TurnController(state, calc, 1, ThinkerVerification.World());
+                state.SetRequestedRunMode(ERunMode.Step);
+                Wait(controller, () => state.CurrentTurnNumber == 18);
+                controller.RequestSave(path);
+                controller.Tick(0.5);
+                Check(!System.IO.File.Exists(path), "Файл записан до границы хода");
+                controller.Tick(0.5);
+                Wait(controller, () => controller.CanSave);
+                Check(System.IO.File.Exists(path), "Пропущена запись на границе");
+                state.SetRequestedRunMode(ERunMode.Step);
+                controller.Tick(0);
+                controller.RequestSave(path);
+                controller.Tick(1);
+                Wait(controller, () => controller.CanSave);
+                using (var stream = System.IO.File.OpenRead(path)) controller.Load(stream);
+                Check(state.CurrentTurnNumber == 19 && state.SelectedSystemIndex < 0 && state.AtBoundary,
+                    "Повторная запись или восстановление карты");
+            }
+            finally
+            {
+                System.IO.File.Delete(path);
+                System.IO.File.Delete(path + ".tmp");
+            }
+        }
+
         private static void VerifyOrders(double seconds)
         {
             var state = new GameStateService();
@@ -82,6 +115,15 @@ namespace _Project.Scripts.Editor
             Wait(controller, () => state.AtBoundary);
             Check(state.Galaxy[0].State.Ships[0].Position == Vector3.zero, "Изменено положение в N");
             Check(state.Orders.TryGet(42, out var order) && order.Point.y == 5, "Потерян последний клик");
+            // Разрешено исправить приказ и после восстановления уже подготовленного хода.
+            using (var buffer = new System.IO.MemoryStream())
+            {
+                controller.Save(buffer);
+                buffer.Position = 0;
+                controller.Load(buffer);
+                Check(state.AtBoundary && state.Orders.TryGet(42, out var saved) && saved.Point.y == 5,
+                    "После восстановления потерян отложенный приказ");
+            }
             state.TryOrder(42, ShipOrder.Move(Vector3.up));
             Check(!state.AtBoundary, "Старый снимок доступен после правки");
             Wait(controller, () => state.AtBoundary);

@@ -18,7 +18,7 @@ namespace _Project.Scripts.Thinker
                 var command = ship.Work.Current.Command;
                 int target = command.Type == CommandType.Fire ? command.Target :
                     ship.Work.Escaping ? ship.Work.AttackerId : 0;
-                if (target == 0) continue;
+                if (target == 0) continue; // Без боевого приказа и противника оружие не используется.
                 var victim = state.Ships.Find(other => other.Uid.Id == target);
                 if (victim == null || victim == ship || victim.Work.Current.Command.Type == CommandType.Dock)
                     continue; // С началом стыковки корабль уже под защитой дока.
@@ -46,12 +46,13 @@ namespace _Project.Scripts.Thinker
                     if (!attacker.IsActive || !victim.IsActive) continue;
                     hits.TryGetValue(victim, out int damage);
                     hits[victim] = damage + shot.damage;
+                    victim.Threats[attacker.Uid.Id] = turn + ThinkerConsts.ThreatTurns;
                     victim.Work.AttackedOn = turn;
                     victim.Work.AttackerId = attacker.Uid.Id;
                     events.Add(new TurnEvent { Command = CommandType.Fire, ShipId = attacker.Uid.Id,
                         TargetId = victim.Uid.Id, Time = shot.time, Position = victim.Position, Value = shot.damage });
                     if (attacker.Work.Behavior != ShipBehavior.Pirate) continue;
-                    attacker.Work.OutlawUntil = turn + ThinkerConsts.SignalTurns;
+                    attacker.Work.OutlawUntil = turn + ThinkerConsts.OutlawTurns;
                     state.Signals.RemoveAll(s => s.VictimId == victim.Uid.Id);
                     state.Signals.Add(new DistressSignal { VictimId = victim.Uid.Id,
                         Point = victim.Position, Expires = turn + ThinkerConsts.SignalTurns });
@@ -62,6 +63,10 @@ namespace _Project.Scripts.Thinker
                     hit.Key.IsActive = hit.Key.Stats.Hp > 0;
                 }
             }
+            foreach (var shot in shots)
+                if (!shot.target.IsActive && shot.source.Work.Mission.Command.Type == CommandType.Fire &&
+                    shot.source.Work.Mission.Command.Target == shot.target.Uid.Id)
+                    shot.source.Work.Mission.Command.Status = CommandStatus.Success;
         }
     }
 }

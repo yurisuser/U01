@@ -20,14 +20,14 @@ namespace _Project.Scripts.Thinker
             // Учитываем только принятый результат предыдущего хода.
             if (work.Escaping)
             {
-                if (work.Escape.Command.Status == CommandStatus.Success &&
-                    (work.Escape.Command.Type == CommandType.Dock || work.Escape.Order.TargetId == 0))
+                if (EscapeCompleted(ship))
                 {
                     work.EscapedOn = turn;
                     work.Escape = default;
                 }
                 else if (work.Escape.Command.Status == CommandStatus.Failed)
-                    work.Escape = Escape(ship, system, index, work.Escape.Order.TargetId);
+                    work.Escape = Escape(ship, system, index,
+                        work.Escape.Order.TargetId > 0 ? CommandType.Dock : CommandType.Jump);
             }
             else Consume(ref work, turn);
 
@@ -46,7 +46,7 @@ namespace _Project.Scripts.Thinker
                 index.DockOf(ship) == 0)
             {
                 if (ship.Type == EShipType.Transport)
-                    work.Escape = Escape(ship, system, index, 0);
+                    work.Escape = Escape(ship, system, index, CommandType.None);
                 else
                     work.Mission = new TaskFrame { Order = new ShipOrder { Type = OrderType.Attack, TargetId = work.AttackerId } };
             }
@@ -90,18 +90,36 @@ namespace _Project.Scripts.Thinker
             work.Failure = null;
         }
 
-        private static TaskFrame Escape(Ship ship, int system, TurnIndex index, int skip)
+        // Условие завершения можно поменять независимо от команды движения.
+        private static bool EscapeCompleted(Ship ship)
         {
-            var order = new ShipOrder { Type = OrderType.Escape, Point = ship.Position + Vector3.up * SimulationConsts.SpawnRadius };
+            var command = ship.Work.Escape.Command;
+            return ship.Threats.Count == 0 || (command.Status == CommandStatus.Success &&
+                (command.Type == CommandType.Dock || command.Type == CommandType.Jump));
+        }
+
+        private static TaskFrame Escape(Ship ship, int system, TurnIndex index, CommandType failed)
+        {
+            var order = new ShipOrder { Type = OrderType.Escape, TargetSystem = -1,
+                Point = ship.Position + Vector3.up * SimulationConsts.SpawnRadius };
             float best = float.PositiveInfinity;
             foreach (var station in index.Source.Systems[system].Stations ?? Array.Empty<Station>())
             {
                 float distance = (station.Position - ship.Position).sqrMagnitude;
-                if (station.Uid.Id == skip || station.Module<DockModuleState>() == null || distance >= best) continue;
+                if (failed != CommandType.None || station.Module<DockModuleState>() == null || distance >= best) continue;
                 best = distance;
                 order.TargetId = station.Uid.Id;
                 order.Point = station.Position;
             }
+            if (order.TargetId == 0 && failed != CommandType.Jump)
+                foreach (int next in index.Source.Systems[system].links ?? Array.Empty<int>())
+                {
+                    if (!Simulation.Jump.JumpPoint.TryCreate(index.Source.Systems, system, next, out var gate)) continue;
+                    float distance = (gate.Center - ship.Position).sqrMagnitude;
+                    if (distance >= best) continue;
+                    best = distance;
+                    order.TargetSystem = next;
+                }
             return new TaskFrame { Order = order };
         }
 
@@ -121,7 +139,7 @@ namespace _Project.Scripts.Thinker
                     if (other.Uid.Id == ship.Uid.Id || other.Owner == ship.Owner) continue;
                     bool target = behavior == ShipBehavior.Pirate ? other.Type == EShipType.Transport :
                         other.Work.OutlawUntil > index.Source.Turn;
-                    if (target && Vector3.Distance(ship.Position, other.Position) <= SimulationConsts.SpawnRadius)
+                    if (target && Vector3.Distance(ship.Position, other.Position) <= ThinkerConsts.DetectionRadius)
                         return new ShipOrder { Type = OrderType.Attack, TargetId = other.Uid.Id };
                 }
 
@@ -147,6 +165,12 @@ namespace _Project.Scripts.Thinker
                         if (other.Uid.Id == target)
                             return Running(CommandType.Fire, target, other.Position);
                     return Fail("Цель потеряна");
+                }
+                if (order.Type == OrderType.Escape && target == 0 && order.TargetSystem >= 0)
+                {
+                    if (!Simulation.Jump.JumpPoint.TryCreate(index.Source.Systems, system, order.TargetSystem, out var exit))
+                        return Fail("Ворота недоступны");
+                    return GateCommand(ship, exit);
                 }
                 if (order.Type == OrderType.Jump)
                 {

@@ -99,6 +99,26 @@ namespace _Project.Scripts.SystemMap
             await SceneController.LoadAsync(SceneId.GalaxyMap);
         }
 
+        // Показываем намерение игрока, не меняя уже рассчитанную траекторию N.
+        private void OnGUI()
+        {
+            if (Event.current.type != EventType.Repaint || _isExiting || _state == null || !layersRoot) return;
+            var selected = _state.SelectedService.SelectedObjectService.GetSelectedObject();
+            if (!selected.HasValue || selected.Value.UID.Type != EntityType.Ship ||
+                selected.Value.SysIndex != _state.SelectedSystemIndex ||
+                !_state.Orders.TryGet(selected.Value.UID.Id, out var order) || order.Type != Thinker.OrderType.Move) return;
+            var camera = Camera.main;
+            if (!camera) return;
+            var point = camera.WorldToScreenPoint(layersRoot.TransformPoint(order.Point));
+            if (point.z <= 0) return;
+            float y = Screen.height - point.y;
+            var color = GUI.color;
+            GUI.color = Color.cyan;
+            GUI.DrawTexture(new Rect(point.x - 7, y - 1, 14, 2), Texture2D.whiteTexture);
+            GUI.DrawTexture(new Rect(point.x - 1, y - 7, 2, 14), Texture2D.whiteTexture);
+            GUI.color = color;
+        }
+
         private void ReadOrder()
         {
             var mouse = Mouse.current;

@@ -22,11 +22,19 @@ namespace _Project.Scripts.Editor
         [MenuItem("Tools/Tests/Verify Thinker")]
         public static void Run()
         {
+            VerifyDirect(0);
+            VerifyDirect(-1);
             VerifyTrip(0);
             VerifyTrip(-1);
             VerifyShortage();
             VerifyRecalculation();
             VerifyJump();
+            VerifyInterstellarTrip(0);
+            VerifyInterstellarTrip(-1);
+            VerifyBlockedEscape();
+            VerifyAssignment();
+            VerifyNextAssignment();
+            VerifyDoublePurchase();
             VerifyLimit();
             Debug.Log("THINKER_VERIFICATION_PASS");
         }
@@ -100,6 +108,24 @@ namespace _Project.Scripts.Editor
             return target;
         }
 
+        private static void VerifyDirect(int local)
+        {
+            var world = World();
+            int buys = 0;
+            int deliveries = 0;
+            while (world.Turn < 23)
+            {
+                world = Step(world, local);
+                foreach (var entry in world.Events)
+                {
+                    if (entry.Command == CommandType.Buy) buys++;
+                    if (entry.Command == CommandType.Unload) deliveries++;
+                }
+            }
+            Check(buys == 1 && deliveries == 1 && world.Systems[0].Stations[1].Cargo.Used == 100 &&
+                Dock(world, 1).DockedShips[0].Work.CompletedOn == 23, "Рейс без прерываний");
+        }
+
         private static void VerifyTrip(int local)
         {
             var start = World();
@@ -120,8 +146,12 @@ namespace _Project.Scripts.Editor
             var patrol = Transport(91, flight.Systems[0].OwnerFrac);
             patrol.Work.Behavior = ShipBehavior.Guard;
             flight.Systems[0].State.Ships.Add(patrol);
+            var other = Transport(43, flight.Systems[0].OwnerFrac);
+            other.Position = Vector3.left * 1000;
+            other.Work.Mission.Order = ShipOrder.Deliver(1, 2, Goods, 37);
+            flight.Systems[0].State.Ships.Add(other);
             var attack = Step(flight, local, start);
-            var victim = attack.Systems[0].State.Ships[0];
+            var victim = attack.Systems[0].State.Ships.Find(s => s.Uid.Id == 42);
             Check(attack.Turn == 20 && victim.Stats.Hp == 90 && !victim.Work.Escaping &&
                 victim.Position == Vector3.up && attack.Systems[0].State.Signals.Count == 1, "Атака в 20");
             var refuge = Step(attack, local, purchased);
@@ -129,6 +159,8 @@ namespace _Project.Scripts.Editor
             Check(refuge.Systems[0].State.Ships.Find(s => s.Uid.Id == 91).Work.Mission.Order.Type == OrderType.Investigate,
                 "Патруль не принял вызов");
             Check(Dock(refuge, 1).DockedShips[0].Stats.Hp == 90, "Урон во время стыковки");
+            Check(!other.Work.Escaping && refuge.Systems[0].State.Ships.Find(s => s.Uid.Id == 43)
+                .Work.Current.Command.Type == CommandType.Move, "Прерывание чужой задачи");
             VerifySave(refuge, local);
             var unload = Step(refuge, local, flight);
             Check(unload.Systems[0].Stations[1].Cargo.Used == 100 && Dock(unload, 1).DockedShips[0].Cargo.Used == 0,
@@ -162,6 +194,13 @@ namespace _Project.Scripts.Editor
             loaded.Load(stream);
             Check(restored.CurrentTurnNumber == 21 && Dock(restored.Current, 1).DockedShips[0].Work.Escaping,
                 "Не восстановлена граница 21");
+            var before = refuge.Systems[0].State.Ships.Find(s => s.Uid.Id == 43);
+            var after = restored.Galaxy[0].State.Ships.Find(s => s.Uid.Id == 43);
+            Check(!after.Work.Escaping && after.Work.Mission.Order.Amount == 37 &&
+                after.Work.Mission.Command.Type == CommandType.Move && after.Position == before.Position &&
+                after.Work.Mission.Step == before.Work.Mission.Step && after.Work.Mission.Order.TargetId == 1 &&
+                Dock(restored.Current, 1).DockedShips[0].Work.Mission.Order.Amount == 100,
+                "У двух транспортов перепутались параметры или прогресс рейса");
             restored.SetRequestedRunMode(Core.GameState.ERunMode.Step);
             loaded.Tick(0);
             Check(restored.CurrentTurnNumber == 22 && restored.Galaxy[0].Stations[1].Cargo.Used == 100 &&
@@ -198,13 +237,19 @@ namespace _Project.Scripts.Editor
             using var calc = new TurnCalculation();
             calc.PrepareTurn(source, next, 0, new ShipTurnPlayback(), null);
             Finish(calc);
-            var remote = Dock(next, 0, 1).DockedShips[0];
+            var remote = Dock(next, 0, 1).DockedShips[0]; // Сравним с тем же кораблём после пересчёта.
             Check(Dock(next, 0).DockedShips[0].Cargo.Used == 100 && remote.Cargo.Used == 0, "Приоритет по снимку");
             calc.Revise(new Dictionary<int, ShipOrder> { [42] = new ShipOrder { Type = OrderType.Hold } });
             Finish(calc);
             Check(remote == Dock(next, 0, 1).DockedShips[0] && remote.Cargo.Used == 100 &&
                 remote.Owner.Money == 100 && next.Systems[0].Stations[0].Cargo.Used == 100 &&
                 next.Systems[0].State.Ships[0].Cargo.Used == 0, "Пересчёт общего счёта");
+            source.Systems[0].State.Ships[0].Work.Mission.Order = new ShipOrder { Type = OrderType.Hold };
+            var baseline = Step(source, 0);
+            Check(remote.Owner.Money == baseline.Systems[0].OwnerFrac.Money &&
+                Dock(baseline, 0, 1).DockedShips[0].Cargo.Used == remote.Cargo.Used &&
+                baseline.Systems[1].Stations[0].Cargo.Used == next.Systems[1].Stations[0].Cargo.Used &&
+                baseline.Events.Count == next.Events.Count, "Пересчёт расходится с прямым прогоном");
         }
 
         private static void VerifyJump()
@@ -214,11 +259,151 @@ namespace _Project.Scripts.Editor
             Check(JumpPoint.TryCreate(start.Systems, 0, 1, out var gate), "Нет ворот");
             ship.Position = gate.Center;
             ship.Work.Mission.Order = new ShipOrder { Type = OrderType.Jump, TargetSystem = 1 };
+            using (var calc = new TurnCalculation())
+            {
+                var cancelled = new WorldSnapshot();
+                calc.PrepareTurn(start, cancelled, 0, new ShipTurnPlayback(), null);
+                Finish(calc);
+                calc.Revise(new Dictionary<int, ShipOrder> { [42] = new ShipOrder { Type = OrderType.Hold } });
+                Finish(calc);
+                Check(cancelled.Transit.Count == 0 && cancelled.Systems[0].State.Ships.Count == 1,
+                    "Прыжок не отменён до публикации");
+            }
             var transit = Step(start, 0);
             Check(transit.Transit.Count == 1 && transit.Systems[0].State.Ships.Count == 0, "Двойная отправка");
             for (int day = 0; day < Const.ContinuumConsts.JumpDurationTurns; day++) transit = Step(transit, 1);
             Check(transit.Transit.Count == 0 && transit.Systems[1].State.Ships.Count == 1 &&
                 transit.Systems[1].State.Ships[0].Work.Current.Command.Status == CommandStatus.Success, "Прибытие");
+        }
+
+        private static void VerifyInterstellarTrip(int local)
+        {
+            var world = World();
+            Check(JumpPoint.TryCreate(world.Systems, 0, 1, out var from), "Нет входа");
+            Check(JumpPoint.TryCreate(world.Systems, 1, 0, out var to), "Нет выхода");
+            var ship = world.Systems[0].State.Ships[0];
+            ship.Position = world.Systems[0].Stations[0].Position = from.Center;
+            world.Systems[1].Stations[0].Position = to.Center;
+            ship.Work.Mission.Order = ShipOrder.Deliver(1, 3, Goods, 100);
+            int transits = 0;
+            for (int i = 0; i < Const.ContinuumConsts.JumpDurationTurns + 6; i++)
+            {
+                world = Step(world, local);
+                int seen = 0;
+                for (int n = 0; n < world.Systems.Length; n++)
+                {
+                    seen += world.Systems[n].State.Ships.FindAll(vessel => vessel.Uid.Id == 42).Count;
+                    for (int j = 0; j < world.Systems[n].Stations.Length; j++)
+                        seen += Dock(world, j, n).DockedShips.FindAll(vessel => vessel.Uid.Id == 42).Count;
+                }
+                foreach (var entry in world.Transit)
+                {
+                    if (entry.Ship.Uid.Id != 42) continue;
+                    seen++;
+                    transits++;
+                    Check(entry.Ship.Cargo.Used == 100 && entry.Ship.Work.Mission.Order.DestinationId == 3,
+                        "Потеря груза или поручения в Континууме");
+                }
+                Check(seen == 1, "Неверное число экземпляров корабля");
+            }
+            Check(transits == Const.ContinuumConsts.JumpDurationTurns &&
+                world.Systems[1].Stations[0].Cargo.Used == 200 &&
+                Dock(world, 0, 1).DockedShips[0].Work.CompletedOn == world.Turn,
+                "Доставка после выхода из Континуума");
+        }
+
+        private static void VerifyBlockedEscape()
+        {
+            var start = World();
+            start.Systems[0].Stations = Array.Empty<Station>();
+            var ship = start.Systems[0].State.Ships[0];
+            ship.Work.Mission.Order = new ShipOrder { Type = OrderType.Hold };
+            ship.Work.AttackedOn = start.Turn;
+            ship.Threats[70] = 18;
+            ship.Threats[71] = 20;
+            var fleeing = Step(start, 0);
+            var active = fleeing.Systems[0].State.Ships[0];
+            Check(active.Work.Escaping && active.Work.Escape.Order.TargetSystem == 1, "Не выбраны ворота");
+            active.Work.AttackedOn = fleeing.Turn;
+            fleeing.Systems[0].links = Array.Empty<int>();
+            var blocked = Step(fleeing, 0);
+            active = blocked.Systems[0].State.Ships[0];
+            Check(active.Threats.Count == 1 && active.Threats.ContainsKey(71) &&
+                active.Work.Escape.Command.Status == CommandStatus.Failed &&
+                active.Work.Mission.Order.Type == OrderType.Hold, "Повторная атака сбросила исходную задачу");
+            var fallback = Step(blocked, 0);
+            active = fallback.Systems[0].State.Ships[0];
+            Check(active.Work.Escaping && active.Work.Escape.Order.TargetSystem < 0, "Нет ухода в открытый космос");
+            active = Step(fallback, 0).Systems[0].State.Ships[0];
+            Check(!active.Work.Escaping && active.Work.Mission.Order.Type == OrderType.Hold,
+                "После окончания агро забыта основная задача");
+        }
+
+        private static void VerifyAssignment()
+        {
+            var start = World();
+            var ship = start.Systems[0].State.Ships[0];
+            ship.Work = new ShipWork { SupervisorId = 2, Behavior = ShipBehavior.Supply };
+            var other = Transport(43, ship.Owner);
+            other.Work = ship.Work;
+            start.Systems[1].State.Ships.Add(other);
+            var demand = (TradeModuleState)start.Systems[0].Stations[1].Modules[1].State;
+            demand.OrdersBuy[Goods] = new OrderBy { Key = Goods, Amount = 100, Price = 3 };
+            foreach (int local in new[] { -1, 0, 1 })
+            {
+                var result = Step(start, local);
+                Check(Dock(result, 0).DockedShips[0].Uid.Id == 42 &&
+                    result.Systems[1].State.Ships[0].Work.Mission.Order.Type == OrderType.None,
+                    "Потребность станции распределена повторно");
+            }
+        }
+
+        private static void VerifyNextAssignment()
+        {
+            var start = World(200);
+            start.Systems[0].State.Ships[0].Work.SupervisorId = 2;
+            start.Systems[0].State.Ships[0].Work.Behavior = ShipBehavior.Supply;
+            while (start.Turn < 22) start = Step(start, -1);
+
+            var inbound = Transport(43, start.Systems[0].OwnerFrac);
+            inbound.Work = new ShipWork { SupervisorId = 2, Behavior = ShipBehavior.Supply };
+            inbound.Work.Mission.Order = ShipOrder.Deliver(3, 2, Goods, 40);
+            inbound.Work.Mission.Command = new ShipCommand { Type = CommandType.Buy, Status = CommandStatus.Success };
+            inbound.Work.Mission.Step = 2;
+            inbound.Cargo.Add(Goods, 40);
+            Dock(start, 0, 1).DockedShips.Add(inbound);
+            Dock(start, 0, 1).Occupied.Add(inbound.Uid);
+            var market = (TradeModuleState)start.Systems[0].Stations[1].Modules[1].State;
+            market.OrdersBuy[Goods] = new OrderBy { Key = Goods, Amount = 100, Price = 3 };
+            foreach (int local in new[] { -1, 0, 1 })
+            {
+                var next = Step(start, local);
+                var first = next.Systems[0].State.Ships.Find(s => s.Uid.Id == 42);
+                var second = next.Systems[1].State.Ships.Find(s => s.Uid.Id == 43);
+                Check(first != null && first.Work.CompletedOn == 23 && first.Work.Mission.Order.Amount == 60 &&
+                    first.Work.Mission.Order.TargetId == 1 && second != null && second.Cargo.Used == 40 &&
+                    second.Work.Mission.Order.TargetId == 3 && second.Work.Mission.Order.Amount == 40,
+                    "Станция должна учитывать только предстоящие поставки");
+            }
+        }
+
+        private static void VerifyDoublePurchase()
+        {
+            var start = World();
+            var first = start.Systems[0].State.Ships[0];
+            var other = Transport(43, first.Owner);
+            other.Work.Mission.Order = ShipOrder.Deliver(1, 2, Goods, 40);
+            start.Systems[0].State.Ships.Add(other);
+            foreach (int local in new[] { 0, -1 })
+            {
+                var result = Step(start, local);
+                var ships = Dock(result, 0).DockedShips;
+                Check(ships.Count == 2 && ships.FindAll(s => s.Work.Current.Command.Status == CommandStatus.Success).Count == 1,
+                    "Двойная продажа остатка");
+                int sold = ships[0].Cargo.Used + ships[1].Cargo.Used;
+                Check((sold == 40 || sold == 100) && result.Systems[0].Stations[0].Cargo.Used == 100 - sold &&
+                    result.Systems[0].OwnerFrac.Money == 300 - sold * 2, "Неверные остатки при двух заявках");
+            }
         }
 
         private static void VerifyLimit()

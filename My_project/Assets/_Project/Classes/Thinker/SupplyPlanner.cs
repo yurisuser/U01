@@ -23,7 +23,8 @@ namespace _Project.Scripts.Thinker
                     var mission = ship.Work.Mission;
                     var order = mission.Order;
                     if (order.Type == OrderType.Deliver && order.DestinationId == group.Key &&
-                        mission.Command.Status != CommandStatus.Failed && need.ContainsKey(order.Goods))
+                        mission.Command.Status != CommandStatus.Failed && !Delivered(mission) &&
+                        need.ContainsKey(order.Goods))
                         need[order.Goods] -= order.Amount;
                 }
                 group.Value.Sort((a,b) => a.Uid.Id.CompareTo(b.Uid.Id));
@@ -31,7 +32,8 @@ namespace _Project.Scripts.Thinker
                 {
                     var work = ship.Work;
                     if (work.Behavior != ShipBehavior.Supply || work.Escaping || work.RetryAt > index.Source.Turn + 1 ||
-                        work.Mission.Order.Type != OrderType.None || ship.Cargo.Used > 0) continue;
+                        (work.Mission.Order.Type != OrderType.None && !Delivered(work.Mission)) ||
+                        ship.Cargo.Used > 0) continue;
                     var order = Select(index, home.station, ship, need);
                     if (order.Type == OrderType.None) continue;
                     result.Add(ship.Uid.Id, order);
@@ -40,6 +42,10 @@ namespace _Project.Scripts.Thinker
             }
             return result;
         }
+
+        // Разгрузка уже изменила остаток N. В следующем расчёте транспорт свободен.
+        private static bool Delivered(TaskFrame task) => task.Command.Type == CommandType.Unload &&
+            task.Command.Status == CommandStatus.Success;
 
         private static ShipOrder Select(TurnIndex index, Station home, Ship ship, Dictionary<ItemKey,int> need)
         {

@@ -102,7 +102,9 @@ namespace _Project.Scripts.Core
             save.Playback.Transfer(this);
             if (save.Current.Systems == null || save.Next.Systems == null ||
                 save.Current.Systems.Length != save.Next.Systems.Length || save.Next.Turn != save.Current.Turn + 1 ||
-                save.Local < -1 || save.Local >= save.Next.Systems.Length)
+                save.Local < -1 || save.Local >= save.Next.Systems.Length ||
+                save.Selected < -1 || save.Selected >= save.Next.Systems.Length ||
+                (save.Local >= 0 && save.Local != save.Selected))
                 throw new InvalidDataException("Неверная граница ходов");
         }
 
@@ -347,6 +349,10 @@ namespace _Project.Scripts.Core
                 {
                     Owner = owner, Cargo = cargo, CurrentSpeed = speed, Warp = travel, Work = work, Equipment = equipment
                 };
+            int threats = Count(ship.Threats.Count);
+            if (Reading)
+                for (int i = 0; i < threats; i++) ship.Threats.Add(I(0), I(0));
+            else foreach (var pair in ship.Threats) { I(pair.Key); I(pair.Value); }
             _ships.Add(id.Id, ship);
             return ship;
         }
@@ -388,7 +394,14 @@ namespace _Project.Scripts.Core
         private TaskFrame Frame(TaskFrame frame)
         {
             var c = frame.Command;
-            return new TaskFrame { Order = Order(frame.Order), Step = I(frame.Step), Command = new ShipCommand
+            var order = Order(frame.Order);
+            int step = 0;
+            if (order.Type == OrderType.Deliver)
+            {
+                if (Reading) step = RouteProgram.Resolve(Text(null));
+                else Text(RouteProgram.Name(frame.Step));
+            }
+            return new TaskFrame { Order = order, Step = step, Command = new ShipCommand
             {
                 Type = (CommandType)I((int)c.Type), Status = (CommandStatus)I((int)c.Status), Target = I(c.Target),
                 Point = Point(c.Point), Reason = Text(c.Reason), Available = I(c.Available), BuyAfterDock = B(c.BuyAfterDock)

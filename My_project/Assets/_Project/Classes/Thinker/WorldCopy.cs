@@ -11,6 +11,7 @@ namespace _Project.Scripts.Thinker
     // Единственный писатель рабочего буфера. Временные индексы не попадают в сохранение.
     internal sealed class WorldCopy
     {
+        private int _turn;
         private readonly Dictionary<int, Ship> _pool = new();
         private readonly Dictionary<Fraction, Fraction> _owners = new();
         public readonly Dictionary<int, List<Ship>> ByOwner = new();
@@ -30,7 +31,7 @@ namespace _Project.Scripts.Thinker
             foreach (var entry in target.Transit)
                 _pool.Add(entry.Ship.Uid.Id, entry.Ship);
 
-            target.Turn = checked(source.Turn + 1);
+            _turn = target.Turn = checked(source.Turn + 1);
             target.Events.Clear();
             target.Transit.Clear();
             Array.Resize(ref target.Systems, source.Systems.Length);
@@ -86,6 +87,9 @@ namespace _Project.Scripts.Thinker
             ship.IsActive = from.IsActive;
             ship.Equipment = from.Equipment;
             ship.Work = from.Work;
+            ship.Threats.Clear();
+            foreach (var pair in from.Threats)
+                if (pair.Value >= _turn) ship.Threats.Add(pair.Key, pair.Value);
             ship.Cargo.CopyFrom(from.Cargo);
             if (_indexing && from.Owner != null) Index(ByOwner, from.Owner.Id, from);
             if (_indexing && from.Work.SupervisorId != 0) Index(BySupervisor, from.Work.SupervisorId, from);

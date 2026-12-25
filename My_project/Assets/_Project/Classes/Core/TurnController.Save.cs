@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using _Project.Scripts.Core.GameState;
 using _Project.Scripts.Thinker;
+using _Project.Scripts.Simulation;
 
 namespace _Project.Scripts.Core
 {
@@ -12,7 +13,8 @@ namespace _Project.Scripts.Core
         private bool _saveRequested;
         private string _savePath;
 
-        public bool CanSave => _ready && _state.AtBoundary && !_state.InputFormOpen && !_state.Orders.Dirty;
+        public bool CanSave => _ready && _state.AtBoundary && !_state.InputFormOpen && !_state.Orders.Dirty &&
+            (_state.RequestedLocalSystemIndex < 0 || _state.RequestedLocalSystemIndex == _local);
 
         public bool RequestSave(string path)
         {
@@ -38,10 +40,10 @@ namespace _Project.Scripts.Core
             {
                 Current = _current,
                 Next = _next,
-                Playback = _pending,
+                Playback = _state.RequestedLocalSystemIndex < 0 ? new ShipTurnPlayback() : _pending,
                 Orders = new Dictionary<int, ShipOrder>(_state.Orders.Orders),
                 Paused = _state.RequestedRunMode == ERunMode.Paused,
-                Local = _local,
+                Local = _state.RequestedLocalSystemIndex,
                 Selected = _state.SelectedSystemIndex,
                 Constellations = _state.ConstellationList
             }.Write(stream);

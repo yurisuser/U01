@@ -106,7 +106,8 @@ namespace _Project.Scripts.Thinker
                 }
                 entry.Ship.Position = exit.Center;
                 entry.Ship.CurrentSpeed = 0;
-                entry.Ship.Work.Mission.Command.Status = CommandStatus.Success;
+                if (entry.Ship.Work.Escaping) entry.Ship.Work.Escape.Command.Status = CommandStatus.Success;
+                else entry.Ship.Work.Mission.Command.Status = CommandStatus.Success;
                 _arrivals.Add(entry);
             }
             _target.Transit.Clear();
