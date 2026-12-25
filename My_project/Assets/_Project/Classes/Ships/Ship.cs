@@ -81,12 +81,7 @@ namespace _Project.Scripts.Ships
             PrefabSize = prefabSize;
             PrefabKey = prefabKey;
             Equipment = default;          // инициализация позже
-            TaskState = ShipTaskStack.Default;
-            CurrentAction = default;
-            LastActionFailReason = EShipActionFailReason.None;
-            TopOrder = default;
             Cargo = new Cargo(cargo);
-            Ai = new ShipAiRuntime();
         }
 
         /// <summary>Клонирование для снапшотов (поверхностное, с общими ссылками).</summary>

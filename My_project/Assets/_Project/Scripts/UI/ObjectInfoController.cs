@@ -349,12 +349,6 @@ namespace _Project.Scripts.UI
 
         private bool TryGetSystem(int index, out StarSys system)
         {
-            if (GameBootstrap.GameState.IsUpdatingWorld)
-            {
-                system = default;
-                return false; // Оставляем данные панели до окончания записи в общий мир.
-            }
-
             var galaxy = GameBootstrap.GameState.Galaxy;
             if (galaxy == null || galaxy.Length == 0)
             {

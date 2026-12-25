@@ -1,12 +1,15 @@
-using _Project.Scripts.Core.GameState;
+using System.Collections.Generic;
+using _Project.Scripts.Simulation;
+using _Project.Scripts.Thinker;
 
 namespace _Project.Scripts.Core
 {
-    /// <summary>Один расчёт на границе с ядром игры. Время показа сюда не передаётся.</summary>
     public interface ITurnCalculation
     {
-        void PrepareTurn(int turn); // Можно готовить следующий результат, пока игрок видит предыдущий ход.
-        void CloseInput(ERunMode mode); // Один раз зафиксировать ввод и завершить расчёт по последним приказам.
-        bool TryCompleteTurn(); // В основном потоке принять окончательный результат или вернуть false без ожидания.
+        void PrepareTurn(WorldSnapshot source, WorldSnapshot target, int local, ShipTurnPlayback playback,
+            IReadOnlyDictionary<int, ShipOrder> manual);
+        void Revise(IReadOnlyDictionary<int, ShipOrder> manual);
+        void CloseInput();
+        bool TryCompleteTurn();
     }
 }

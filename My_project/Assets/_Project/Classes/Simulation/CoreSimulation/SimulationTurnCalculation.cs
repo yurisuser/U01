@@ -9,7 +9,7 @@ using _Project.Scripts.Simulation.Local;
 namespace _Project.Scripts.Simulation.Core
 {
     /// <summary>Адаптер действующих обработчиков, которые меняют мир по месту.</summary>
-    public sealed class SimulationTurnCalculation : ITurnCalculation, IDisposable
+    public sealed class SimulationTurnCalculation : IDisposable
     {
         private readonly GameStateService _state;
         private readonly ISimulationPipeline _local;

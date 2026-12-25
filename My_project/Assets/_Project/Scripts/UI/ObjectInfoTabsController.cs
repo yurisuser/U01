@@ -507,53 +507,17 @@ namespace _Project.Scripts.UI
 
         private void BuildShipTaskInfo(in _Project.Scripts.Ships.Ship ship)
         {
-            var ai = ship.Ai;
-            if (ai == null)
+            var work = ship.Work;
+            var frame = work.Current;
+            _taskParamText = "order:\nbehavior:\ntask:\ncommand:\nstate:\n";
+            _taskValueText = $"{frame.Order.Type}\n{work.Behavior}\n{(work.Escaping ? "Escape" : "Mission")}\n" +
+                $"{frame.Command.Type}\n{frame.Command.Status}\n";
+            string reason = frame.Command.Reason ?? work.Failure;
+            if (!string.IsNullOrEmpty(reason))
             {
-                _taskParamText = "ai:";
-                _taskValueText = "not initialized";
-                return;
+                _taskParamText += "reason:\n";
+                _taskValueText += reason + "\n";
             }
-
-            var paramList = new StringBuilder();
-            var valueList = new StringBuilder();
-
-            paramList.Append("order:").Append('\n');
-            valueList.Append(ai.CurrentOrder.IsEmpty ? "none" : ai.CurrentOrder.Type.ToString()).Append('\n');
-
-            paramList.Append("behavior:").Append('\n');
-            if (ai.Behaviors.TryPeek(out var behavior))
-                valueList.Append(behavior.GetType().Name.Replace("Behavior", string.Empty)).Append('\n');
-            else
-                valueList.Append("none").Append('\n');
-
-            var execution = ai.TaskExecution;
-            paramList.Append("task:").Append('\n');
-            valueList.Append(execution == null ? "none" : execution.Task.Type.ToString()).Append('\n');
-
-            paramList.Append("state:").Append('\n');
-            valueList.Append(execution == null ? "none" : execution.Status.ToString()).Append('\n');
-
-            if (execution?.Task is _Project.Scripts.Simulation.AI.StationTradeTask tradeTask)
-            {
-                paramList.Append("station:").Append('\n');
-                valueList.Append(tradeTask.StationUid.Id).Append('\n');
-                paramList.Append("goods:").Append('\n');
-                valueList.Append(GetGoodsName(tradeTask.Key)).Append('\n');
-                paramList.Append("amount:").Append('\n');
-                valueList.Append(tradeTask.Amount).Append('\n');
-            }
-            else if (execution?.Task is _Project.Scripts.Simulation.AI.FlyToPointTask moveTask)
-            {
-                paramList.Append("target:").Append('\n');
-                valueList.Append(FormatFloat2(moveTask.Destination.x, false))
-                    .Append(", ")
-                    .Append(FormatFloat2(moveTask.Destination.y, false))
-                    .Append('\n');
-            }
-
-            _taskParamText = paramList.ToString();
-            _taskValueText = valueList.ToString();
         }
 
         private void BuildStationModulesInfo(_Project.Scripts.Stations.StationModule[] modules)

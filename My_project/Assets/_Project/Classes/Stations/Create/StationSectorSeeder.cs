@@ -44,7 +44,6 @@ namespace _Project.Scripts.Stations
                 SpawnForFraction(galaxy, fractions[i]);
 
             SpawnMiningStations(galaxy);
-            TestStationTradeBootstrap.EnsureSystemProductionRoutes(galaxy);
         }
 
         private static void SpawnMiningStations(StarSys[] galaxy)
@@ -357,7 +356,6 @@ namespace _Project.Scripts.Stations
             if (fraction.HomeSector <= 0)
                 return;
 
-            var rng = new System.Random();
             for (int i = 0; i < galaxy.Length; i++)
             {
                 ref var sys = ref galaxy[i];
@@ -394,7 +392,6 @@ namespace _Project.Scripts.Stations
                     };
                 }
 
-                TestStationTradeBootstrap.InitializeRandomMarket(ref station, rng);
                 sys.Stations = new[] { station };
             }
         }

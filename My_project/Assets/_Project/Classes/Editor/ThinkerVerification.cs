@@ -61,7 +61,7 @@ namespace _Project.Scripts.Editor
             };
         }
 
-        private static WorldSnapshot World(int stock = 100)
+        internal static WorldSnapshot World(int stock = 100)
         {
             var player = new Fraction(1, "player", 0, 0, null, EFractionTypes.Player, 300);
             var npc = new Fraction(2, "seller", 0, 0, null, EFractionTypes.Regular, 0);

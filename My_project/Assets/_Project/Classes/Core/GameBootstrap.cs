@@ -5,7 +5,7 @@ using _Project.Scripts.Core.GameState;
 using _Project.Scripts.Core.Input;
 using _Project.Scripts.Core.Scene;
 using _Project.Scripts.Galaxy.Generation;
-using _Project.Scripts.Simulation.Core;
+using _Project.Scripts.Thinker;
 using UnityEngine;
 using UnityEngine.SceneManagement;
 
@@ -17,7 +17,7 @@ namespace _Project.Scripts.Core
         private static GameStateService _gameState;
         [SerializeField] private double turnPlaybackSeconds = SimulationConsts.DefaultPlaybackSeconds;
         private TurnController _turns;
-        private SimulationTurnCalculation _calculation;
+        private TurnCalculation _calculation;
         private double _previousFrameTime;
 
         /// <summary>Глобальный сервис состояния игры.</summary>
@@ -58,10 +58,11 @@ namespace _Project.Scripts.Core
             StarNameCatalog.Initialize();
 
             var galaxy = GalaxyCreator.Create();
+            FleetSetup.Populate(galaxy);
             _gameState.SetGalaxy(galaxy);
             _gameState.DeactivateLocalSystem(); // До входа в SystemMap локальная симуляция всегда отключена.
 
-            _calculation = new SimulationTurnCalculation(_gameState);
+            _calculation = new TurnCalculation();
             _turns = new TurnController(_gameState, _calculation, turnPlaybackSeconds);
             _previousFrameTime = Time.realtimeSinceStartupAsDouble;
             SceneManager.sceneLoaded += OnSceneLoaded;
@@ -72,6 +73,10 @@ namespace _Project.Scripts.Core
         private void Update()
         {
             Input?.Update();
+        }
+
+        private void LateUpdate()
+        {
             // Unity поставляет только прошедшее время. Расчётный шаг движения от кадра не зависит.
             double now = Time.realtimeSinceStartupAsDouble;
             int shown = _gameState.CurrentTurnNumber;

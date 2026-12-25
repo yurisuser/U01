@@ -3,7 +3,7 @@ using _Project.Scripts.Core;
 using _Project.Scripts.Core.GameState;
 using _Project.Scripts.Core.DebugState;
 using _Project.Scripts.Ships;
-using _Project.Scripts.Simulation.Ships;
+using _Project.Scripts.Thinker;
 using UnityEngine;
 
 namespace _Project.Scripts.SystemMap.Debug
@@ -100,9 +100,9 @@ namespace _Project.Scripts.SystemMap.Debug
 
         private static bool TryResolveTarget(in Ship ship, out Vector3 target)
         {
-            if (ship.TaskState.TryPeek(out var task) && task.Type == EShipTaskType.MoveToPoint)
+            if (ship.Work.Current.Command.Type == CommandType.Move)
             {
-                target = task.Params.MoveToPointParams.Destination;
+                target = ship.Work.Current.Command.Point;
                 return true;
             }
 

@@ -1,4 +1,5 @@
 using System;
+using _Project.Scripts.Thinker;
 using _Project.Scripts.Core.GameState.GameStateMembers;
 using _Project.Scripts.Galaxy.Data;
 
@@ -14,6 +15,31 @@ namespace _Project.Scripts.Core.GameState
         private int _requestedLocalSystemIndex = -1;
 
         public event Action StateChanged;
+        public event Action BoundaryReached;
+        public bool AtBoundary { get; internal set; }
+        public PlayerOrderBuffer Orders { get; } = new();
+        public WorldSnapshot Previous { get; private set; }
+        public WorldSnapshot Current { get; private set; }
+
+        internal void ReachBoundary()
+        {
+            AtBoundary = true;
+            BoundaryReached?.Invoke();
+        }
+
+        public bool TryOrder(int id, ShipOrder order)
+        {
+            int local = RequestedLocalSystemIndex;
+            if (local < 0 || (TurnProgress >= 1 && RunMode != ERunMode.Paused && !AtBoundary)) return false;
+            foreach (var ship in _galaxy[local].Residents())
+            {
+                if (ship.Uid.Id != id || ship.Owner?.FractionType != EFractionTypes.Player) continue;
+                Orders.Replace(id, order);
+                AtBoundary = false;
+                return true;
+            }
+            return false;
+        }
 
         public ERunMode RunMode { get; private set; } = ERunMode.Paused;
         public ERunMode RequestedRunMode { get; private set; } = ERunMode.Paused;
@@ -65,9 +91,14 @@ namespace _Project.Scripts.Core.GameState
             GetActiveLocalSystem()?.State?.Playback?.Seek(progress);
         }
 
-        internal void PublishTurn(int turn, ERunMode mode)
+        internal void PublishTurn(WorldSnapshot previous, WorldSnapshot current, int local, ERunMode mode)
         {
-            CurrentTurnNumber = turn;
+            Previous = previous;
+            Current = current;
+            _galaxy = current.Systems;
+            _activeLocalSystemIndex = local;
+            AtBoundary = false;
+            CurrentTurnNumber = current.Turn;
             RunMode = mode;
             SetTurnProgress(0);
             NotifyChanged(); // Одно уведомление после смены всех данных показа.

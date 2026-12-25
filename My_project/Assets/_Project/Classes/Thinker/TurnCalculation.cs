@@ -9,7 +9,7 @@ using _Project.Scripts.Simulation.Jump;
 namespace _Project.Scripts.Thinker
 {
     // Координатор одного расчёта. Время, публикация и выбор буферов остаются у ядра игры.
-    public sealed class TurnCalculation : IDisposable
+    public sealed class TurnCalculation : Core.ITurnCalculation, IDisposable
     {
         private readonly WorldCopy _copy = new();
         private SystemTurn[] _plans = Array.Empty<SystemTurn>();
@@ -41,10 +41,11 @@ namespace _Project.Scripts.Thinker
             PrepareTransit();
 
             // Фоновый проход не обращается к Unity-сцене, вводу или локальным объектам N+1.
+            var frozen = manual == null || manual.Count == 0 ? null : new Dictionary<int, ShipOrder>(manual);
             _worker = Task.Run(() =>
             {
                 for (int i = 0; i < _plans.Length; i++)
-                    if (i != _local) _plans[i].Calculate(i, target.Systems[i], _index, _assigned, null, null);
+                    if (i != _local) _plans[i].Calculate(i, target.Systems[i], _index, _assigned, frozen, null);
             });
             CalculateLocal(manual);
         }

@@ -1,4 +1,4 @@
-﻿using System.Threading;
+using System.Threading;
 using UnityEngine;
 using UnityEngine.InputSystem;
 using _Project.Scripts.Galaxy.Data;
@@ -74,18 +74,45 @@ namespace _Project.Scripts.SystemMap
                 _core.Input.Unsubscribe(Key.Escape, OnEscPressed);
 
             if (_state != null)
+            {
                 _state.StateChanged -= OnStateChanged;
+                _state.BoundaryReached -= ExitAtBoundary;
+            }
             _state = null;
             _currentSystemUid = default;
         }
 
-        private async void OnEscPressed()
+        private void OnEscPressed()
         {
             if (_isExiting)
                 return;
 
             _isExiting = true;
+            if (_state.AtBoundary) ExitAtBoundary();
+            else _state.BoundaryReached += ExitAtBoundary;
+        }
+
+        private async void ExitAtBoundary()
+        {
+            _state.BoundaryReached -= ExitAtBoundary;
+            _state.DeactivateLocalSystem();
             await SceneController.LoadAsync(SceneId.GalaxyMap);
+        }
+
+        private void ReadOrder()
+        {
+            var mouse = Mouse.current;
+            if (_isExiting || mouse == null || !mouse.rightButton.wasPressedThisFrame) return;
+            if (UnityEngine.EventSystems.EventSystem.current?.IsPointerOverGameObject() == true) return;
+            var selected = _state.SelectedService.SelectedObjectService.GetSelectedObject();
+            if (!selected.HasValue || selected.Value.UID.Type != EntityType.Ship ||
+                selected.Value.SysIndex != _state.SelectedSystemIndex || Camera.main == null || !layersRoot) return;
+            var ray = Camera.main.ScreenPointToRay(mouse.position.ReadValue());
+            var plane = new Plane(layersRoot.forward, layersRoot.position);
+            if (!plane.Raycast(ray, out float distance)) return;
+            var point = layersRoot.InverseTransformPoint(ray.GetPoint(distance));
+            point.z = 0;
+            _state.TryOrder(selected.Value.UID.Id, Thinker.ShipOrder.Move(point));
         }
 
         private void OnStateChanged()
@@ -122,6 +149,7 @@ namespace _Project.Scripts.SystemMap
             if (system == null)
                 return;
 
+            ReadOrder();
             RenderShips(system.Value, false);
             RenderStations(system.Value, false);
         }
