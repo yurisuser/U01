@@ -32,12 +32,13 @@ namespace _Project.Scripts.Thinker
             if (patrolOnly) _assigned = new Dictionary<int, ShipOrder>();
         }
 
-        public void PrepareTurn(WorldSnapshot source, WorldSnapshot target, int local,
+        public int PrepareTurn(WorldSnapshot source, WorldSnapshot target, int local,
             ShipTurnPlayback playback, IReadOnlyDictionary<int, ShipOrder> manual)
         {
             if (_worker != null && !_complete) throw new InvalidOperationException("Предыдущий расчёт ещё занят");
             _target = target;
-            _local = local;
+            // При наличии пилота выбор карты не участвует в расчёте.
+            _local = source.Player?.SystemIndex ?? local;
             _closed = _complete = false;
             _playback = playback;
             _playback.Clear();
@@ -56,12 +57,15 @@ namespace _Project.Scripts.Thinker
                     if (i != _local) _plans[i].Calculate(i, target.Systems[i], _index, _assigned, frozen, null);
             });
             CalculateLocal(manual);
+            return _local;
         }
 
         private void CalculateLocal(IReadOnlyDictionary<int, ShipOrder> manual)
         {
             if (_local < 0) return;
-            _plans[_local].Calculate(_local, _target.Systems[_local], _index, _assigned, manual, _playback);
+            // При пересчёте берём положение из N, даже если предыдущий вариант уже отправил корабль в путь.
+            _target.Player = _plans[_local].Calculate(_local, _target.Systems[_local], _index, _assigned,
+                manual, _playback, _index.Source.Player);
             _target.Systems[_local].State.Playback = _playback;
         }
 
@@ -94,7 +98,11 @@ namespace _Project.Scripts.Thinker
                 Settlement.Apply(_target, _plans);
                 _target.Transit.AddRange(_remaining);
                 foreach (var entry in _arrivals)
+                {
                     _target.Systems[entry.ToSystemIndex].State.Ships.Add(entry.Ship);
+                    if (_target.Player?.Aboard(entry.Ship) == true)
+                        _target.Player = _target.Player.MoveTo(entry.ToSystemIndex);
+                }
                 if (_local >= 0) _playback.ReplaceLast(_target.Systems[_local].State.Ships);
             }
             _complete = true;
@@ -119,6 +127,8 @@ namespace _Project.Scripts.Thinker
                 entry.Ship.CurrentSpeed = 0;
                 if (entry.Ship.Work.Escaping) entry.Ship.Work.Escape.Command.Status = CommandStatus.Success;
                 else entry.Ship.Work.Mission.Command.Status = CommandStatus.Success;
+                // Только подтверждённый выход меняет запись движения до запуска обоих проходов.
+                if (_target.Player?.Aboard(entry.Ship) == true) _local = entry.ToSystemIndex;
                 _arrivals.Add(entry);
             }
             _target.Transit.Clear();

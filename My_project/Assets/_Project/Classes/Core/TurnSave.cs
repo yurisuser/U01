@@ -15,7 +15,8 @@ namespace _Project.Scripts.Core
         public Dictionary<int, ShipOrder> Orders;
         public int[][] Constellations;
         public int Selected;
-        public int Local;
+        public int ActiveLocal; // Запись уже показанного N.
+        public int Local;       // Готовая запись N+1.
         public bool Paused;
 
         public void Write(Stream stream)

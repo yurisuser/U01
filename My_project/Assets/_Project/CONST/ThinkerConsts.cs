@@ -10,7 +10,8 @@ namespace _Project.Scripts.Const
         public const int ThreatTurns = 15;
         public const int OutlawTurns = 15;
         public const float PatrolTolerance = 0.1f;
-        public const int SaveFormat = 1;
+        public const int LegacySaveFormat = 1; // Прототип до появления личного пилота.
+        public const int SaveFormat = 2;
         public const int SaveCollectionLimit = 10000000;
     }
 }

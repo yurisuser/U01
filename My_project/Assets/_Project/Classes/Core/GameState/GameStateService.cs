@@ -12,7 +12,7 @@ namespace _Project.Scripts.Core.GameState
         private int[][] _constellationList = Array.Empty<int[]>();
         private readonly SelectedService _selectedService = new SelectedService();
         private int _activeLocalSystemIndex = -1;
-        private int _requestedLocalSystemIndex = -1;
+        private int _previewSystemIndex = -1;
 
         public event Action StateChanged;
         public event Action BoundaryReached;
@@ -30,9 +30,10 @@ namespace _Project.Scripts.Core.GameState
 
         public bool TryOrder(int id, ShipOrder order)
         {
-            int local = RequestedLocalSystemIndex;
+            // Приказы на N+1 доступны по присутствию в N, независимо от камеры и готового прибытия.
+            int local = PlayerSystemIndex;
             if (local < 0 || (TurnProgress >= 1 && RunMode != ERunMode.Paused && !AtBoundary)) return false;
-            foreach (var ship in _galaxy[local].Residents())
+            foreach (var ship in Current.Systems[local].Residents())
             {
                 if (ship.Uid.Id != id || ship.Owner?.FractionType != EFractionTypes.Player) continue;
                 Orders.Replace(id, order);
@@ -50,6 +51,7 @@ namespace _Project.Scripts.Core.GameState
         public int[][] ConstellationList => _constellationList;
         public int SelectedSystemIndex => _selectedService.SelectedSystemService.SelectedSystemIndex;
         public int ActiveLocalSystemIndex => _activeLocalSystemIndex;
+        public int PlayerSystemIndex => Current?.Player?.SystemIndex ?? -1;
         public SelectedService SelectedService => _selectedService;
 
         public StarSys? GetSelectedSystem()
@@ -121,7 +123,8 @@ namespace _Project.Scripts.Core.GameState
             _selectedService.ClearSelected();
             if (save.Selected < 0) _selectedService.SelectedSystemService.ClearSelectedSystem();
             else _selectedService.SelectedSystemService.SelectSystemByIndex(save.Selected, _galaxy, out _);
-            _activeLocalSystemIndex = _requestedLocalSystemIndex = save.Local;
+            _activeLocalSystemIndex = save.ActiveLocal;
+            _previewSystemIndex = Current.Player == null ? save.Local : -1;
             TurnProgress = 1;
             RequestedRunMode = RunMode = save.Paused ? ERunMode.Paused : ERunMode.Auto;
             AtBoundary = true;
@@ -134,8 +137,8 @@ namespace _Project.Scripts.Core.GameState
             _selectedService.SelectedSystemService.OnGalaxySet(_galaxy);
             if (_activeLocalSystemIndex >= _galaxy.Length)
                 _activeLocalSystemIndex = -1;
-            if (_requestedLocalSystemIndex >= _galaxy.Length)
-                _requestedLocalSystemIndex = -1;
+            if (_previewSystemIndex >= _galaxy.Length)
+                _previewSystemIndex = -1;
 
             NotifyChanged();
         }
@@ -170,24 +173,24 @@ namespace _Project.Scripts.Core.GameState
 
         public bool ActivateLocalFromSelectedSystem()
         {
+            if (Current?.Player != null) return false; // Ручной выбор только в прототипе без пилота.
             int selected = SelectedSystemIndex;
             if (selected < 0 || selected >= _galaxy.Length)
                 return false;
 
-            _requestedLocalSystemIndex = selected;
+            _previewSystemIndex = selected;
             return true;
         }
 
         public bool DeactivateLocalSystem()
         {
-            _requestedLocalSystemIndex = -1;
+            if (Current?.Player != null) return false;
+            _previewSystemIndex = -1;
             return true;
         }
 
-        // Выбор для следующего хода независим от уже показанной системы.
-        internal int RequestedLocalSystemIndex => _requestedLocalSystemIndex;
-
-        internal void ApplyLocalSystem(int index) => _activeLocalSystemIndex = index;
+        // Только для ручного просмотра патруля без пилота игрока.
+        internal int PreviewSystemIndex => Current?.Player == null ? _previewSystemIndex : -1;
 
         private void NotifyChanged() => StateChanged?.Invoke();
     }

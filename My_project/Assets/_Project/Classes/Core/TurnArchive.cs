@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Text;
 using _Project.Industry.Recipes;
 using _Project.Items;
@@ -85,7 +86,9 @@ namespace _Project.Scripts.Core
 
         public void Transfer(TurnSave save)
         {
-            if (I(ThinkerConsts.SaveFormat) != ThinkerConsts.SaveFormat) throw new InvalidDataException("Версия сохранения");
+            int version = I(ThinkerConsts.SaveFormat);
+            if (version != ThinkerConsts.SaveFormat && version != ThinkerConsts.LegacySaveFormat)
+                throw new InvalidDataException("Версия сохранения");
             save.Paused = B(save.Paused);
             save.Selected = I(save.Selected);
             save.Local = I(save.Local);
@@ -100,12 +103,45 @@ namespace _Project.Scripts.Core
             save.Next = World(save.Next);
             save.Playback ??= new ShipTurnPlayback();
             save.Playback.Transfer(this);
+            save.ActiveLocal = version == ThinkerConsts.LegacySaveFormat ? save.Local : I(save.ActiveLocal);
             if (save.Current.Systems == null || save.Next.Systems == null ||
                 save.Current.Systems.Length != save.Next.Systems.Length || save.Next.Turn != save.Current.Turn + 1 ||
                 save.Local < -1 || save.Local >= save.Next.Systems.Length ||
-                save.Selected < -1 || save.Selected >= save.Next.Systems.Length ||
-                (save.Local >= 0 && save.Local != save.Selected))
+                save.ActiveLocal < -1 || save.ActiveLocal >= save.Current.Systems.Length ||
+                save.Selected < -1 || save.Selected >= save.Current.Systems.Length)
                 throw new InvalidDataException("Неверная граница ходов");
+
+            if (version == ThinkerConsts.LegacySaveFormat) return;
+            if (!Reading && (save.Current.Player == null) != (save.Next.Player == null))
+                throw new InvalidDataException("Пилот отсутствует в одном из снимков");
+            var pilot = Id(save.Current.Player?.PilotUid ?? default);
+            if (pilot.Type == EntityType.None && pilot.Id == 0) return; // Патруль без игрока.
+            TransferPlayer(save.Current, pilot);
+            TransferPlayer(save.Next, pilot);
+            int local = save.Current.Player.SystemIndex;
+            if (local < 0 && save.Current.Player.InTransit) local = save.Next.Player.SystemIndex;
+            if (save.Local != local)
+                throw new InvalidDataException("Запись движения не соответствует переходу пилота");
+        }
+
+        // Проверяем только указанное место, не разыскивая корабль по всей галактике.
+        private void TransferPlayer(WorldSnapshot world, UID pilot)
+        {
+            int shipId = I(world.Player?.ShipId ?? 0);
+            int system = I(world.Player?.SystemIndex ?? -1);
+            if (pilot.Type != EntityType.Individ || pilot.Id <= 0 || shipId < 0 || system < -1 ||
+                system >= world.Systems.Length || (shipId == 0 && system != -1) ||
+                (!Reading && (world.Player.PilotUid.Type != pilot.Type || world.Player.PilotUid.Id != pilot.Id)))
+                throw new InvalidDataException("Неверное положение пилота");
+
+            if (Reading) world.Player = new PlayerLocation(pilot, shipId, system);
+            if (shipId == 0) return;
+            bool IsPlayerShip(Ship s) => s.Uid.Id == shipId && s.PilotUid.Type == pilot.Type &&
+                s.PilotUid.Id == pilot.Id && s.IsActive;
+            bool found = system >= 0
+                ? world.Systems[system].Residents().Any(IsPlayerShip)
+                : world.Transit.Any(entry => IsPlayerShip(entry.Ship));
+            if (!found) throw new InvalidDataException("Корабль пилота отсутствует в указанном месте");
         }
 
         private WorldSnapshot World(WorldSnapshot world)

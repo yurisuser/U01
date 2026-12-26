@@ -14,7 +14,7 @@ namespace _Project.Scripts.Core
         private string _savePath;
 
         public bool CanSave => _ready && _state.AtBoundary && !_state.InputFormOpen && !_state.Orders.Dirty &&
-            (_state.RequestedLocalSystemIndex < 0 || _state.RequestedLocalSystemIndex == _local);
+            (_state.PreviewSystemIndex < 0 || _state.PreviewSystemIndex == _local);
 
         public bool RequestSave(string path)
         {
@@ -36,14 +36,17 @@ namespace _Project.Scripts.Core
         public void Save(Stream stream)
         {
             if (!CanSave) throw new InvalidOperationException("Сохранение доступно только на готовой границе");
+            // При выходе из ручного просмотра патруля не восстанавливаем покинутую систему.
+            int local = _current.Player == null ? _state.PreviewSystemIndex : _local;
             new TurnSave
             {
                 Current = _current,
                 Next = _next,
-                Playback = _state.RequestedLocalSystemIndex < 0 ? new ShipTurnPlayback() : _pending,
+                Playback = local < 0 ? new ShipTurnPlayback() : _pending,
                 Orders = new Dictionary<int, ShipOrder>(_state.Orders.Orders),
                 Paused = _state.RequestedRunMode == ERunMode.Paused,
-                Local = _state.RequestedLocalSystemIndex,
+                ActiveLocal = _state.ActiveLocalSystemIndex,
+                Local = local,
                 Selected = _state.SelectedSystemIndex,
                 Constellations = _state.ConstellationList
             }.Write(stream);

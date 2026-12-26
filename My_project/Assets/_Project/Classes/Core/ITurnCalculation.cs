@@ -6,7 +6,8 @@ namespace _Project.Scripts.Core
 {
     public interface ITurnCalculation
     {
-        void PrepareTurn(WorldSnapshot source, WorldSnapshot target, int local, ShipTurnPlayback playback,
+        // Возвращает систему, для которой записывается движение, либо −1.
+        int PrepareTurn(WorldSnapshot source, WorldSnapshot target, int local, ShipTurnPlayback playback,
             IReadOnlyDictionary<int, ShipOrder> manual);
         void Revise(IReadOnlyDictionary<int, ShipOrder> manual);
         void CloseInput();

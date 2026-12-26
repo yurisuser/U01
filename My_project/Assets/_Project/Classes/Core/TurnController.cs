@@ -42,10 +42,10 @@ namespace _Project.Scripts.Core
         private void Prepare()
         {
             _loaded = false;
-            _local = _state.RequestedLocalSystemIndex;
             _inputClosed = _ready = false;
             _state.AtBoundary = false;
-            _calculation.PrepareTurn(_current, _next, _local, _pending, _state.Orders.Orders);
+            _local = _calculation.PrepareTurn(_current, _next, _state.PreviewSystemIndex,
+                _pending, _state.Orders.Orders);
             _state.Orders.Accepted();
             _prepared = true;
         }
@@ -57,7 +57,7 @@ namespace _Project.Scripts.Core
 
             if (!_prepared || (_loaded && _state.Orders.Dirty)) Prepare();
             // Приказы последнего кадра попадают в этот расчёт до закрытия ввода.
-            if (_state.Orders.Dirty && _state.RequestedLocalSystemIndex == _local)
+            if (_state.Orders.Dirty && _state.PlayerSystemIndex == _local)
             {
                 _calculation.Revise(_state.Orders.Orders);
                 _state.Orders.Accepted();
@@ -84,9 +84,9 @@ namespace _Project.Scripts.Core
                 if (!_calculation.TryCompleteTurn()) return; // При задержке остаёмся на конце N.
                 _ready = true;
             }
-            if (_local != _state.RequestedLocalSystemIndex && _state.RequestedLocalSystemIndex >= 0)
+            if (_local != _state.PreviewSystemIndex && _state.PreviewSystemIndex >= 0)
             {
-                Prepare(); // Вошли в другую систему, для неё нужна своя запись движения.
+                Prepare(); // Только при смене системы отладки без пилота.
                 return;
             }
 

@@ -60,7 +60,7 @@ namespace _Project.Scripts.Core
             var galaxy = GalaxyCreator.Create();
             FleetSetup.Populate(galaxy);
             _gameState.SetGalaxy(galaxy);
-            _gameState.DeactivateLocalSystem(); // До входа в SystemMap локальная симуляция всегда отключена.
+            _gameState.DeactivateLocalSystem(); // В прототипе без пилота систему патруля выбирают вручную.
 
             _calculation = new TurnCalculation(patrolOnly: true);
             _turns = new TurnController(_gameState, _calculation, turnPlaybackSeconds,

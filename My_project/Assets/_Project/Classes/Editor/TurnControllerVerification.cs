@@ -2,6 +2,8 @@ using System;
 using System.Collections.Generic;
 using System.Threading;
 using _Project.Scripts.Core;
+using _Project.Scripts.Const;
+using _Project.Scripts.Simulation.Jump;
 using _Project.Scripts.Core.GameState;
 using _Project.Scripts.Galaxy.Data;
 using _Project.Scripts.Simulation;
@@ -18,12 +20,13 @@ namespace _Project.Scripts.Editor
         private int _closed;
         private int _target;
 
-        public void PrepareTurn(WorldSnapshot source, WorldSnapshot target, int local, ShipTurnPlayback playback,
+        public int PrepareTurn(WorldSnapshot source, WorldSnapshot target, int local, ShipTurnPlayback playback,
             IReadOnlyDictionary<int, ShipOrder> manual)
         {
             target.Turn = source.Turn + 1;
             target.Systems = Array.Empty<StarSys>();
             Check(target.Turn == ++_target, "Повтор или пропуск подготовки");
+            return local;
         }
 
         public void CloseInput() => _closed++;
@@ -35,6 +38,7 @@ namespace _Project.Scripts.Editor
         {
             VerifyBoundary();
             VerifyFile();
+            VerifyPlayerTransit();
             VerifyOrders(1);
             VerifyOrders(2);
             ThinkerVerification.Run();
@@ -95,6 +99,15 @@ namespace _Project.Scripts.Editor
                 using (var stream = System.IO.File.OpenRead(path)) controller.Load(stream);
                 Check(state.CurrentTurnNumber == 19 && state.SelectedSystemIndex < 0 && state.AtBoundary,
                     "Повторная запись или восстановление карты");
+
+                // В первой версии файл заканчивался сразу после записи движения.
+                var legacy = System.IO.File.ReadAllBytes(path);
+                BitConverter.GetBytes(ThinkerConsts.LegacySaveFormat).CopyTo(legacy, 0);
+                Array.Resize(ref legacy, legacy.Length - 3 * sizeof(int)); // Активная система и UID пилота.
+                using var old = new System.IO.MemoryStream(legacy);
+                controller.Load(old);
+                Check(old.Position == old.Length && state.Current.Player == null && state.CurrentTurnNumber == 19,
+                    "Несовместимость с границей старого прототипа");
             }
             finally
             {
@@ -103,14 +116,82 @@ namespace _Project.Scripts.Editor
             }
         }
 
+        // Выбор системы, присутствие пилота и запись следующего хода могут различаться.
+        private static void VerifyPlayerTransit()
+        {
+            var state = new GameStateService();
+            var start = ThinkerVerification.World();
+            start.Turn = 20;
+            var hold = new ShipOrder { Type = OrderType.Hold };
+            var remote = ThinkerVerification.Transport(43, start.Systems[0].OwnerFrac);
+            remote.Work.Mission.Order = hold;
+            start.Systems[1].State.Ships.Add(remote);
+            var ship = start.Systems[0].State.Ships[0];
+            Check(JumpPoint.TryCreate(start.Systems, 0, 1, out var from), "Нет входа");
+            ship.Position = from.Center;
+            ship.Work.Mission.Order = new ShipOrder { Type = OrderType.Jump, TargetSystem = 1 };
+            start.SeatPlayer(new UID(EntityType.Individ, 7), 0, 42);
+            using var calc = new TurnCalculation();
+            var turns = new TurnController(state, calc, 1, start);
+
+            void Restore()
+            {
+                Wait(turns, () => turns.CanSave);
+                using var buffer = new System.IO.MemoryStream();
+                turns.Save(buffer);
+                buffer.Position = 0;
+                turns.Load(buffer);
+            }
+
+            void Advance()
+            {
+                int next = state.CurrentTurnNumber + 1;
+                state.SetRequestedRunMode(ERunMode.Step);
+                Wait(turns, () => state.CurrentTurnNumber == next);
+                turns.Tick(1);
+                Wait(turns, () => turns.CanSave);
+            }
+
+            state.SelectSystemByIndex(1);
+            Check(!state.ActivateLocalFromSelectedSystem() && !state.TryOrder(43, hold), "Управление через обзор B");
+            Restore();
+            Check(state.SelectedSystemIndex == 1 && state.PlayerSystemIndex == 0 &&
+                !state.TryOrder(43, hold), "Сохранение подменило присутствие выбором карты");
+            Advance();
+            Check(state.ActiveLocalSystemIndex == 0 && state.Current.Player.InTransit &&
+                !state.TryOrder(42, hold), "Отправление из A");
+            state.ClearSelectedSystem();
+            Restore();
+            Check(state.ActiveLocalSystemIndex == 0 && state.PlayerSystemIndex < 0, "Потерян ход отправления");
+            Advance();
+            Advance();
+            Restore(); // Граница 23/24. В B уже подготовлена запись с прибытием.
+            Check(state.CurrentTurnNumber == 23 && state.ActiveLocalSystemIndex < 0 &&
+                state.SelectedSystemIndex < 0 && state.Current.Player.InTransit &&
+                !state.TryOrder(43, hold), "Досрочное управление в B после загрузки");
+            state.SetRequestedRunMode(ERunMode.Step);
+            turns.Tick(0);
+            Check(state.CurrentTurnNumber == 24 && state.ActiveLocalSystemIndex == 1 &&
+                state.PlayerSystemIndex == 1 && state.Current.Player.ShipId == 42 &&
+                state.SelectedSystemIndex < 0, "Запись прибытия не открылась независимо от карты");
+            var visible = state.Galaxy[1].State.CurrShipSnapshots;
+            Check(visible.Count == 1 && visible[0].Uid.Id == 43, "Корабль появился в начале хода");
+            turns.Tick(0.999);
+            Check(visible.Count == 1, "Корабль появился до границы");
+            turns.Tick(0.01);
+            Wait(turns, () => turns.CanSave);
+            Check(visible.Count == 2 && state.TryOrder(43, hold), "Нет прибытия или приказа в B");
+        }
+
         private static void VerifyOrders(double seconds)
         {
             var state = new GameStateService();
-            state.SetGalaxy(ThinkerVerification.World().Systems);
-            state.SelectSystemByIndex(0);
-            state.ActivateLocalFromSelectedSystem();
+            var world = ThinkerVerification.World();
+            world.Turn = 0;
+            world.SeatPlayer(new UID(EntityType.Individ, 7), 0, 42);
             using var calc = new TurnCalculation();
-            var controller = new TurnController(state, calc, seconds);
+            var controller = new TurnController(state, calc, seconds, world);
+            state.SelectSystemByIndex(0);
             state.TryOrder(42, new ShipOrder { Type = OrderType.Hold });
             state.SetRequestedRunMode(ERunMode.Auto);
             Wait(controller, () => state.CurrentTurnNumber == 1);

@@ -32,6 +32,7 @@ namespace _Project.Scripts.Thinker
                 _pool.Add(entry.Ship.Uid.Id, entry.Ship);
 
             _turn = target.Turn = checked(source.Turn + 1);
+            target.Player = source.Player;
             target.Events.Clear();
             target.Transit.Clear();
             Array.Resize(ref target.Systems, source.Systems.Length);

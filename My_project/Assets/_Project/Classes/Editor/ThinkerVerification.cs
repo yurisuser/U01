@@ -30,6 +30,7 @@ namespace _Project.Scripts.Editor
             VerifyShortage();
             VerifyRecalculation();
             VerifyJump();
+            VerifyPilot();
             VerifyInterstellarTrip(0);
             VerifyInterstellarTrip(-1);
             VerifyBlockedEscape();
@@ -51,7 +52,7 @@ namespace _Project.Scripts.Editor
             if (!success) throw new InvalidOperationException(reason);
         }
 
-        private static Ship Transport(int id, Fraction owner)
+        internal static Ship Transport(int id, Fraction owner)
         {
             return new Ship(new UID(EntityType.Ship, id), default, owner, EShipType.Transport, Vector3.zero,
                 Quaternion.identity, 100, 0, 1000, 6, true, 100, 1, "transport", 100);
@@ -107,11 +108,12 @@ namespace _Project.Scripts.Editor
         }
 
         private static WorldSnapshot Step(WorldSnapshot source, int local, WorldSnapshot buffer = null,
-            ShipTurnPlayback playback = null)
+            ShipTurnPlayback playback = null, int? expectedLocal = null)
         {
             var target = buffer ?? new WorldSnapshot();
             using var calc = new TurnCalculation();
-            calc.PrepareTurn(source, target, local, playback ?? new ShipTurnPlayback(), null);
+            int recorded = calc.PrepareTurn(source, target, local, playback ?? new ShipTurnPlayback(), null);
+            if (expectedLocal.HasValue) Check(recorded == expectedLocal, "Неверная система записи движения");
             Finish(calc);
             return target;
         }
@@ -260,9 +262,56 @@ namespace _Project.Scripts.Editor
                 baseline.Events.Count == next.Events.Count, "Пересчёт расходится с прямым прогоном");
         }
 
+        // Пересадка и стыковка сохраняют пилота. Удалённая система не получает запись движения.
+        private static void VerifyPilot()
+        {
+            var start = World();
+            var pilot = new UID(EntityType.Individ, 7);
+            start.SeatPlayer(pilot, 0, 42);
+            var docked = Step(start, 1, expectedLocal: 0);
+            Check(docked.Player.SystemIndex == 0 && Dock(docked, 0).DockedShips[0].PilotUid.Id == pilot.Id,
+                "Стыковка вывела пилота из системы");
+            var other = Transport(43, docked.Systems[0].OwnerFrac);
+            Dock(docked, 0).DockedShips.Add(other);
+            docked.SeatPlayer(pilot, 0, 43);
+            Check(docked.Player.ShipId == 43 && other.PilotUid.Id == pilot.Id &&
+                Dock(docked, 0).DockedShips[0].PilotUid.Type == EntityType.None &&
+                start.Player.ShipId == 42 && start.Systems[0].State.Ships[0].PilotUid.Id == pilot.Id,
+                "Пересадка изменила прошлый снимок или оставила двух пилотов");
+
+            // Потеря корабля не передаёт управление другому кораблю игрока.
+            var battle = World();
+            battle.SeatPlayer(pilot, 0, 42);
+            battle.Systems[0].State.Ships[0].Work.Mission.Order = new ShipOrder { Type = OrderType.Hold };
+            var attacker = Transport(90, battle.Systems[0].Stations[0].Owner);
+            attacker.Work.Mission.Order = new ShipOrder { Type = OrderType.Attack, TargetId = 42 };
+            attacker.Equipment.Init(1);
+            attacker.Equipment.W0.Weapon = new WeaponEntity { Damage = 200, Range = 5 };
+            battle.Systems[0].State.Ships.Add(attacker);
+            battle.Systems[0].State.Ships.Add(Transport(43, battle.Systems[0].OwnerFrac));
+            var loss = Step(battle, 1, expectedLocal: 0);
+            Check(loss.Player.ShipId == 0 && !loss.Player.InTransit && loss.Player.SystemIndex < 0 &&
+                loss.Player.PilotUid.Id == pilot.Id, "Потеря корабля спутана с пересадкой или прыжком");
+            Step(loss, 1, expectedLocal: -1);
+
+            // Выход временно недоступен. Одного истечения таймера недостаточно для записи B.
+            var ship = start.Systems[0].State.Ships[0];
+            Check(JumpPoint.TryCreate(start.Systems, 0, 1, out var from), "Нет входа");
+            ship.Position = from.Center;
+            ship.Work.Mission.Order = new ShipOrder { Type = OrderType.Jump, TargetSystem = 1 };
+            var transit = Step(start, 1, expectedLocal: 0);
+            transit.Systems[1].links = Array.Empty<int>();
+            for (int i = 0; i < ContinuumConsts.JumpDurationTurns; i++) transit = Step(transit, 1, expectedLocal: -1);
+            Check(transit.Player.InTransit && transit.Transit.Count == 1, "Раннее прибытие при закрытом выходе");
+            transit.Systems[1].links = new[] { 0 };
+            var arrival = Step(transit, 0, expectedLocal: 1);
+            Check(arrival.Player.SystemIndex == 1 && arrival.Transit.Count == 0 && arrival.Systems[1].State.Ships.Count == 1, "Не восстановлен выход");
+        }
+
         private static void VerifyJump()
         {
             var start = World();
+            start.SeatPlayer(new UID(EntityType.Individ, 7), 0, 42);
             var ship = start.Systems[0].State.Ships[0];
             Check(JumpPoint.TryCreate(start.Systems, 0, 1, out var gate), "Нет ворот");
             ship.Position = gate.Center;
@@ -272,9 +321,10 @@ namespace _Project.Scripts.Editor
                 var cancelled = new WorldSnapshot();
                 calc.PrepareTurn(start, cancelled, 0, new ShipTurnPlayback(), null);
                 Finish(calc);
+                Check(cancelled.Player.InTransit && start.Player.SystemIndex == 0, "Рабочий прыжок изменил N");
                 calc.Revise(new Dictionary<int, ShipOrder> { [42] = new ShipOrder { Type = OrderType.Hold } });
                 Finish(calc);
-                Check(cancelled.Transit.Count == 0 && cancelled.Systems[0].State.Ships.Count == 1,
+                Check(cancelled.Player.SystemIndex == 0 && cancelled.Transit.Count == 0 && cancelled.Systems[0].State.Ships.Count == 1,
                     "Прыжок не отменён до публикации");
             }
             var transit = Step(start, 0);

@@ -15,8 +15,8 @@ namespace _Project.Scripts.Thinker
         public readonly List<ContinuumTransit> Departures = new();
         public readonly List<TurnEvent> Events = new();
 
-        public void Calculate(int number, StarSys system, TurnIndex index, Dictionary<int, ShipOrder> assigned,
-            IReadOnlyDictionary<int, ShipOrder> manual, ShipTurnPlayback playback)
+        public PlayerLocation Calculate(int number, StarSys system, TurnIndex index, Dictionary<int, ShipOrder> assigned,
+            IReadOnlyDictionary<int, ShipOrder> manual, ShipTurnPlayback playback, PlayerLocation player = null)
         {
             Trades.Clear();
             Departures.Clear();
@@ -45,7 +45,7 @@ namespace _Project.Scripts.Thinker
             if (index.PatrolOnly)
             {
                 playback?.Record(state.Ships);
-                return;
+                return player;
             }
 
             // Меняем место корабля только после обхода. Только что прибывшие повторно не обрабатываются.
@@ -55,6 +55,7 @@ namespace _Project.Scripts.Thinker
                 var ship = state.Ships[i];
                 if (!ship.IsActive)
                 {
+                    if (player?.Aboard(ship) == true) player = player.WithoutShip();
                     state.Ships.RemoveAt(i);
                     continue;
                 }
@@ -64,6 +65,7 @@ namespace _Project.Scripts.Thinker
                     CheckDistressPoint(ship, state);
                 if (command.Type == CommandType.Jump)
                 {
+                    if (player?.Aboard(ship) == true) player = player.MoveTo(-1);
                     Departures.Add(ContinuumTransit.Create(ship, number, command.Target, ContinuumConsts.JumpDurationTurns));
                     state.Ships.RemoveAt(i);
                     continue;
@@ -113,6 +115,7 @@ namespace _Project.Scripts.Thinker
             }
             playback?.Record(state.Ships);
             Trades.Sort((a,b) => a.Priority != b.Priority ? a.Priority.CompareTo(b.Priority) : a.Ship.Uid.Id.CompareTo(b.Ship.Uid.Id));
+            return player;
         }
 
         private static void CheckDistressPoint(Ship ship, LocalSysRuntimeContext state)
