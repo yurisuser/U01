@@ -17,12 +17,12 @@ namespace _Project.Scripts.Thinker
             int turn = index.Source.Turn + 1;
             ref var work = ref ship.Work;
             int id = ship.Uid.Id;
-            bool npcPilot = index.HasNpcPilot(ship);
+            bool automatic = !index.IsPlayerShip(ship);
             int count = 0;
             RouteProgram.Enter(ref count, id, turn);
             // Сначала завершаем варп. Радар и обычный выбор работы действуют с первого хода в метрике.
             ShipWarpProcessor.AdvancePhase(ship);
-            if (npcPilot && work.Patrolling &&
+            if (automatic && work.Patrolling &&
                 work.Mission.Command.Type == CommandType.Move && work.Mission.Command.Status == CommandStatus.Running &&
                 ship.Warp.Phase == EShipWarpPhase.Metric &&
                 Vector3.Distance(ship.Position, work.Mission.Order.Point) <= ThinkerConsts.DetectionRadius)
@@ -53,8 +53,8 @@ namespace _Project.Scripts.Thinker
                 if (ship.Warp.Phase == EShipWarpPhase.Metric) ship.Warp = default;
             }
 
-            // Обстрел в N не меняет цель за игрока. Наёмный транспорт сохраняет реакцию спасения.
-            if (npcPilot && !work.Escaping && work.AttackedOn > 0 && work.AttackedOn == turn - 1 &&
+            // Личную цель выбирает игрок. У наёмного пилота и автопилота действует самосохранение.
+            if (automatic && !work.Escaping && work.AttackedOn > 0 && work.AttackedOn == turn - 1 &&
                 index.DockOf(ship) == 0)
             {
                 if (ship.Type == EShipType.Transport)
@@ -63,11 +63,11 @@ namespace _Project.Scripts.Thinker
                     work.Mission = new TaskFrame { Order = new ShipOrder { Type = OrderType.Attack, TargetId = work.AttackerId } };
             }
 
-            if (npcPilot && !hasManualOrder && !work.Escaping && work.Behavior == ShipBehavior.Guard &&
+            if (automatic && !hasManualOrder && !work.Escaping && work.Behavior == ShipBehavior.Guard &&
                 work.Mission.Order.Type == OrderType.Move && index.Source.Systems[system].State.Signals.Count > 0)
                 work.Mission = default; // Обычный патруль уступает место вызову.
 
-            if (npcPilot && !hasManualOrder && !work.Escaping && work.Mission.Order.Type == OrderType.None && turn >= work.RetryAt)
+            if (automatic && !hasManualOrder && !work.Escaping && work.Mission.Order.Type == OrderType.None && turn >= work.RetryAt)
             {
                 work.Mission.Order = DefaultOrder(ship, system, index, ref count);
                 if (work.Mission.Order.Type == OrderType.None) work.RetryAt = turn + ThinkerConsts.RetryTurns;

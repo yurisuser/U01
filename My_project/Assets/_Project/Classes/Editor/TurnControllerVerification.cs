@@ -124,6 +124,7 @@ namespace _Project.Scripts.Editor
             start.Turn = 20;
             var hold = new ShipOrder { Type = OrderType.Hold };
             var remote = ThinkerVerification.Transport(43, start.Systems[0].OwnerFrac);
+            remote.PilotUid = default; // Автопилот не даёт права управлять кораблём из другой системы.
             remote.Work.Mission.Order = hold;
             start.Systems[1].State.Ships.Add(remote);
             var ship = start.Systems[0].State.Ships[0];

@@ -15,7 +15,6 @@ namespace _Project.Scripts.Thinker
             var shots = new List<(Ship source, Ship target, float time, int damage)>();
             foreach (var ship in state.Ships)
             {
-                if (!ship.HasPilot) continue; // Пустой корабль остаётся доступной целью.
                 var command = ship.Work.Current.Command;
                 int target = command.Type == CommandType.Fire ? command.Target :
                     ship.Work.Escaping ? ship.Work.AttackerId : 0;

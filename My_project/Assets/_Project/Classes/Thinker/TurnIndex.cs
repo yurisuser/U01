@@ -35,9 +35,8 @@ namespace _Project.Scripts.Thinker
             }
         }
 
-        // Владелец и источник приказа не определяют, кто сейчас пилотирует корабль.
-        public bool HasNpcPilot(Ship ship) =>
-            ship.HasPilot && Source.Player?.Aboard(ship) != true;
+        // Работу для остальных кораблей Думатель выбирает по общим правилам NPC и автопилота.
+        public bool IsPlayerShip(Ship ship) => Source.Player?.Aboard(ship) == true;
 
         public int DockOf(Ship ship) => _docks.TryGetValue(ship.Uid.Id, out int id) ? id : 0;
         public bool Find(int id, out (int system, Station station) station) => _stations.TryGetValue(id, out station);

@@ -31,7 +31,9 @@ namespace _Project.Scripts.Editor
             VerifyRecalculation();
             VerifyJump();
             VerifyPilot();
-            VerifyPilotDecisions();
+            VerifyPilotDecisions(autopilot: false);
+            VerifyPilotDecisions(autopilot: true);
+            VerifyAutopilotRoute();
             VerifyInterstellarTrip(0);
             VerifyInterstellarTrip(-1);
             VerifyBlockedEscape();
@@ -282,18 +284,31 @@ namespace _Project.Scripts.Editor
                 start.Player.ShipId == 42 && start.Systems[0].State.Ships[0].PilotUid.Id == pilot.Id,
                 "Пересадка изменила прошлый снимок или оставила двух пилотов");
 
-            // Прежний корабль после покупки остаётся в доке, пока место пилота свободно.
+            // Автопилот продолжает уже оплаченную доставку. Игрок остаётся на №43 в доке.
             var afterTransfer = Step(docked, 0);
-            var waiting = Dock(afterTransfer, 0).DockedShips.Find(s => s.Uid.Id == 42);
-            Check(waiting != null && !waiting.HasPilot && waiting.Cargo.Used == 100 &&
-                waiting.Work.Equals(Dock(docked, 0).DockedShips[0].Work) && afterTransfer.Systems[0].State.Ships.Count == 0,
-                "После пересадки корабль без пилота вышел из дока, потерял груз или изменил задание");
+            var departing = afterTransfer.Systems[0].State.Ships.Find(s => s.Uid.Id == 42);
+            Check(departing != null && !departing.HasPilot && departing.Cargo.Used == 100 &&
+                departing.Work.Mission.Order.Type == OrderType.Deliver && afterTransfer.Player.ShipId == 43,
+                "Автопилот не продолжил рейс после пересадки");
+            var delivered = afterTransfer;
+            while (delivered.Turn < 23) delivered = Step(delivered, 0);
+            Check(delivered.Systems[0].Stations[1].Cargo.Used == 100 && delivered.Systems[0].OwnerFrac.Money == 100 &&
+                Dock(delivered, 1).DockedShips[0].Work.CompletedOn == 23 && Dock(delivered, 0).DockedShips[0].Uid.Id == 43,
+                "После пересадки потерян груз, повторена покупка или перемещён игрок");
+
+            // Тот же исходный ход. Ручной приказ заменяет рейс, пока игрок на другом корабле.
             var state = new Core.GameState.GameStateService();
             using var calc = new TurnCalculation();
-            _ = new TurnController(state, calc, initial: afterTransfer);
+            var turns = new TurnController(state, calc, initial: afterTransfer);
             var hold = new ShipOrder { Type = OrderType.Hold };
-            Check(!state.TryOrder(42, hold) && state.TryOrder(43, hold),
-                "Приказ принят кораблём без пилота или отклонён после пересадки");
+            Check(state.TryOrder(42, hold) && state.TryOrder(43, hold), "Приказ отклонён после пересадки");
+            state.SetRequestedRunMode(Core.GameState.ERunMode.Step);
+            Check(SpinWait.SpinUntil(() => { turns.Tick(0); return state.CurrentTurnNumber == 20; }, TimeSpan.FromSeconds(10)),
+                "Не применены приказы после пересадки");
+            var stopped = state.Galaxy[0].State.Ships.Find(s => s.Uid.Id == 42);
+            Check(stopped != null && !stopped.HasPilot && stopped.Work.Current.Command.Type == CommandType.Hold &&
+                stopped.Cargo.Used == 100 && state.Current.Player.ShipId == 43,
+                "Приказ автопилоту изменил личное управление или груз");
 
             // Потеря корабля не передаёт управление другому кораблю игрока.
             var battle = World();
@@ -325,41 +340,66 @@ namespace _Project.Scripts.Editor
         }
 
         // Два транспорта одного владельца. Ручной приказ и личное управление независимы.
-        private static void VerifyPilotDecisions()
+        private static void VerifyPilotDecisions(bool autopilot)
         {
             var start = World();
             var own = start.Systems[0].State.Ships[0];
             start.SeatPlayer(own.PilotUid, 0, own.Uid.Id);
-            var hired = Transport(43, own.Owner);
-            start.Systems[0].State.Ships.Add(hired);
-            own.Work = hired.Work = new ShipWork { Behavior = ShipBehavior.Patrol };
+            var second = Transport(43, own.Owner);
+            if (autopilot) second.PilotUid = default;
+            start.Systems[0].State.Ships.Add(second);
+            own.Work = second.Work = new ShipWork { Behavior = ShipBehavior.Patrol };
             var idle = Step(start, 0);
             Check(idle.Systems[0].State.Ships[0].Work.Current.Order.Type == OrderType.None &&
-                idle.Systems[0].State.Ships[1].Work.Patrolling, "Думатель выбрал патруль за игрока или отключил наёмника");
+                idle.Systems[0].State.Ships[1].Work.Patrolling, "Думатель выбрал патруль за игрока или отключил второй корабль");
 
-            // Оба попали под огонь. Игрок продолжает удерживать позицию, у наёмника остаётся самосохранение.
+            // Оба попали под огонь. Игрок продолжает удерживать позицию, второй корабль спасается.
             var hold = new ShipOrder { Type = OrderType.Hold };
             own.Work.Mission.Order = hold;
-            own.Work.AttackedOn = hired.Work.AttackedOn = start.Turn;
-            own.Threats[70] = hired.Threats[70] = start.Turn + ThinkerConsts.ThreatTurns;
+            own.Work.AttackedOn = second.Work.AttackedOn = start.Turn;
+            own.Threats[70] = second.Threats[70] = start.Turn + ThinkerConsts.ThreatTurns;
             using var calc = new TurnCalculation();
             var target = new WorldSnapshot();
             calc.PrepareTurn(start, target, 0, new ShipTurnPlayback(),
-                new Dictionary<int, ShipOrder> { [hired.Uid.Id] = hold });
+                new Dictionary<int, ShipOrder> { [second.Uid.Id] = hold });
             Finish(calc);
             Check(target.Systems[0].State.Ships[0].Work.Current.Command.Type == CommandType.Hold,
                 "Обстрел сменил цель личного корабля без приказа");
-            var sheltered = Dock(target, 0).DockedShips.Find(s => s.Uid.Id == hired.Uid.Id);
+            var sheltered = Dock(target, 0).DockedShips.Find(s => s.Uid.Id == second.Uid.Id);
             Check(sheltered != null && sheltered.Work.Escaping && sheltered.Work.Mission.Order.Type == OrderType.Hold,
-                "Наёмный пилот потерял ручной приказ или не отреагировал на обстрел");
+                "Второй корабль потерял ручной приказ или не отреагировал на обстрел");
 
             // Станция не должна занять потребность рейсом личного корабля.
-            own.Work = hired.Work = new ShipWork { SupervisorId = 2, Behavior = ShipBehavior.Supply };
+            own.Work = second.Work = new ShipWork { SupervisorId = 2, Behavior = ShipBehavior.Supply };
             var demand = (TradeModuleState)start.Systems[0].Stations[1].Modules[1].State;
             demand.OrdersBuy[Goods] = new OrderBy { Key = Goods, Amount = 100, Price = 3 };
             var delivery = Step(start, 0);
-            Check(Dock(delivery, 0).DockedShips.Count == 1 && Dock(delivery, 0).DockedShips[0].Uid.Id == hired.Uid.Id,
-                "Поручение станции не досталось свободному наёмнику");
+            Check(Dock(delivery, 0).DockedShips.Count == 1 && Dock(delivery, 0).DockedShips[0].Uid.Id == second.Uid.Id,
+                "Поручение станции не досталось свободному транспорту");
+        }
+
+        // Для патруля достаточно увидеть указанную точку, даже если её задал игрок.
+        private static void VerifyAutopilotRoute()
+        {
+            var start = World();
+            var ship = start.Systems[0].State.Ships[0];
+            ship.PilotUid = default;
+            ship.Work = new ShipWork { Behavior = ShipBehavior.Patrol };
+            ship.Stats.MetricSpeed = 10;
+            var destination = Vector3.up * 50;
+            var flight = new WorldSnapshot();
+            using var calc = new TurnCalculation();
+            calc.PrepareTurn(start, flight, 0, new ShipTurnPlayback(),
+                new Dictionary<int, ShipOrder> { [ship.Uid.Id] = ShipOrder.Move(destination) });
+            Finish(calc);
+            var current = flight.Systems[0].State.Ships[0];
+            Check(current.Work.Current.Order.Point == destination && current.Position != destination &&
+                Vector3.Distance(current.Position, destination) <= ThinkerConsts.DetectionRadius,
+                "Точка в 50 единицах должна быть видна до прибытия");
+            var next = Step(flight, 0);
+            var work = next.Systems[0].State.Ships[0].Work;
+            Check(work.CompletedOn == next.Turn && work.Patrolling && work.Current.Order.Point != destination,
+                "Автопилот не засчитал видимую точку патруля");
         }
 
         private static void VerifyJump()

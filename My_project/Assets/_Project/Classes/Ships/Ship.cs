@@ -11,7 +11,7 @@ namespace _Project.Scripts.Ships
         : ITradeActor
     {
         public readonly Core.UID Uid;     // уникальный ID корабля
-        public Core.UID PilotUid;         // ID пилота (игрок или NPC), пустой UID у корабля без пилота
+        public Core.UID PilotUid;         // ID пилота. При свободном месте действует штатный автопилот.
         public bool HasPilot => PilotUid.Type == Core.EntityType.Individ && PilotUid.Id > 0;
         public Fraction MakerFraction { get; internal set; } // фракция завода кораблей
         public readonly EShipType Type;   // тип корабля (Fighter, Trader и т.п.)

@@ -20,7 +20,6 @@ namespace _Project.Scripts.Thinker
                 foreach (var pair in requests) need[pair.Key] = pair.Value.Amount;
                 foreach (var ship in group.Value)
                 {
-                    if (!ship.HasPilot) continue;
                     var mission = ship.Work.Mission;
                     var order = mission.Order;
                     if (order.Type == OrderType.Deliver && order.DestinationId == group.Key &&
@@ -34,7 +33,7 @@ namespace _Project.Scripts.Thinker
                     var work = ship.Work;
                     if (work.Behavior != ShipBehavior.Supply || work.Escaping || work.RetryAt > index.Source.Turn + 1 ||
                         (work.Mission.Order.Type != OrderType.None && !Delivered(work.Mission)) ||
-                        ship.Cargo.Used > 0 || !index.HasNpcPilot(ship)) continue;
+                        ship.Cargo.Used > 0 || index.IsPlayerShip(ship)) continue;
                     var order = Select(index, home.station, ship, need);
                     if (order.Type == OrderType.None) continue;
                     result.Add(ship.Uid.Id, order);

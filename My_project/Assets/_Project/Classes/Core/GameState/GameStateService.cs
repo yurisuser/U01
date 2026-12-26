@@ -35,7 +35,7 @@ namespace _Project.Scripts.Core.GameState
             if (local < 0 || (TurnProgress >= 1 && RunMode != ERunMode.Paused && !AtBoundary)) return false;
             foreach (var ship in Current.Systems[local].Residents())
             {
-                if (ship.Uid.Id != id || !ship.HasPilot || ship.Owner?.FractionType != EFractionTypes.Player) continue;
+                if (ship.Uid.Id != id || ship.Owner?.FractionType != EFractionTypes.Player) continue;
                 Orders.Replace(id, order);
                 AtBoundary = false;
                 return true;
