@@ -41,7 +41,7 @@ namespace _Project.Scripts.Simulation.Ships.Movement
             var preparation = move;
             preparation.KeepSpeed = true; // Подготовка требует максимальной скорости, а не остановки у цели.
             preparation.Tolerance = 0f;
-            double prep = 0, charge = 0, warp = 0, brake = 0;
+            double prep = 0, charge = 0, warp = 0;
             bool started = false;
             int budget = SimulationConsts.TravelPredictionMaxSteps;
             int tickInTurn = 0;
@@ -58,27 +58,15 @@ namespace _Project.Scripts.Simulation.Ships.Movement
                     if (started && ship.Warp.Phase == EShipWarpPhase.Metric)
                     {
                         var status = PredictMetricLeg(ref ship, in move, stepSeconds, ref budget, out double approach);
-                        return new ShipTravelEstimate(status, prep, charge, warp, brake, approach);
+                        return new ShipTravelEstimate(status, prep, charge, warp, approach);
                     }
 
                     if (ship.Warp.Phase != EShipWarpPhase.Metric)
                     {
                         started = true;
-                        var phase = ship.Warp.Phase;
-                        // При проходе достаточно охвата в момент выхода, даже если к концу торможения цель уже позади.
-                        bool visited = phase == EShipWarpPhase.MetricBrake && move.KeepSpeed &&
-                            ShipMetricMotion.HasArrived(in ship, in move);
                         ShipWarpProcessor.Process(ref ship, SimulationConsts.GlobalStepSeconds, 1);
-                        switch (phase)
-                        {
-                            case EShipWarpPhase.Charging: charge += SimulationConsts.GlobalStepSeconds; break;
-                            case EShipWarpPhase.Warp: warp += SimulationConsts.GlobalStepSeconds; break;
-                            case EShipWarpPhase.MetricBrake:
-                                brake += SimulationConsts.GlobalStepSeconds;
-                                if (visited)
-                                    return new ShipTravelEstimate(EShipTravelEstimateStatus.Completed, prep, charge, warp, brake);
-                                break;
-                        }
+                        if (ship.Warp.Phase == EShipWarpPhase.Charging) charge += SimulationConsts.GlobalStepSeconds;
+                        else warp += SimulationConsts.GlobalStepSeconds;
                         continue;
                     }
 
@@ -95,7 +83,7 @@ namespace _Project.Scripts.Simulation.Ships.Movement
                 tickInTurn = (tickInTurn + 1) % ticksPerTurn;
             }
 
-            return new ShipTravelEstimate(EShipTravelEstimateStatus.StepLimitReached, prep, charge, warp, brake);
+            return new ShipTravelEstimate(EShipTravelEstimateStatus.StepLimitReached, prep, charge, warp);
         }
 
         private static EShipTravelEstimateStatus PredictMetricLeg(ref Ship ship, in MoveToPointParams move,

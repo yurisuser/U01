@@ -24,7 +24,8 @@ namespace _Project.Scripts.Editor
         private static int _system;
         private static int _ship;
         private static bool _seenWarp;
-        private static bool _seenBrake;
+        private static bool _seenExit;
+        private static Vector3 _warpPoint;
         private static Vector2 _point;
 
         static SceneTurnVerification()
@@ -144,15 +145,19 @@ namespace _Project.Scripts.Editor
                         if (maps.TrackedShipId != _ship || !tracked.TryGetPosition(_ship, out var position) ||
                             Vector2.Distance(position, Camera.main.transform.position) > 0.001f)
                             throw new InvalidOperationException("Камера потеряла корабль");
-                        _seenWarp |= phase == EShipWarpPhase.Warp;
-                        if (phase == EShipWarpPhase.MetricBrake)
+                        if (phase == EShipWarpPhase.Warp)
                         {
-                            if (!_seenWarp || followed.Work.CompletedOn != _expected ||
-                                followed.Work.Current.Command.Point == followed.Warp.WarpDestination)
-                                throw new InvalidOperationException("При выходе из варпа нет следующей точки патруля");
-                            _seenBrake = true;
+                            _seenWarp = true;
+                            _warpPoint = followed.Work.Current.Command.Point;
                         }
-                        if (!_seenBrake || phase != EShipWarpPhase.Charging)
+                        else if (_seenWarp && !_seenExit)
+                        {
+                            if (followed.Work.CompletedOn != _expected || followed.Work.Current.Command.Point == _warpPoint ||
+                                followed.CurrentSpeed != ShipSpeed.GetMetricMaxSpeed(followed))
+                                throw new InvalidOperationException("При выходе из варпа нет движения к следующей точке");
+                            _seenExit = true;
+                        }
+                        if (!_seenExit || phase != EShipWarpPhase.Charging)
                         {
                             _expected++;
                             break;

@@ -29,20 +29,27 @@ public static class TravelForecastVerification
             TryStartCharge = processor.GetMethod("TryStartCharge");
             Request = processor.GetMethod("TryRequestWarp");
 
-            // При скорости 0,15 путь торможения за ход равен расстоянию от выхода до цели.
+            // После двух ходов варпа остаётся точный подлёт на 0,2 единицы.
             var farShip = Ship(50, 0.15f);
             var farMove = Move(1);
             var far = Compare(farShip, farMove);
             Check(Preferred(far) == "Warp", "Far target chooses warp");
             Near(Turns(far, "Metric"), 10, 0.03, "Metric time matches distance");
-            Near(Turns(far, "Warp"), 6, 0.03, "Three charge turns, two warp turns and one braking turn");
-            // При штатной скорости разведчика точный возврат после торможения дороже короткого полёта.
+            Near(Turns(far, "Warp"), 7, 0.03, "Three charge turns, two warp turns and two turns of final approach");
+            // При точном приказе прогноз учитывает участок от выхода из варпа до цели.
             var exact = Move(10, 0.1f);
             Set(exact, "KeepSpeed", false);
-            Check(Preferred(Compare(Ship(50, 50), exact)) == "Metric", "Short exact trip avoids a long return after braking");
+            Check(Preferred(Compare(Ship(50, 50), exact)) == "Warp", "An exact trip uses warp and the final approach");
             var patrol = Compare(Ship(30, 250), Move(1000, 200));
             Check(Preferred(patrol) == "Warp" && (double)Field(Field(patrol, "Warp"), "ApproachSeconds") == 0,
-                "Passing radar coverage at warp exit requires no return after coasting");
+                "Patrol reaches its point on warp exit");
+            Near(Turns(patrol, "Warp"), 5, 0.0001, "No extra turn at warp exit");
+            foreach (float distance in new[] { 201f, 200f, 30f })
+            {
+                var trip = Compare(Ship(50, 50), Move(distance + 0.5f));
+                Near((double)Field(Field(trip, "Warp"), "WarpSeconds"), Math.Ceiling(distance / 100d) * 2, 0.0001,
+                    "Cruise duration after charge for distance " + distance);
+            }
             var near = Compare(Ship(50, 50), Move(0.55f));
             Check(Preferred(near) == "Metric", "Near target chooses metric");
             Check(Status(Compare(Ship(50, 50), Move(0.4f)), "Warp") == "Unavailable", "Charge cannot pass warp exit point");
@@ -55,14 +62,13 @@ public static class TravelForecastVerification
             Check((double)Field(Field(turning, "Warp"), "PreparationSeconds") >= 2, "Preparation waits for a turn boundary");
             Check(Preferred(Compare(Ship(50, 0.01f), Move(1))) == "Metric", "Independent slow warp speed changes choice");
 
-            var overshootShip = Ship(300, 1);
-            var overshoot = Compare(overshootShip, Move(5));
-            Check(Status(overshoot, "Warp") == "Completed", "Brake overshoot remains reachable by metric return");
-            Check((double)Field(Field(overshoot, "Warp"), "ApproachSeconds") > 0.4 / 0.3, "Brake overshoot includes actual turn and return");
+            var approach = Compare(Ship(300, 1), Move(5));
+            Near((double)Field(Field(approach, "Warp"), "ApproachSeconds"), 0.2 / 0.3, 0.03,
+                "The ship covers only the remaining distance after warp");
 
             Near(Turns(far, "Warp") * 2, Replay(Ship(50, 0.15f), farMove, true), 0.05, "Forecast matches tick-by-tick warp execution");
             Near(Turns(turning, "Warp") * 2, Replay(Ship(50, 0.15f, 180, 0), Move(2), true), 0.05, "Preparation forecast matches execution");
-            Near(Turns(overshoot, "Warp") * 2, Replay(Ship(300, 1), Move(5), true), 0.05, "Overshoot forecast matches execution");
+            Near(Turns(approach, "Warp") * 2, Replay(Ship(300, 1), Move(5), true), 0.05, "Final approach forecast matches execution");
             Near(Turns(near, "Metric") * 2, Replay(Ship(50, 50), Move(0.55f), false), 0.03, "Metric forecast matches execution");
 
             var coarseShip = Ship(50, 50, 130, 0, 0.2f, 0.001f);

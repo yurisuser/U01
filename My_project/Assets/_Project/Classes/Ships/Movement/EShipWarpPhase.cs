@@ -6,6 +6,5 @@ namespace _Project.Scripts.Ships
         Metric = 0,
         Charging = 1,
         Warp = 2,
-        MetricBrake = 3,
     }
 }

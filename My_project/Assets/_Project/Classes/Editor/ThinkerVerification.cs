@@ -36,9 +36,12 @@ namespace _Project.Scripts.Editor
             VerifyAssignment();
             VerifyNextAssignment();
             VerifyDoublePurchase();
-            VerifyPatrol(30f, reverse: true);
-            VerifyPatrol(250f, reverse: true); // К концу торможения старая точка уже за радаром.
-            VerifyPatrol(30f, reverse: false);
+            VerifyWarp(201f, 3);
+            VerifyWarp(200f, 2);
+            VerifyWarp(30f, 1);
+            VerifyLastStep();
+            VerifyPatrol(reverse: true);
+            VerifyPatrol(reverse: false);
             VerifyLimit();
             Debug.Log("THINKER_VERIFICATION_PASS");
         }
@@ -411,8 +414,85 @@ namespace _Project.Scripts.Editor
             }
         }
 
+        // Длина задана от конца зарядки до выхода, без последующего точного подлёта.
+        private static void VerifyWarp(float distance, int turns)
+        {
+            var world = World();
+            var ship = world.Systems[0].State.Ships[0];
+            ship.Stats = new ShipStats { Hp = 150, MetricSpeed = 50, WarpSpeed = 50, Agility = 3, Acceleration = 8 };
+            ship.CurrentSpeed = ShipSpeed.GetMetricMaxSpeed(ship);
+            ship.Position = Vector3.down * ship.CurrentSpeed * SimulationConsts.GlobalStepSeconds * SimulationConsts.WarpChargeTurns;
+            ship.Work.Mission.Order = ShipOrder.Move(Vector3.up * (distance + SimulationConsts.WarpExitRadiusMetric));
+            var path = new ShipTurnPlayback();
+            for (int i = 0; i < SimulationConsts.WarpChargeTurns; i++)
+                world = Step(world, 0);
+            Check(world.Systems[0].State.Ships[0].Position.magnitude < 0.0001f, "Неверная точка входа в варп");
+            float perTurn = distance / turns;
+            for (int t = 0; t < turns; t++)
+            {
+                var remote = Step(world, -1).Systems[0].State.Ships[0];
+                world = Step(world, 0, playback: path);
+                var moving = world.Systems[0].State.Ships[0];
+                Check(moving.Warp.Phase == EShipWarpPhase.Warp && moving.Warp.RemainingTurns == turns - t &&
+                    moving.Position == remote.Position && Mathf.Abs(moving.CurrentSpeed * SimulationConsts.GlobalStepSeconds - perTurn) < 0.0001f,
+                    $"Неверная скорость варпа при пути {distance}, ход {t + 1}");
+                for (int i = 0; i < SimulationConsts.LocalStepsPerTurn; i++)
+                {
+                    double p = (i + 0.5d) / SimulationConsts.LocalStepsPerTurn;
+                    path.Seek(p);
+                    float y = Mathf.Lerp(path.Previous[0].Position.y, path.Current[0].Position.y, path.Interpolation);
+                    Check(Mathf.Abs(y - perTurn * (t + (float)p)) < 0.0001f && y < distance,
+                        $"Задержка в варпе при пути {distance}, ход {t + 1}, шаг {i + 1}");
+                }
+                Check(Mathf.Abs(moving.Position.y - (t + 1) * perTurn) < 0.0001f, "Ошибка позиции на границе варпа");
+                if (turns == 3 && t == 0) world = ReloadWarp(world);
+            }
+            var metric = Step(world, 0).Systems[0].State.Ships[0];
+            Check(metric.Warp.Phase == EShipWarpPhase.Metric && metric.Position.y > distance,
+                "Точный подлёт не начался сразу после варпа");
+        }
+
+        // Загружаем границу внутри полёта и пересчитываем продолжение по сохранённому снимку.
+        private static WorldSnapshot ReloadWarp(WorldSnapshot world)
+        {
+            using var calc = new TurnCalculation();
+            var state = new Core.GameState.GameStateService();
+            var turns = new TurnController(state, calc, 1, world);
+            Check(SpinWait.SpinUntil(() => { turns.Tick(0); return turns.CanSave; }, TimeSpan.FromSeconds(10)),
+                "Не подготовлено сохранение в варпе");
+            using var stream = new System.IO.MemoryStream();
+            turns.Save(stream);
+            stream.Position = 0;
+            turns.Load(stream);
+            var restored = state.Current.Systems[0].State.Ships[0];
+            Check(restored.Warp.RemainingTurns == 3 && restored.CurrentSpeed == world.Systems[0].State.Ships[0].CurrentSpeed,
+                "Потерян ход варпа при загрузке");
+            // В старом формате счётчик был нулевым. Остаток пути тоже делится на полные ходы.
+            world.Systems[0].State.Ships[0].Warp.RemainingTurns = 0;
+            Check(Step(world, -1).Systems[0].State.Ships[0].Position == Step(state.Current, -1).Systems[0].State.Ships[0].Position,
+                "После загрузки старого снимка корабль вышел из варпа досрочно");
+            return state.Current;
+        }
+
+        // На последнем шаге один корабль продолжает полёт, другой уходит, третий прибывает.
+        private static void VerifyLastStep()
+        {
+            var ships = World().Systems[0].State.Ships;
+            var path = new ShipTurnPlayback();
+            ships.Add(Transport(43, ships[0].Owner));
+            path.Record(ships);
+            ships[0].Position = Vector3.up;
+            ships[1] = Transport(44, ships[0].Owner);
+            path.Record(ships);
+            path.Seek(0.5);
+            Check(path.Interpolation == 0.5f && path.Current[0].Position == Vector3.up &&
+                path.Current[1].Uid.Id == 43, "Последний шаг не интерполирован или состав изменился заранее");
+            path.Seek(1);
+            Check(path.Current[1].Uid.Id == 44, "Не показано прибытие на границе хода");
+        }
+
         // Воспроизводим тот же выбор точки C и задаём выход к B точно по курсу либо строго с обратной стороны.
-        private static void VerifyPatrol(float exitSpeed, bool reverse)
+        private static void VerifyPatrol(bool reverse)
         {
             var start = World();
             var ship = start.Systems[0].State.Ships[0];
@@ -422,37 +502,26 @@ namespace _Project.Scripts.Editor
             var direction = nextPoint.normalized * (reverse ? -1f : 1f);
             var point = direction * SimulationConsts.WarpExitRadiusMetric;
             ship.Rotation = Quaternion.LookRotation(Vector3.forward, direction);
-            ship.CurrentSpeed = exitSpeed;
+            ship.CurrentSpeed = ShipSpeed.GetWarpSpeed(ship);
             ship.Warp = new ShipWarpState { Phase = EShipWarpPhase.Warp, LockedDirection = direction,
-                HasWarpDestination = true, WarpDestination = point };
+                HasWarpDestination = true, WarpDestination = point, RemainingTurns = 1 };
             ship.Work.Mission.Order = ShipOrder.Move(point);
             ship.Work.Mission.Command = new ShipCommand { Type = CommandType.Move, Point = point, Status = CommandStatus.Running };
 
             var path = new ShipTurnPlayback();
             var world = Step(start, 0, playback: path);
-            var brake = world.Systems[0].State.Ships[0];
+            var first = world.Systems[0].State.Ships[0];
             var remote = Step(start, -1).Systems[0].State.Ships[0];
             float max = ShipSpeed.GetMetricMaxSpeed(ship);
-            Check(brake.Warp.Phase == EShipWarpPhase.MetricBrake && brake.Work.CompletedOn == world.Turn &&
-                brake.Work.Current.Command.Point == nextPoint && brake.CurrentSpeed == max &&
-                remote.Position == brake.Position && remote.Work.Current.Command.Point == nextPoint,
-                "Торможение и новое поручение должны совпадать на обеих картах");
+            Check(first.Work.CompletedOn == world.Turn && first.Work.Current.Command.Point == nextPoint &&
+                first.CurrentSpeed == max && remote.Position == first.Position &&
+                remote.Work.Current.Command.Point == nextPoint, "При выходе из варпа нет движения к новой точке");
             int steps = SimulationConsts.LocalStepsPerTurn;
-            for (int i = 1; i <= steps; i++)
-            {
-                path.Seek(i == steps ? 1d : (i - 0.5d) / steps);
-                float t = (float)i / steps;
-                float distance = (exitSpeed + Mathf.Lerp(exitSpeed, max, t)) * 0.5f * t * SimulationConsts.GlobalStepSeconds;
-                Check(Vector3.Distance(path.Current[0].Position, direction * distance) < 0.001f &&
-                    Vector3.Dot(path.Current[0].Rotation * Vector3.up, direction) > 0.99999f,
-                    $"Неверный курс или скорость торможения на шаге {i}");
-            }
-
             // При манёвренности 1 рад/с крейсеру нужны два хода на разворот на 180 градусов.
             int turns = reverse ? 2 : 0;
             for (int turn = 0; turn < turns; turn++)
             {
-                world = Step(world, 0, playback: path);
+                if (turn > 0) world = Step(world, 0, playback: path);
                 var moving = world.Systems[0].State.Ships[0];
                 Check(moving.Warp.Phase == EShipWarpPhase.Metric && moving.CurrentSpeed == max &&
                     moving.Work.Current.Command.Point == nextPoint, "Потеря скорости или цели на развороте");
@@ -466,7 +535,7 @@ namespace _Project.Scripts.Editor
                         angle < 1.2f && (turn > 0 || angle > 1f), $"Остановка или рывок на шаге {i}");
                 }
             }
-            var charging = Step(world, 0).Systems[0].State.Ships[0];
+            var charging = reverse ? Step(world, 0).Systems[0].State.Ships[0] : first;
             Check(charging.Warp.Phase == EShipWarpPhase.Charging && charging.Warp.WarpDestination == nextPoint &&
                 charging.CurrentSpeed == max, "Пропущена первая граница зарядки");
         }

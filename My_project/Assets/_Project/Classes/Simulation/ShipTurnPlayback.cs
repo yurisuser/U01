@@ -55,20 +55,25 @@ namespace _Project.Scripts.Simulation
             if (_count == 0) return;
             double sample = progress * (_count - 1);
             int next = (int)Math.Ceiling(sample);
-            // До самой границы остаются видны стыкующиеся корабли. Прибытия видны только в конце.
-            if (next == _count - 1 && progress < 1d)
-            {
-                next--;
-                sample = next;
-            }
             int previous = Math.Max(0, next - 1);
             Interpolation = (float)(sample - previous);
-            if (_frame == next)
-                return; // Обе точки прежние, меняется только доля между ними.
-
-            _frame = next;
+            // У последнего шага два состава кораблей — до границы и на самой границе.
+            bool beforeBoundary = next == _count - 1 && progress < 1d;
+            int frame = beforeBoundary ? _count : next;
+            if (_frame == frame) return;
+            _frame = frame;
             ReadFrame(previous, _previous, false);
-            ReadFrame(next, _current, true);
+            ReadFrame(beforeBoundary ? previous : next, _current, true);
+            if (!beforeBoundary) return;
+
+            // Продолжаем интерполяцию тех, кто остаётся на сцене. Прибытия и уходы покажем на границе.
+            for (int i = _ends[previous]; i < _ends[next]; i++)
+            {
+                var pose = _poses[i];
+                if (!_views.TryGetValue(pose.source, out var pair)) continue;
+                pair.current.Position = pose.position;
+                pair.current.Rotation = pose.rotation;
+            }
         }
 
         private void ReadFrame(int frame, List<Ship> destination, bool current)

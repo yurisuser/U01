@@ -110,10 +110,10 @@ namespace _Project.Scripts.Editor
                         throw new InvalidOperationException($"Цель за внешней орбитой у №{ship.Uid.Id}, ход {turn}");
                     if (turn == 1) continue;
 
-                    // Учитываем охват в начале хода, пока корабль ещё не пролетел точку по инерции.
+                    // До выхода радар патруля не засчитывает даже близкую точку.
                     var oldPoint = previous.Work.Current.Order.Point;
-                    bool metric = ship.Warp.Phase == EShipWarpPhase.MetricBrake ||
-                        previous.Warp.Phase == EShipWarpPhase.Metric || previous.Warp.Phase == EShipWarpPhase.MetricBrake;
+                    bool metric = previous.Warp.Phase == EShipWarpPhase.Metric ||
+                        (previous.Warp.Phase == EShipWarpPhase.Warp && previous.Warp.RemainingTurns == 1);
                     bool visited = metric && Vector3.Distance(previous.Position, oldPoint) <= ThinkerConsts.DetectionRadius;
                     if (visited != (task.Order.Point != oldPoint) || visited != (ship.Work.CompletedOn == turn))
                         throw new InvalidOperationException($"Неверная смена точки №{ship.Uid.Id}, ход {turn}");

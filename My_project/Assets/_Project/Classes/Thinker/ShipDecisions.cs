@@ -19,11 +19,11 @@ namespace _Project.Scripts.Thinker
             int id = ship.Uid.Id;
             int count = 0;
             RouteProgram.Enter(ref count, id, turn);
-            // На входе в метрику радар уже видит точку. Новое поручение не меняет курс торможения.
+            // Сначала завершаем варп. Радар и обычный выбор работы действуют с первого хода в метрике.
             ShipWarpProcessor.AdvancePhase(ship);
             if (work.Patrolling &&
                 work.Mission.Command.Type == CommandType.Move && work.Mission.Command.Status == CommandStatus.Running &&
-                (ship.Warp.Phase == EShipWarpPhase.MetricBrake || ship.Warp.Phase == EShipWarpPhase.Metric) &&
+                ship.Warp.Phase == EShipWarpPhase.Metric &&
                 Vector3.Distance(ship.Position, work.Mission.Order.Point) <= ThinkerConsts.DetectionRadius)
                 work.Mission.Command.Status = CommandStatus.Success;
 

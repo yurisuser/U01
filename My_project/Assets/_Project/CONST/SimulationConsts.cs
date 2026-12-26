@@ -13,7 +13,6 @@ namespace _Project.Scripts.Const
 
         // --- Внутрисистемный варп ---
         public const int WarpChargeTurns = 3; // полные игровые ходы заряда варп-двигателя
-        public const int MetricBrakeTurns = 1; // полный игровой ход неуправляемого торможения в метрике
         public const float WarpCourseToleranceDegrees = 5f; // допустимое отклонение курса перед началом заряда
         public const float WarpExitRadiusMetric = 0.2f; // временный фиксированный радиус автоматического выхода в метрике
 
