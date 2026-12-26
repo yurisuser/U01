@@ -19,6 +19,14 @@ namespace _Project.Scripts.Core
         private TurnCalculation _calculation;
         private double _previousFrameTime;
 
+#if UNITY_EDITOR
+        // Проверка в Play Mode проходит через настоящий контроллер и обе карты.
+        public TurnController VerificationTurns => _turns;
+        public int LocalCalculationCount => _calculation.LocalCalculationCount;
+        public (int id, Vector3 position, Quaternion rotation)[][] CaptureLocalMotion() =>
+            _gameState.GetActiveLocalSystem()?.State.Playback?.CaptureMotion();
+#endif
+
         /// <summary>Глобальный сервис состояния игры.</summary>
         public static GameStateService GameState
         {

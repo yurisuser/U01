@@ -24,6 +24,26 @@ namespace _Project.Scripts.Simulation
         internal void Transfer(_Project.Scripts.Core.TurnArchive archive) =>
             archive.Playback(ref _count, _ends, _poses);
 
+#if UNITY_EDITOR
+        // Копируем значения до повторного использования буфера, не перемещая курсор показа.
+        internal (int id, Vector3 position, Quaternion rotation)[][] CaptureMotion()
+        {
+            var frames = new (int, Vector3, Quaternion)[_count][];
+            int start = 0;
+            for (int step = 0; step < _count; step++)
+            {
+                frames[step] = new (int, Vector3, Quaternion)[_ends[step] - start];
+                for (int i = start; i < _ends[step]; i++)
+                {
+                    var pose = _poses[i];
+                    frames[step][i - start] = (pose.source.Uid.Id, pose.position, pose.rotation);
+                }
+                start = _ends[step];
+            }
+            return frames;
+        }
+#endif
+
         public void Clear()
         {
             _poses.Clear();

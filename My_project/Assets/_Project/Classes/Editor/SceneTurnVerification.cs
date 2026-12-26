@@ -1,4 +1,5 @@
 using System;
+using System.IO;
 using _Project.Scripts.Core;
 using _Project.Scripts.Core.GameState;
 using _Project.Scripts.Core.GameState.GameStateMembers.SelectedObj;
@@ -30,6 +31,11 @@ namespace _Project.Scripts.Editor
         private static int _ship;
         private static Camera _galaxyCamera;
         private static bool _withPilot;
+        private static MemoryStream _startSave;
+        private static int _initialCalculations;
+        private static int _observed;
+        // Четыре хода в галактике, по одному в B и C, затем ещё один в A.
+        private static readonly PatrolTurnSample[] ReferencePatrol = new PatrolTurnSample[7];
         private static bool _revisited;
         private static bool _seenWarp;
         private static bool _seenExit;
@@ -317,6 +323,60 @@ namespace _Project.Scripts.Editor
             }
         }
 
+        // Оба прогона начинаются с одного сохранения. Первый показ уже подготовлен внутри него.
+        private static void RestartPatrol()
+        {
+            _startSave.Position = 0;
+            GameBootstrap.Instance.VerificationTurns.Load(_startSave);
+            _expected = _observed = 0;
+            _initialCalculations = GameBootstrap.Instance.LocalCalculationCount;
+        }
+
+        // Одинаковый темп в обоих прогонах. Последние три хода разделены посещениями B, C и A.
+        private static void AdvancePatrol(GameStateService state)
+        {
+            if (_expected == 0)
+            {
+                _expected = ReferencePatrol.Length - 3;
+                state.SetRequestedRunMode(ERunMode.Auto);
+                return;
+            }
+            _expected++;
+            state.SetRequestedRunMode(ERunMode.Step);
+        }
+
+        // В автоматическом режиме граница может пройти между двумя обновлениями редактора.
+        private static void ObservePatrol()
+        {
+            try
+            {
+                var state = GameBootstrap.GameState;
+                int turn = state.CurrentTurnNumber;
+                if (turn != ++_observed || turn > _expected || state.TurnProgress != 1)
+                    throw new InvalidOperationException($"Пропущена граница патруля, ожидалась {_observed}, получена {turn}");
+                CheckActiveView(_stage == 2 ? "GalaxyMap" : "SystemMap");
+                var sample = new PatrolTurnSample();
+                if (_stage == 1) ReferencePatrol[turn - 1] = sample;
+                else ReferencePatrol[turn - 1].Compare(sample);
+                if (turn == _expected && state.RunMode == ERunMode.Auto)
+                    state.SetRequestedRunMode(ERunMode.Paused);
+            }
+            catch (Exception error)
+            {
+                Debug.LogException(error);
+                Finish(1);
+            }
+        }
+
+        // После каждого показа подготовлен ровно один новый ход, даже при смене карты на паузе.
+        private static void CheckPatrolBoundary(GameStateService state)
+        {
+            CheckPause(state);
+            int count = GameBootstrap.Instance.LocalCalculationCount - _initialCalculations;
+            if (count != _expected || _observed != _expected)
+                throw new InvalidOperationException($"К ходу {_expected} выполнено {count} локальных расчётов");
+        }
+
         // В A остаётся пилот, в B и C открываем статический обзор той же камерой.
         private static void PollOverview(GameStateService state, string scene)
         {
@@ -330,24 +390,46 @@ namespace _Project.Scripts.Editor
                     OpenSystem(state, _system);
                     _stage++;
                     break;
-                case 1 when scene == "SystemMap" && state.AtBoundary:
+                case 1 when scene == "SystemMap" && state.AtBoundary && state.CurrentTurnNumber == _expected:
                     CheckLoadedViews(scene);
+                    if (_expected == 0)
+                    {
+                        _startSave = new MemoryStream();
+                        GameBootstrap.Instance.VerificationTurns.Save(_startSave);
+                        state.BoundaryReached += ObservePatrol;
+                        RestartPatrol();
+                    }
+                    else CheckPatrolBoundary(state);
+                    if (_expected < ReferencePatrol.Length)
+                    {
+                        AdvancePatrol(state);
+                        break;
+                    }
+
+                    RestartPatrol();
+                    _startSave.Dispose();
+                    _startSave = null;
                     var ship = state.Galaxy[0].State.Ships[0];
                     state.SelectedService.SetSelected(0, ship.Uid, ESelectedObjectType.Ship);
                     Escape<SystemMapRenderer>();
                     _stage++;
                     break;
-                case 2 when scene == "GalaxyMap" && state.AtBoundary:
-                    CheckPause(state);
+                case 2 when scene == "GalaxyMap" && state.AtBoundary && state.CurrentTurnNumber == _expected:
+                    CheckPatrolBoundary(state);
                     CheckGalaxy();
                     if (ReferenceEquals(_galaxyCamera, null)) _galaxyCamera = Camera.main;
                     if (Camera.main != _galaxyCamera) throw new InvalidOperationException("Галактика загружена повторно");
+                    if (_expected == 0)
+                    {
+                        AdvancePatrol(state);
+                        break;
+                    }
                     _system = ++_visits % 3;
                     OpenSystem(state, _system);
                     _stage = _system == 0 ? 5 : 3;
                     break;
                 case 3 when scene == "SystemMap" && state.AtBoundary:
-                    CheckPause(state);
+                    CheckPatrolBoundary(state);
                     CheckActiveView(scene);
                     var layer = UnityEngine.Object.FindFirstObjectByType<SystemMapShipRenderer>();
                     if (!state.IsRemoteView || Camera.main != _overview.camera || !_galaxyCamera ||
@@ -357,12 +439,11 @@ namespace _Project.Scripts.Editor
                         layer.TryGetPosition(state.Galaxy[_system].State.Ships[0].Uid.Id, out _))
                         throw new InvalidOperationException("Удалённый обзор показывает текущую обстановку");
                     DoubleClick(Camera.main, Camera.main.pixelRect.center);
-                    state.SetRequestedRunMode(ERunMode.Step);
-                    _expected++;
+                    AdvancePatrol(state);
                     _stage++;
                     break;
                 case 4 when state.CurrentTurnNumber == _expected && state.AtBoundary:
-                    CheckPause(state);
+                    CheckPatrolBoundary(state);
                     CheckActiveView("SystemMap");
                     var local = state.Galaxy[0].State;
                     if (state.ActiveLocalSystemIndex != 0 || ReferenceEquals(local.Ships, local.CurrShipSnapshots) ||
@@ -371,14 +452,21 @@ namespace _Project.Scripts.Editor
                     Escape<SystemMapRenderer>();
                     _stage = 2;
                     break;
-                case 5 when scene == "SystemMap" && state.AtBoundary:
-                    CheckPause(state);
+                case 5 when scene == "SystemMap" && state.AtBoundary && state.CurrentTurnNumber == _expected:
+                    CheckPatrolBoundary(state);
                     CheckActiveView(scene);
                     if (Camera.main != _overview.camera || _galaxyCamera || state.IsRemoteView ||
                         !SceneManager.GetSceneByName("MetricMap").isLoaded ||
                         !UnityEngine.Object.FindFirstObjectByType<SystemMapShipRenderer>()
                             .TryGetPosition(state.Galaxy[0].State.Ships[0].Uid.Id, out _))
                         throw new InvalidOperationException("Не восстановлен локальный обзор A");
+                    if (_expected < ReferencePatrol.Length)
+                    {
+                        AdvancePatrol(state);
+                        break;
+                    }
+                    Debug.Log($"MOTION_VERIFICATION_PASS loaded=1 calculated={_expected - 1} ships={SimulationConsts.ShipsPerSystem} " +
+                              $"samplesPerShip={SimulationConsts.LocalStepsPerTurn + 1} extraCalculations=0");
                     Debug.Log("OVERVIEW_VERIFICATION_PASS");
                     Finish(0);
                     break;
@@ -483,6 +571,7 @@ namespace _Project.Scripts.Editor
 
         private static void Finish(int result)
         {
+            if (_withPilot && GameBootstrap.Instance) GameBootstrap.GameState.BoundaryReached -= ObservePatrol;
             SessionState.EraseBool(nameof(SceneTurnVerification));
             SessionState.EraseBool(nameof(RunOverview));
             SceneManager.sceneLoaded -= SeatTestPilot;

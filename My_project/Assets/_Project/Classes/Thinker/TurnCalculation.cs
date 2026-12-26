@@ -60,9 +60,16 @@ namespace _Project.Scripts.Thinker
             return _local;
         }
 
+#if UNITY_EDITOR
+        internal int LocalCalculationCount { get; private set; }
+#endif
+
         private void CalculateLocal(IReadOnlyDictionary<int, ShipOrder> manual)
         {
             if (_local < 0) return;
+#if UNITY_EDITOR
+            LocalCalculationCount++; // Считаем и подготовку хода, и повторный расчёт.
+#endif
             // При пересчёте берём положение из N, даже если предыдущий вариант уже отправил корабль в путь.
             _target.Player = _plans[_local].Calculate(_local, _target.Systems[_local], _index, _assigned,
                 manual, _playback, _index.Source.Player);
