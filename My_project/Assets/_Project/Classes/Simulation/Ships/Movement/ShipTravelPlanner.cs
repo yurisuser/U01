@@ -53,7 +53,8 @@ namespace _Project.Scripts.Simulation.Ships.Movement
                 {
                     if (!started && ShipMetricMotion.HasArrived(in ship, in move))
                         return new ShipTravelEstimate(EShipTravelEstimateStatus.Unavailable, prep); // Прибытие во время подготовки важнее нового заряда.
-                    ShipWarpProcessor.Process(ref ship, 0f, true); // Тот же процессор и тот же порядок границ, что при исполнении.
+                    ShipWarpProcessor.AdvancePhase(ship);
+                    ShipWarpProcessor.TryStartCharge(ref ship);
                     if (started && ship.Warp.Phase == EShipWarpPhase.Metric)
                     {
                         var status = PredictMetricLeg(ref ship, in move, stepSeconds, ref budget, out double approach);
@@ -64,12 +65,19 @@ namespace _Project.Scripts.Simulation.Ships.Movement
                     {
                         started = true;
                         var phase = ship.Warp.Phase;
-                        ShipWarpProcessor.Process(ref ship, SimulationConsts.GlobalStepSeconds, false);
+                        // При проходе достаточно охвата в момент выхода, даже если к концу торможения цель уже позади.
+                        bool visited = phase == EShipWarpPhase.MetricBrake && move.KeepSpeed &&
+                            ShipMetricMotion.HasArrived(in ship, in move);
+                        ShipWarpProcessor.Process(ref ship, SimulationConsts.GlobalStepSeconds, 1);
                         switch (phase)
                         {
                             case EShipWarpPhase.Charging: charge += SimulationConsts.GlobalStepSeconds; break;
                             case EShipWarpPhase.Warp: warp += SimulationConsts.GlobalStepSeconds; break;
-                            case EShipWarpPhase.MetricBrake: brake += SimulationConsts.GlobalStepSeconds; break;
+                            case EShipWarpPhase.MetricBrake:
+                                brake += SimulationConsts.GlobalStepSeconds;
+                                if (visited)
+                                    return new ShipTravelEstimate(EShipTravelEstimateStatus.Completed, prep, charge, warp, brake);
+                                break;
                         }
                         continue;
                     }

@@ -24,6 +24,7 @@ namespace _Project.Scripts.Editor
         private static int _system;
         private static int _ship;
         private static bool _seenWarp;
+        private static bool _seenBrake;
         private static Vector2 _point;
 
         static SceneTurnVerification()
@@ -144,13 +145,19 @@ namespace _Project.Scripts.Editor
                             Vector2.Distance(position, Camera.main.transform.position) > 0.001f)
                             throw new InvalidOperationException("Камера потеряла корабль");
                         _seenWarp |= phase == EShipWarpPhase.Warp;
-                        if (phase != EShipWarpPhase.MetricBrake)
+                        if (phase == EShipWarpPhase.MetricBrake)
+                        {
+                            if (!_seenWarp || followed.Work.CompletedOn != _expected ||
+                                followed.Work.Current.Command.Point == followed.Warp.WarpDestination)
+                                throw new InvalidOperationException("При выходе из варпа нет следующей точки патруля");
+                            _seenBrake = true;
+                        }
+                        if (!_seenBrake || phase != EShipWarpPhase.Charging)
                         {
                             _expected++;
                             break;
                         }
-                        if (!_seenWarp) throw new InvalidOperationException("Пропущен показ варпа");
-                        Debug.Log($"WARP_TRACKING_PASS: корабль {_ship}, торможение на ходу {_expected}");
+                        Debug.Log($"WARP_TRACKING_PASS: корабль {_ship}, следующая зарядка на ходу {_expected}");
                         state.SetRequestedRunMode(ERunMode.Paused);
                         Escape<MetricMapRenderer>();
                         _stage++;

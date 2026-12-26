@@ -17,5 +17,6 @@ namespace _Project.Scripts.Thinker
 
         public bool Escaping => Escape.Order.Type != OrderType.None;
         public TaskFrame Current => Escaping ? Escape : Mission;
+        public bool Patrolling => Behavior == ShipBehavior.Patrol && !Escaping && Mission.Order.Type == OrderType.Move;
     }
 }

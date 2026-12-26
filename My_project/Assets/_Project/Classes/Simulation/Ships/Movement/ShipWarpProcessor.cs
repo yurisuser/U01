@@ -17,16 +17,17 @@ namespace _Project.Scripts.Simulation.Ships.Movement
             return true;
         }
 
-        public static bool Process(ref Ship ship, float deltaTime, bool isTurnStart)
+        // Прогноз проходит заблокированный ход за один шаг, исполнение делит его на равные части.
+        public static bool Process(ref Ship ship, float deltaTime, int stepsLeft)
         {
-            if (isTurnStart)
-                BeginTurn(ref ship); // Переходы фаз разрешены только на границе игрового хода.
-
             switch (ship.Warp.Phase)
             {
                 case EShipWarpPhase.Charging:
+                    MoveAlongDirection(ref ship, ship.Warp.LockedDirection, ship.CurrentSpeed, deltaTime);
+                    return true;
+
                 case EShipWarpPhase.MetricBrake:
-                    MoveOnLockedCourse(ref ship, ShipSpeed.GetMetricMaxSpeed(in ship), deltaTime);
+                    Brake(ref ship, deltaTime, stepsLeft);
                     return true;
 
                 case EShipWarpPhase.Warp:
@@ -38,15 +39,11 @@ namespace _Project.Scripts.Simulation.Ships.Movement
             }
         }
 
-        /// <summary>Применяет одну границу хода; пайплайн вызывает до принятия новых решений ИИ.</summary>
-        public static void BeginTurn(ref Ship ship)
+        // Сначала завершаем предыдущую фазу. В момент выхода из варпа Думатель уже видит метрическую позицию.
+        public static void AdvancePhase(Ship ship)
         {
             switch (ship.Warp.Phase)
             {
-                case EShipWarpPhase.Metric:
-                    TryStartCharge(ref ship);
-                    break;
-
                 case EShipWarpPhase.Charging:
                     ship.Warp.RemainingTurns--;
                     if (ship.Warp.RemainingTurns <= 0)
@@ -60,8 +57,7 @@ namespace _Project.Scripts.Simulation.Ships.Movement
                     if (HasReachedExitPoint(in ship))
                     {
                         ship.Warp.Phase = EShipWarpPhase.MetricBrake;
-                        ship.Warp.RemainingTurns = SimulationConsts.MetricBrakeTurns;
-                        ship.CurrentSpeed = ShipSpeed.GetMetricMaxSpeed(in ship);
+                        ship.Warp.RemainingTurns = SimulationConsts.MetricBrakeTurns; // Скорость выхода сохраняем до первого шага.
                     }
                     break;
 
@@ -76,9 +72,10 @@ namespace _Project.Scripts.Simulation.Ships.Movement
             }
         }
 
-        private static void TryStartCharge(ref Ship ship)
+        // После выбора цели можно сразу начать зарядку на этой же границе.
+        public static void TryStartCharge(ref Ship ship)
         {
-            if (!ship.Warp.HasWarpDestination)
+            if (ship.Warp.Phase != EShipWarpPhase.Metric || !ship.Warp.HasWarpDestination)
                 return; // Нет приказа варпа, остаёмся в свободной метрике.
 
             var toDestination = ship.Warp.WarpDestination - ship.Position;
@@ -110,10 +107,14 @@ namespace _Project.Scripts.Simulation.Ships.Movement
                 && Vector3.Angle(course, destination - ship.Position) <= SimulationConsts.WarpCourseToleranceDegrees;
         }
 
-        private static void MoveOnLockedCourse(ref Ship ship, float speed, float deltaTime)
+        private static void Brake(ref Ship ship, float deltaTime, int stepsLeft)
         {
-            ship.CurrentSpeed = speed; // В заряде и торможении удерживаем метрический максимум.
-            MoveAlongDirection(ref ship, ship.Warp.LockedDirection, speed, deltaTime);
+            // Равномерное торможение. Последний шаг точно доводит скорость до метрического максимума.
+            float from = ship.CurrentSpeed;
+            float target = ShipSpeed.GetMetricMaxSpeed(in ship);
+            float to = stepsLeft == 1 ? target : from + (target - from) / stepsLeft;
+            MoveAlongDirection(ref ship, ship.Warp.LockedDirection, (from + to) * 0.5f, deltaTime);
+            ship.CurrentSpeed = to;
         }
 
         private static void MoveInWarp(ref Ship ship, float deltaTime)

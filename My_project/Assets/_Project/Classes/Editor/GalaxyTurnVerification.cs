@@ -6,6 +6,7 @@ using _Project.Scripts.Const;
 using _Project.Scripts.Core;
 using _Project.Scripts.Core.GameState;
 using _Project.Scripts.Galaxy.Generation;
+using _Project.Scripts.Ships;
 using _Project.Scripts.Stations;
 using _Project.Scripts.Thinker;
 using UnityEngine;
@@ -107,11 +108,19 @@ namespace _Project.Scripts.Editor
                     maxTarget = Mathf.Max(maxTarget, task.Order.Point.magnitude);
                     if (maxTarget > StarSysemConstants.OrbitSlots * StarSysemConstants.PlanetOrbitUnit)
                         throw new InvalidOperationException($"Цель за внешней орбитой у №{ship.Uid.Id}, ход {turn}");
-                    if (turn == 1 || task.Order.Point == previous.Work.Current.Order.Point) continue;
-                    if (previous.Work.Current.Command.Status != CommandStatus.Success ||
-                        previous.Position != previous.Work.Current.Order.Point)
-                        throw new InvalidOperationException($"Ранняя смена точки №{ship.Uid.Id}, ход {turn}");
-                    continued.Add(ship.Uid.Id);
+                    if (turn == 1) continue;
+
+                    // Учитываем охват в начале хода, пока корабль ещё не пролетел точку по инерции.
+                    var oldPoint = previous.Work.Current.Order.Point;
+                    bool metric = ship.Warp.Phase == EShipWarpPhase.MetricBrake ||
+                        previous.Warp.Phase == EShipWarpPhase.Metric || previous.Warp.Phase == EShipWarpPhase.MetricBrake;
+                    bool visited = metric && Vector3.Distance(previous.Position, oldPoint) <= ThinkerConsts.DetectionRadius;
+                    if (visited != (task.Order.Point != oldPoint) || visited != (ship.Work.CompletedOn == turn))
+                        throw new InvalidOperationException($"Неверная смена точки №{ship.Uid.Id}, ход {turn}");
+                    if (visited) continued.Add(ship.Uid.Id);
+                    if (ship.Warp.Phase != EShipWarpPhase.Warp &&
+                        Mathf.Abs(ship.CurrentSpeed - ShipSpeed.GetMetricMaxSpeed(ship)) > SimulationConsts.MovementSpeedEpsilon)
+                        throw new InvalidOperationException($"Потеря скорости у №{ship.Uid.Id}, ход {turn}");
                 }
 
                 // Станции остаются декорацией при проверке патруля.

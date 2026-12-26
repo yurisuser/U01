@@ -4,6 +4,7 @@ using UnityEngine;
 using _Project.Scripts.Const;
 using _Project.Scripts.Galaxy.Config;
 using _Project.Scripts.Ships;
+using _Project.Scripts.Simulation.Ships.Movement;
 using _Project.Scripts.Stations;
 
 namespace _Project.Scripts.Thinker
@@ -18,7 +19,15 @@ namespace _Project.Scripts.Thinker
             int id = ship.Uid.Id;
             int count = 0;
             RouteProgram.Enter(ref count, id, turn);
-            // Учитываем только принятый результат предыдущего хода.
+            // На входе в метрику радар уже видит точку. Новое поручение не меняет курс торможения.
+            ShipWarpProcessor.AdvancePhase(ship);
+            if (work.Patrolling &&
+                work.Mission.Command.Type == CommandType.Move && work.Mission.Command.Status == CommandStatus.Running &&
+                (ship.Warp.Phase == EShipWarpPhase.MetricBrake || ship.Warp.Phase == EShipWarpPhase.Metric) &&
+                Vector3.Distance(ship.Position, work.Mission.Order.Point) <= ThinkerConsts.DetectionRadius)
+                work.Mission.Command.Status = CommandStatus.Success;
+
+            // Учитываем результат до выбора следующего поручения.
             if (work.Escaping)
             {
                 if (EscapeCompleted(ship))
@@ -58,7 +67,7 @@ namespace _Project.Scripts.Thinker
 
             if (!work.Escaping && work.Mission.Order.Type == OrderType.None && turn >= work.RetryAt && !player)
             {
-                work.Mission.Order = DefaultOrder(ship, system, index);
+                work.Mission.Order = DefaultOrder(ship, system, index, ref count);
                 if (work.Mission.Order.Type == OrderType.None) work.RetryAt = turn + ThinkerConsts.RetryTurns;
             }
             ref var frame = ref (work.Escaping ? ref work.Escape : ref work.Mission);
@@ -124,7 +133,7 @@ namespace _Project.Scripts.Thinker
             return new TaskFrame { Order = order };
         }
 
-        private static ShipOrder DefaultOrder(Ship ship, int system, TurnIndex index)
+        private static ShipOrder DefaultOrder(Ship ship, int system, TurnIndex index, ref int count)
         {
             var state = index.Source.Systems[system].State;
             var behavior = ship.Work.Behavior;
@@ -148,10 +157,16 @@ namespace _Project.Scripts.Thinker
             var random = new System.Random(unchecked(ship.Uid.Id * 397 ^ index.Source.Turn));
             if (behavior == ShipBehavior.Patrol)
             {
-                // Равномерно по площади круга до внешней орбиты, включая дальние участки.
-                float angle = (float)random.NextDouble() * 2f * Mathf.PI;
-                float radius = Mathf.Sqrt((float)random.NextDouble()) * OrbitMath.OuterOrbitRadius;
-                return ShipOrder.Move(new Vector3(Mathf.Cos(angle), Mathf.Sin(angle), 0f) * radius);
+                // Новая точка обхода должна быть за пределами текущего охвата.
+                Vector3 point;
+                do
+                {
+                    RouteProgram.Enter(ref count, ship.Uid.Id, index.Source.Turn + 1);
+                    float angle = (float)random.NextDouble() * 2f * Mathf.PI;
+                    float radius = Mathf.Sqrt((float)random.NextDouble()) * OrbitMath.OuterOrbitRadius;
+                    point = new Vector3(Mathf.Cos(angle), Mathf.Sin(angle), 0f) * radius;
+                } while (Vector3.Distance(ship.Position, point) <= ThinkerConsts.DetectionRadius);
+                return ShipOrder.Move(point);
             }
 
             float axis() => (float)(random.NextDouble() * 2 - 1) * SimulationConsts.SpawnRadius;

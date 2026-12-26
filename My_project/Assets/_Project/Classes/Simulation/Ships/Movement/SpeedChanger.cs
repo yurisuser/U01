@@ -18,7 +18,8 @@ namespace _Project.Scripts.Simulation.Ships.Movement
             float currentSpeed = Mathf.Clamp(ship.CurrentSpeed, 0f, maxSpeed);
             float acceleration = GetAcceleration(in ship);
             float targetSpeed = GetTargetSpeed(ref ship, in taskParams, maxSpeed, acceleration);
-            targetSpeed = AdjustSpeedByTurnPrediction(ref ship, in taskParams, targetSpeed);
+            if (!taskParams.KeepSpeed) // На проходе разворот ограничивает только манёвренность.
+                targetSpeed = AdjustSpeedByTurnPrediction(ref ship, in taskParams, targetSpeed);
 
             // плавно двигаем текущую скорость к целевой с учётом ускорения (манёвренность * коэффициент)
             return ApplySpeed(ref ship, currentSpeed, targetSpeed, acceleration, deltaTime);

@@ -9,7 +9,7 @@ public static class TravelForecastVerification
 {
     private static Assembly Runtime;
     private static Type ShipType, StatsType, MoveType;
-    private static MethodInfo Estimate, MetricStep, WarpStep, Request;
+    private static MethodInfo Estimate, MetricStep, WarpStep, AdvancePhase, TryStartCharge, Request;
     private static int Checks;
     private const float StepSeconds = 0.02f;
 
@@ -25,14 +25,24 @@ public static class TravelForecastVerification
             MetricStep = Runtime.GetType("_Project.Scripts.Simulation.Ships.Movement.ShipMetricMotion", true).GetMethod("Step");
             var processor = Runtime.GetType("_Project.Scripts.Simulation.Ships.Movement.ShipWarpProcessor", true);
             WarpStep = processor.GetMethod("Process");
+            AdvancePhase = processor.GetMethod("AdvancePhase");
+            TryStartCharge = processor.GetMethod("TryStartCharge");
             Request = processor.GetMethod("TryRequestWarp");
 
-            var farShip = Ship(50, 50);
+            // При скорости 0,15 путь торможения за ход равен расстоянию от выхода до цели.
+            var farShip = Ship(50, 0.15f);
             var farMove = Move(1);
             var far = Compare(farShip, farMove);
             Check(Preferred(far) == "Warp", "Far target chooses warp");
             Near(Turns(far, "Metric"), 10, 0.03, "Metric time matches distance");
-            Near(Turns(far, "Warp"), 6, 0.03, "Charge, rounded warp, brake and approach total six turns");
+            Near(Turns(far, "Warp"), 6, 0.03, "Three charge turns, two warp turns and one braking turn");
+            // При штатной скорости разведчика точный возврат после торможения дороже короткого полёта.
+            var exact = Move(10, 0.1f);
+            Set(exact, "KeepSpeed", false);
+            Check(Preferred(Compare(Ship(50, 50), exact)) == "Metric", "Short exact trip avoids a long return after braking");
+            var patrol = Compare(Ship(30, 250), Move(1000, 200));
+            Check(Preferred(patrol) == "Warp" && (double)Field(Field(patrol, "Warp"), "ApproachSeconds") == 0,
+                "Passing radar coverage at warp exit requires no return after coasting");
             var near = Compare(Ship(50, 50), Move(0.55f));
             Check(Preferred(near) == "Metric", "Near target chooses metric");
             Check(Status(Compare(Ship(50, 50), Move(0.4f)), "Warp") == "Unavailable", "Charge cannot pass warp exit point");
@@ -40,19 +50,19 @@ public static class TravelForecastVerification
             Near(Turns(arrived, "Metric"), 0, 0, "Arrival tolerance is respected");
             Check(Preferred(arrived) == "Metric", "Already arrived does not charge warp");
 
-            var unaligned = Ship(50, 50, 180, 0);
+            var unaligned = Ship(50, 0.15f, 180, 0);
             var turning = Compare(unaligned, Move(2));
             Check((double)Field(Field(turning, "Warp"), "PreparationSeconds") >= 2, "Preparation waits for a turn boundary");
             Check(Preferred(Compare(Ship(50, 0.01f), Move(1))) == "Metric", "Independent slow warp speed changes choice");
 
-            var overshootShip = Ship(300, 50);
+            var overshootShip = Ship(300, 1);
             var overshoot = Compare(overshootShip, Move(5));
             Check(Status(overshoot, "Warp") == "Completed", "Brake overshoot remains reachable by metric return");
             Check((double)Field(Field(overshoot, "Warp"), "ApproachSeconds") > 0.4 / 0.3, "Brake overshoot includes actual turn and return");
 
-            Near(Turns(far, "Warp") * 2, Replay(Ship(50, 50), farMove, true), 0.05, "Forecast matches tick-by-tick warp execution");
-            Near(Turns(turning, "Warp") * 2, Replay(Ship(50, 50, 180, 0), Move(2), true), 0.05, "Preparation forecast matches execution");
-            Near(Turns(overshoot, "Warp") * 2, Replay(Ship(300, 50), Move(5), true), 0.05, "Overshoot forecast matches execution");
+            Near(Turns(far, "Warp") * 2, Replay(Ship(50, 0.15f), farMove, true), 0.05, "Forecast matches tick-by-tick warp execution");
+            Near(Turns(turning, "Warp") * 2, Replay(Ship(50, 0.15f, 180, 0), Move(2), true), 0.05, "Preparation forecast matches execution");
+            Near(Turns(overshoot, "Warp") * 2, Replay(Ship(300, 1), Move(5), true), 0.05, "Overshoot forecast matches execution");
             Near(Turns(near, "Metric") * 2, Replay(Ship(50, 50), Move(0.55f), false), 0.03, "Metric forecast matches execution");
 
             var coarseShip = Ship(50, 50, 130, 0, 0.2f, 0.001f);
@@ -82,7 +92,7 @@ public static class TravelForecastVerification
             Set(outerMove, "Destination", point);
             var outerForecast = Compare(outerShip, outerMove);
             Check(Status(outerForecast, "Metric") == "Completed" && Turns(outerForecast, "Metric") > 0,
-                "Forecast reaches a patrol target near the outer orbit without exhausting the step budget");
+                "Forecast reaches an exact target near the outer orbit without exhausting the step budget");
             Check(start.Equals(Field(outerShip, "Position")) && point.Equals(Field(outerMove, "Destination")),
                 "Forecast preserves absolute ship and target coordinates");
 
@@ -150,7 +160,12 @@ public static class TravelForecastVerification
         for (int tick = 0; tick < 10000; tick++)
         {
             if (!warp && Arrived(ship, move)) return elapsed;
-            bool handled = warp && (bool)WarpStep.Invoke(null, new[] { ship, (object)StepSeconds, tick % 100 == 0 });
+            if (warp && tick % 100 == 0)
+            {
+                AdvancePhase.Invoke(null, new[] { ship });
+                TryStartCharge.Invoke(null, new[] { ship });
+            }
+            bool handled = warp && (bool)WarpStep.Invoke(null, new[] { ship, (object)StepSeconds, 100 - tick % 100 });
             string phase = Field(Field(ship, "Warp"), "Phase").ToString();
             if (phase != "Metric") started = true;
             if (!handled)
