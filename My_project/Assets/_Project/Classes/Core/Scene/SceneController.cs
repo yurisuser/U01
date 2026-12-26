@@ -1,7 +1,6 @@
 ﻿using System.Collections;
 using System.Threading.Tasks;
 using _Project.Scripts.Core.GameState;
-using _Project.Scripts.GalaxyMap.Runtime;
 using _Project.Scripts.MetricMap;
 using _Project.Scripts.SystemMap;
 using _Project.Scripts.Ships;
@@ -31,24 +30,24 @@ namespace _Project.Scripts.Core.Scene
         public Vector2 MetricCenter { get; private set; }
         public bool IsLoading { get; private set; }
 
-        // Обзор системы остаётся загруженным до конца игры. Все три карты стартуют скрытыми.
+        // Открываем галактику и подгружаем скрытый обзор системы один раз.
         internal IEnumerator OpenGalaxy()
         {
             IsLoading = true;
             yield return SceneManager.LoadSceneAsync(nameof(SceneId.GalaxyMap), LoadSceneMode.Single);
-            _galaxyView = ViewRoot<GalaxyMapRenderer>(SceneId.GalaxyMap);
+            _galaxyView = ViewRoot(SceneId.GalaxyMap);
             _galaxyView.SetActive(true);
             yield return SceneManager.LoadSceneAsync(nameof(SceneId.SystemMap), LoadSceneMode.Additive);
-            _systemView = ViewRoot<SystemMapRenderer>(SceneId.SystemMap);
+            _systemView = ViewRoot(SceneId.SystemMap);
             IsLoading = false;
         }
 
-        private static GameObject ViewRoot<T>(SceneId map) where T : Component
+        private static GameObject ViewRoot(SceneId map)
         {
             var scene = SceneManager.GetSceneByName(NameOf(map));
             foreach (var root in scene.GetRootGameObjects())
-                if (root.GetComponentInChildren<T>(true)) return root;
-            throw new System.InvalidOperationException($"В сцене {map} отсутствует {typeof(T).Name}");
+                if (root.GetComponent<MapRoot>()) return root;
+            throw new System.InvalidOperationException($"В сцене {map} отсутствует {nameof(MapRoot)}");
         }
 
         // Покидаемая карта остаётся видимой, пока готовится её смена. Одновременно загружены максимум две.
@@ -58,7 +57,7 @@ namespace _Project.Scripts.Core.Scene
             yield return SceneManager.UnloadSceneAsync(_metricView.scene);
             _metricView = null;
             yield return SceneManager.LoadSceneAsync(nameof(SceneId.GalaxyMap), LoadSceneMode.Additive);
-            _galaxyView = ViewRoot<GalaxyMapRenderer>(SceneId.GalaxyMap);
+            _galaxyView = ViewRoot(SceneId.GalaxyMap);
             Show(_systemView, _galaxyView);
             IsLoading = false;
         }
@@ -70,7 +69,7 @@ namespace _Project.Scripts.Core.Scene
             yield return SceneManager.UnloadSceneAsync(_galaxyView.scene);
             _galaxyView = null;
             yield return SceneManager.LoadSceneAsync(nameof(SceneId.MetricMap), LoadSceneMode.Additive);
-            _metricView = ViewRoot<MetricMapRenderer>(SceneId.MetricMap);
+            _metricView = ViewRoot(SceneId.MetricMap);
             _metricView.GetComponent<MetricMapRenderer>().Prepare();
             IsLoading = false;
         }

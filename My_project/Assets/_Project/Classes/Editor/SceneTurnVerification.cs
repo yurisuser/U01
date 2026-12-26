@@ -50,11 +50,25 @@ namespace _Project.Scripts.Editor
         private static void StartTest(bool withPilot)
         {
             if (!Application.isBatchMode) throw new InvalidOperationException("Запускайте проверку в пакетном режиме");
+            // Сначала открываем карты по отдельности, как в редакторе до нажатия Play.
+            CheckEditorCamera(SceneId.GalaxyMap);
+            CheckEditorCamera(SceneId.SystemMap);
+            CheckEditorCamera(SceneId.MetricMap);
             SessionState.SetBool(nameof(SceneTurnVerification), true);
             SessionState.SetBool(nameof(RunOverview), withPilot);
             EditorSceneManager.OpenScene("Assets/_Project/Scenes/Boot.unity");
             // Даём редактору завершить инициализацию индекса до смены домена.
             EditorApplication.delayCall += StartWhenReady;
+        }
+
+        private static void CheckEditorCamera(SceneId map)
+        {
+            var scene = EditorSceneManager.OpenScene($"Assets/_Project/Scenes/{map}.unity");
+            var camera = Camera.main;
+            if (!camera || camera.gameObject.scene != scene || !camera.isActiveAndEnabled ||
+                camera.targetDisplay != 0 || camera.targetTexture != null)
+                throw new InvalidOperationException($"В редакторе {map} нет активной камеры для Display 1");
+            Debug.Log($"EDITOR_CAMERA_PASS {map}");
         }
 
         private static void StartWhenReady()

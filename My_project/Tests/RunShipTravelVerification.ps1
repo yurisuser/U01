@@ -135,7 +135,11 @@ try {
     $process = Start-Process -FilePath $UnityEditor -ArgumentList $arguments -WindowStyle Hidden -PassThru
     $process.WaitForExit()
     $log = Get-Content -LiteralPath $logPath -Encoding UTF8
-    $log | Select-String 'TRAVEL_CHECK_PASS|TRAVEL_AI_CHECK_PASS|VERIFICATION_|GALAXY_'
+    $log | Select-String 'TRAVEL_CHECK_PASS|TRAVEL_AI_CHECK_PASS|VERIFICATION_|GALAXY_|EDITOR_CAMERA_PASS'
+    # Две системы ввода могут пересечься при загрузке и разойтись до проверки следующего кадра.
+    if ($Suite -in 'Scenes','Overview' -and ($log -match 'There can be only one active Event System')) {
+        throw "При переключении карт одновременно активировались две системы ввода. Журнал $logPath"
+    }
     if ($process.ExitCode -ne 0 -or !($log -match $success)) {
         $log | Select-Object -Last 40
         throw "Проверка $Suite завершилась с ошибкой."
