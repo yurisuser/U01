@@ -52,6 +52,14 @@ namespace _Project.Scripts.SystemMap.Debug
                 pointsRenderer.SetRoot(drawRoot);
         }
 
+        // На паузе Update не собирает точки и сам не удалит следы предыдущей системы.
+        public void ClearHistory()
+        {
+            _pathsState.Clear();
+            _pointsState.Clear();
+            _activeIds.Clear();
+        }
+
         private void Update()
         {
             if (pathsRenderer)
@@ -63,7 +71,7 @@ namespace _Project.Scripts.SystemMap.Debug
                 return;
 
             var gameState = GameBootstrap.GameState;
-            if (gameState.RunMode == ERunMode.Paused)
+            if (gameState.IsRemoteView || gameState.RunMode == ERunMode.Paused)
                 return;
             var system = gameState.GetSelectedSystem();
             if (system == null || system.Value.State == null)

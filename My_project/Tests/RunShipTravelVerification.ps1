@@ -1,6 +1,6 @@
 ﻿param(
     [string]$UnityEditor,
-    [ValidateSet('Travel','Thinker','Turn','Galaxy','Extended','Scenes')]
+    [ValidateSet('Travel','Thinker','Turn','Galaxy','Extended','Scenes','Overview')]
     [string]$Suite = 'Travel'
 )
 $ErrorActionPreference = 'Stop'
@@ -89,6 +89,7 @@ $checks = @{
     Galaxy   = @('_Project.Scripts.Editor.GalaxyTurnVerification.Run','GALAXY_VERIFICATION_PASS')
     Extended = @('_Project.Scripts.Editor.GalaxyTurnVerification.RunExtended','GALAXY_VERIFICATION_PASS')
     Scenes   = @('_Project.Scripts.Editor.SceneTurnVerification.Run','SCENE_VERIFICATION_PASS')
+    Overview = @('_Project.Scripts.Editor.SceneTurnVerification.RunOverview','OVERVIEW_VERIFICATION_PASS')
 }
 $method, $success = $checks[$Suite]
 [void][IO.Directory]::CreateDirectory($workspace)
@@ -128,8 +129,8 @@ try {
         Remove-Item -LiteralPath $logPath
     }
     $arguments = '-batchmode -nographics -projectPath "{0}" -executeMethod {1} -logFile "{2}"' -f $testRoot, $method, $logPath
-    # Эти две проверки сами завершают редактор после выполнения.
-    if ($Suite -notin 'Travel','Scenes') { $arguments += ' -quit' }
+    # Проверки в Play Mode сами завершают редактор после выполнения.
+    if ($Suite -notin 'Travel','Scenes','Overview') { $arguments += ' -quit' }
     Write-Output "Verification log: $logPath"
     $process = Start-Process -FilePath $UnityEditor -ArgumentList $arguments -WindowStyle Hidden -PassThru
     $process.WaitForExit()

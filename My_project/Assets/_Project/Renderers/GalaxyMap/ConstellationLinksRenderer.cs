@@ -101,7 +101,11 @@ namespace _Project.Scripts.GalaxyMap.Runtime
             if (_state != null)
                 _state.StateChanged -= OnStateChanged;
             _state = null;
+        }
 
+        // При временном скрытии карты материал ещё нужен её линиям.
+        private void OnDestroy()
+        {
             if (_runtimeMaterial)
             {
                 Destroy(_runtimeMaterial);

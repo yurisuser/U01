@@ -52,6 +52,8 @@ namespace _Project.Scripts.Core.GameState
         public int SelectedSystemIndex => _selectedService.SelectedSystemService.SelectedSystemIndex;
         public int ActiveLocalSystemIndex => _activeLocalSystemIndex;
         public int PlayerSystemIndex => Current?.Player?.SystemIndex ?? -1;
+        // В проверочном мире без пилота любую систему можно открыть для отладки патруля.
+        public bool IsRemoteView => Current?.Player != null && SelectedSystemIndex != PlayerSystemIndex;
         public SelectedService SelectedService => _selectedService;
 
         public StarSys? GetSelectedSystem()

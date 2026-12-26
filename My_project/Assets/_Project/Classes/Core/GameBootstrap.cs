@@ -7,7 +7,6 @@ using _Project.Scripts.Core.Scene;
 using _Project.Scripts.Galaxy.Generation;
 using _Project.Scripts.Thinker;
 using UnityEngine;
-using UnityEngine.SceneManagement;
 
 namespace _Project.Scripts.Core
 {
@@ -64,11 +63,10 @@ namespace _Project.Scripts.Core
 
             _calculation = new TurnCalculation(patrolOnly: true);
             _turns = new TurnController(_gameState, _calculation, turnPlaybackSeconds,
-                viewReady: shown => Scenes.PrepareMap(shown, _gameState.SelectedSystemIndex));
+                viewReady: shown => Scenes.PrepareMap(shown, _gameState));
             _previousFrameTime = Time.realtimeSinceStartupAsDouble;
-            SceneManager.sceneLoaded += OnSceneLoaded;
 
-            StartCoroutine(LoadMainMenuDelayed());
+            StartCoroutine(OpenGalaxyAfterBoot());
         }
 
         private void Update()
@@ -88,24 +86,13 @@ namespace _Project.Scripts.Core
 
         private void OnDestroy()
         {
-            SceneManager.sceneLoaded -= OnSceneLoaded;
             _calculation?.Dispose();
         }
 
-        private void OnSceneLoaded(UnityEngine.SceneManagement.Scene scene, LoadSceneMode mode)
-        {
-            Scenes.OnSceneLoaded(scene, mode);
-            if (mode == LoadSceneMode.Additive) return; // Крупный план использует уже выбранную систему.
-            if (scene.name == nameof(SceneId.SystemMap))
-                _gameState.ActivateLocalFromSelectedSystem();
-            else
-                _gameState.DeactivateLocalSystem();
-        }
-
-        private IEnumerator LoadMainMenuDelayed()
+        private IEnumerator OpenGalaxyAfterBoot()
         {
             yield return new WaitForSeconds(1f);
-            SceneController.Load(SceneId.GalaxyMap);
+            yield return Scenes.OpenGalaxy();
         }
     }
 }

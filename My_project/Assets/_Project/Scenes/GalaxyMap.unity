@@ -211,7 +211,7 @@ Transform:
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children: []
-  m_Father: {fileID: 0}
+  m_Father: {fileID: 2011001001}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
 --- !u!114 &447649535
 MonoBehaviour:
@@ -422,7 +422,7 @@ Transform:
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children: []
-  m_Father: {fileID: 0}
+  m_Father: {fileID: 2011001001}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
 --- !u!1001 &1443578715
 PrefabInstance:
@@ -430,7 +430,7 @@ PrefabInstance:
   serializedVersion: 2
   m_Modification:
     serializedVersion: 3
-    m_TransformParent: {fileID: 0}
+    m_TransformParent: {fileID: 2011001001}
     m_Modifications:
     - target: {fileID: 569236450400836571, guid: c5de9c4d95b1443eb07fdfe502f60eda, type: 3}
       propertyPath: m_LocalPosition.x
@@ -534,7 +534,7 @@ Transform:
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children: []
-  m_Father: {fileID: 0}
+  m_Father: {fileID: 2011001001}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
 --- !u!114 &1830487894
 MonoBehaviour:
@@ -658,7 +658,7 @@ Transform:
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children: []
-  m_Father: {fileID: 0}
+  m_Father: {fileID: 2011001001}
   m_LocalEulerAnglesHint: {x: 50, y: -30, z: 0}
 --- !u!114 &1866142964
 MonoBehaviour:
@@ -695,7 +695,7 @@ PrefabInstance:
   serializedVersion: 2
   m_Modification:
     serializedVersion: 3
-    m_TransformParent: {fileID: 0}
+    m_TransformParent: {fileID: 2011001001}
     m_Modifications:
     - target: {fileID: 2823639142056866612, guid: 1185cd235d92efd498973b85a1e573a4, type: 3}
       propertyPath: m_Name
@@ -790,14 +790,56 @@ PrefabInstance:
     m_AddedGameObjects: []
     m_AddedComponents: []
   m_SourcePrefab: {fileID: 100100000, guid: 1185cd235d92efd498973b85a1e573a4, type: 3}
---- !u!1660057539 &9223372036854775807
-SceneRoots:
+--- !u!224 &2011001002 stripped
+RectTransform:
+  m_CorrespondingSourceObject: {fileID: 5806238976185404022, guid: 1185cd235d92efd498973b85a1e573a4, type: 3}
+  m_PrefabInstance: {fileID: 1978723898}
+  m_PrefabAsset: {fileID: 0}
+--- !u!4 &2011001003 stripped
+Transform:
+  m_CorrespondingSourceObject: {fileID: 569236450400836571, guid: c5de9c4d95b1443eb07fdfe502f60eda, type: 3}
+  m_PrefabInstance: {fileID: 1443578715}
+  m_PrefabAsset: {fileID: 0}
+--- !u!1 &2011001000
+GameObject:
   m_ObjectHideFlags: 0
-  m_Roots:
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  serializedVersion: 6
+  m_Component:
+  - component: {fileID: 2011001001}
+  m_Layer: 0
+  m_Name: GalaxyMapRoot
+  m_TagString: Untagged
+  m_Icon: {fileID: 0}
+  m_NavMeshLayer: 0
+  m_StaticEditorFlags: 0
+  m_IsActive: 0
+--- !u!4 &2011001001
+Transform:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 2011001000}
+  serializedVersion: 2
+  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
+  m_LocalPosition: {x: 0, y: 0, z: 0}
+  m_LocalScale: {x: 1, y: 1, z: 1}
+  m_ConstrainProportionsScale: 0
+  m_Children:
   - {fileID: 447649534}
   - {fileID: 1866142963}
   - {fileID: 1439023697}
   - {fileID: 1830487893}
-  - {fileID: 1978723898}
+  - {fileID: 2011001002}
+  - {fileID: 2011001003}
+  m_Father: {fileID: 0}
+  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
+--- !u!1660057539 &9223372036854775807
+SceneRoots:
+  m_ObjectHideFlags: 0
+  m_Roots:
+  - {fileID: 2011001001}
   - {fileID: 648835045}
-  - {fileID: 1443578715}

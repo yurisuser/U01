@@ -1,6 +1,8 @@
 using System;
 using _Project.Scripts.Core;
 using _Project.Scripts.Core.GameState;
+using _Project.Scripts.Core.GameState.GameStateMembers.SelectedObj;
+using _Project.Scripts.Core.Scene;
 using _Project.Scripts.SystemMap;
 using _Project.Scripts.MetricMap;
 using _Project.Scripts.Ships;
@@ -23,7 +25,11 @@ namespace _Project.Scripts.Editor
         private static double _start;
         private static int _expected;
         private static int _system;
+        private static int _firstSystem;
+        private static int _visits;
         private static int _ship;
+        private static Camera _galaxyCamera;
+        private static bool _withPilot;
         private static bool _revisited;
         private static bool _seenWarp;
         private static bool _seenExit;
@@ -38,10 +44,14 @@ namespace _Project.Scripts.Editor
                 Register();
         }
 
-        public static void Run()
+        public static void Run() => StartTest(false);
+        public static void RunOverview() => StartTest(true);
+
+        private static void StartTest(bool withPilot)
         {
             if (!Application.isBatchMode) throw new InvalidOperationException("Запускайте проверку в пакетном режиме");
             SessionState.SetBool(nameof(SceneTurnVerification), true);
+            SessionState.SetBool(nameof(RunOverview), withPilot);
             EditorSceneManager.OpenScene("Assets/_Project/Scenes/Boot.unity");
             // Даём редактору завершить инициализацию индекса до смены домена.
             EditorApplication.delayCall += StartWhenReady;
@@ -60,9 +70,22 @@ namespace _Project.Scripts.Editor
 
         private static void Register()
         {
+            _withPilot = SessionState.GetBool(nameof(RunOverview), false);
+            SceneManager.sceneLoaded -= SeatTestPilot;
+            if (_withPilot) SceneManager.sceneLoaded += SeatTestPilot;
             _start = EditorApplication.timeSinceStartup;
             EditorApplication.update -= Poll;
             EditorApplication.update += Poll;
+        }
+
+        // Только в отдельном проверочном мире, после Awake ядра и до подготовки первого хода.
+        private static void SeatTestPilot(Scene scene, LoadSceneMode mode)
+        {
+            if (scene.name != "Boot" || !Application.isPlaying) return;
+            SceneManager.sceneLoaded -= SeatTestPilot;
+            var world = GameBootstrap.GameState.Current;
+            var ship = world.Systems[0].State.Ships[0];
+            world.SeatPlayer(ship.PilotUid, 0, ship.Uid.Id);
         }
 
         private static void Poll()
@@ -76,6 +99,11 @@ namespace _Project.Scripts.Editor
                 string scene = SceneManager.GetActiveScene().name;
                 var maps = GameBootstrap.Instance.Scenes;
                 if (maps.IsLoading) return;
+                if (_withPilot)
+                {
+                    PollOverview(state, scene);
+                    return;
+                }
                 switch (_stage)
                 {
                     case 0 when scene == "GalaxyMap" && state.AtBoundary:
@@ -87,7 +115,7 @@ namespace _Project.Scripts.Editor
                         var star = UnityEngine.Object.FindFirstObjectByType<StarGalaxyMapClick>();
                         if (!star || !star.System.HasValue) throw new InvalidOperationException("Нет звезды");
                         star.SendMessage("OnDoubleLeftClick", SendMessageOptions.RequireReceiver);
-                        _system = state.SelectedSystemIndex;
+                        _firstSystem = _system = state.SelectedSystemIndex;
                         _stage++;
                         break;
                     case 2 when scene == "SystemMap" && state.AtBoundary:
@@ -191,19 +219,78 @@ namespace _Project.Scripts.Editor
                         if (maps.TrackedShipId.HasValue) throw new InvalidOperationException("Осталось сопровождение");
                         CheckPatrol(state);
                         _expected++;
-                        state.SetRequestedRunMode(ERunMode.Step);
+                        state.SetRequestedRunMode(ERunMode.Auto);
                         _stage++;
                         break;
                     case 8 when state.CurrentTurnNumber == _expected && state.TurnProgress > 0 && state.TurnProgress < 1:
                         Escape<SystemMapRenderer>();
+                        if (state.RunMode != ERunMode.Auto || state.RequestedRunMode != ERunMode.Paused ||
+                            state.AtBoundary || scene != "SystemMap")
+                            throw new InvalidOperationException("Esc не запросил паузу в автоматическом режиме");
                         _stage++;
                         break;
                     case 9 when scene == "GalaxyMap":
                         CheckPause(state);
-                        if (SceneManager.GetSceneByName("SystemMap").isLoaded || SceneManager.GetSceneByName("MetricMap").isLoaded ||
-                            _overview.camera || _closeUp.camera)
-                            throw new InvalidOperationException("После выхода в галактику в памяти остались локальные карты");
-                        Debug.Log("MAP_REUSE_PASS: обе камеры и модели сохранены до выхода из системы");
+                        CheckGalaxy();
+                        // Игра продолжается прямо на карте галактики.
+                        state.SetRequestedRunMode(ERunMode.Auto);
+                        _expected++;
+                        _stage++;
+                        break;
+                    case 10 when scene == "GalaxyMap" && state.CurrentTurnNumber == _expected && state.TurnProgress < 1:
+                        CheckGalaxy();
+                        state.SetRequestedRunMode(ERunMode.Paused);
+                        _stage++;
+                        break;
+                    case 11 when scene == "GalaxyMap" && state.AtBoundary:
+                        CheckPause(state);
+                        CheckGalaxy();
+                        _visits++;
+                        _system = (_firstSystem + _visits % 3) % state.Galaxy.Length;
+                        state.SelectSystemByIndex(_system);
+                        maps.RequestMap(SceneId.SystemMap);
+                        _stage++;
+                        break;
+                    case 12 when scene == "SystemMap" && state.AtBoundary:
+                        CheckPause(state);
+                        CheckActiveView(scene);
+                        var layerNow = UnityEngine.Object.FindFirstObjectByType<SystemMapShipRenderer>();
+                        int currentShip = state.Galaxy[_system].State.Ships[0].Uid.Id;
+                        if (Camera.main != _overview.camera || !layerNow.TryGetPosition(currentShip, out _) ||
+                            (_system != _firstSystem && layerNow.TryGetPosition(_ship, out _)) ||
+                            maps.TrackedShipId.HasValue || state.SelectedService.SelectedObjectService.GetSelectedObject() != null ||
+                            SceneManager.GetSceneByName("GalaxyMap").isLoaded || !SceneManager.GetSceneByName("MetricMap").isLoaded)
+                            throw new InvalidOperationException("После смены системы потеряна камера или остались старые данные");
+                        if (_visits < 3)
+                        {
+                            Escape<SystemMapRenderer>();
+                            _stage = 11;
+                            break;
+                        }
+                        // Escape с крупного плана сохраняет автоматический режим.
+                        var view = Camera.main;
+                        DoubleClick(view, new Vector2(view.pixelWidth * 0.25f, view.pixelHeight * 0.3f));
+                        _stage++;
+                        break;
+                    case 13 when scene == "MetricMap" && state.AtBoundary:
+                        CheckPause(state);
+                        state.SetRequestedRunMode(ERunMode.Auto);
+                        _expected++;
+                        _stage++;
+                        break;
+                    case 14 when state.CurrentTurnNumber == _expected && state.TurnProgress > 0 && state.TurnProgress < 1:
+                        CheckActiveView("MetricMap");
+                        Escape<MetricMapRenderer>();
+                        if (state.RequestedRunMode != ERunMode.Auto)
+                            throw new InvalidOperationException("Возврат с крупного плана запросил паузу");
+                        _expected++;
+                        _stage++;
+                        break;
+                    case 15 when scene == "SystemMap" && state.CurrentTurnNumber == _expected:
+                        CheckActiveView(scene);
+                        if (state.RunMode != ERunMode.Auto || Camera.main != _overview.camera)
+                            throw new InvalidOperationException("Смена масштаба нарушила автоматический режим");
+                        Debug.Log("MAP_REUSE_PASS: одна камера обзора в A, B, C и снова в A");
                         Debug.Log("SCENE_VERIFICATION_PASS");
                         Finish(0);
                         break;
@@ -216,13 +303,113 @@ namespace _Project.Scripts.Editor
             }
         }
 
+        // В A остаётся пилот, в B и C открываем статический обзор той же камерой.
+        private static void PollOverview(GameStateService state, string scene)
+        {
+            if (scene == "Boot") return;
+            if (state.PlayerSystemIndex != 0) throw new InvalidOperationException("Потерян пилот в A");
+            switch (_stage)
+            {
+                case 0 when scene == "GalaxyMap" && state.AtBoundary:
+                    CheckActiveView(scene);
+                    _system = 0;
+                    OpenSystem(state, _system);
+                    _stage++;
+                    break;
+                case 1 when scene == "SystemMap" && state.AtBoundary:
+                    CheckLoadedViews(scene);
+                    var ship = state.Galaxy[0].State.Ships[0];
+                    state.SelectedService.SetSelected(0, ship.Uid, ESelectedObjectType.Ship);
+                    Escape<SystemMapRenderer>();
+                    _stage++;
+                    break;
+                case 2 when scene == "GalaxyMap" && state.AtBoundary:
+                    CheckPause(state);
+                    CheckGalaxy();
+                    if (ReferenceEquals(_galaxyCamera, null)) _galaxyCamera = Camera.main;
+                    if (Camera.main != _galaxyCamera) throw new InvalidOperationException("Галактика загружена повторно");
+                    _system = ++_visits % 3;
+                    OpenSystem(state, _system);
+                    _stage = _system == 0 ? 5 : 3;
+                    break;
+                case 3 when scene == "SystemMap" && state.AtBoundary:
+                    CheckPause(state);
+                    CheckActiveView(scene);
+                    var layer = UnityEngine.Object.FindFirstObjectByType<SystemMapShipRenderer>();
+                    if (!state.IsRemoteView || Camera.main != _overview.camera || !_galaxyCamera ||
+                        _galaxyCamera.isActiveAndEnabled || SceneManager.GetSceneByName("MetricMap").isLoaded ||
+                        state.SelectedService.SelectedObjectService.GetSelectedObject() != null ||
+                        layer.TryGetPosition(state.Galaxy[0].State.Ships[0].Uid.Id, out _) ||
+                        layer.TryGetPosition(state.Galaxy[_system].State.Ships[0].Uid.Id, out _))
+                        throw new InvalidOperationException("Удалённый обзор показывает текущую обстановку");
+                    DoubleClick(Camera.main, Camera.main.pixelRect.center);
+                    state.SetRequestedRunMode(ERunMode.Step);
+                    _expected++;
+                    _stage++;
+                    break;
+                case 4 when state.CurrentTurnNumber == _expected && state.AtBoundary:
+                    CheckPause(state);
+                    CheckActiveView("SystemMap");
+                    var local = state.Galaxy[0].State;
+                    if (state.ActiveLocalSystemIndex != 0 || ReferenceEquals(local.Ships, local.CurrShipSnapshots) ||
+                        SceneManager.GetSceneByName("MetricMap").isLoaded || !state.IsRemoteView)
+                        throw new InvalidOperationException("Просмотр B изменил локальную запись A");
+                    Escape<SystemMapRenderer>();
+                    _stage = 2;
+                    break;
+                case 5 when scene == "SystemMap" && state.AtBoundary:
+                    CheckPause(state);
+                    CheckActiveView(scene);
+                    if (Camera.main != _overview.camera || _galaxyCamera || state.IsRemoteView ||
+                        !SceneManager.GetSceneByName("MetricMap").isLoaded ||
+                        !UnityEngine.Object.FindFirstObjectByType<SystemMapShipRenderer>()
+                            .TryGetPosition(state.Galaxy[0].State.Ships[0].Uid.Id, out _))
+                        throw new InvalidOperationException("Не восстановлен локальный обзор A");
+                    Debug.Log("OVERVIEW_VERIFICATION_PASS");
+                    Finish(0);
+                    break;
+            }
+        }
+
+        // Идём через обработчик звезды, чтобы проверить ввод после повторного показа галактики.
+        private static void OpenSystem(GameStateService state, int index)
+        {
+            var id = state.Galaxy[index].Uid;
+            var galaxy = UnityEngine.Object.FindFirstObjectByType<GalaxyMapRenderer>();
+            foreach (var model in galaxy.Spawned)
+            {
+                var star = model.GetComponent<StarGalaxyMapClick>();
+                if (!star || !star.System.HasValue || !star.System.Value.Uid.Equals(id)) continue;
+                star.SendMessage("OnDoubleLeftClick", SendMessageOptions.RequireReceiver);
+                return;
+            }
+            throw new InvalidOperationException("Система отсутствует на карте");
+        }
+
         private static void CheckLoadedViews(string active)
         {
             CheckView("SystemMap", active, ref _overview);
             CheckView("MetricMap", active, ref _closeUp);
+            CheckActiveView(active);
+        }
+
+        private static void CheckGalaxy()
+        {
+            CheckActiveView("GalaxyMap");
+            var scene = SceneManager.GetSceneByName("SystemMap");
+            if (!scene.isLoaded || scene.GetRootGameObjects()[0].activeSelf ||
+                SceneManager.GetSceneByName("MetricMap").isLoaded || _closeUp.camera ||
+                !_overview.camera || _overview.camera.gameObject.scene != scene)
+                throw new InvalidOperationException("В галактике требуется скрытый обзор без крупного плана");
+        }
+
+        private static void CheckActiveView(string active)
+        {
+            var audio = UnityEngine.Object.FindObjectsByType<AudioListener>(FindObjectsSortMode.None);
+            var input = UnityEngine.Object.FindObjectsByType<EventSystem>(FindObjectsSortMode.None);
             if (Camera.allCamerasCount != 1 || !Camera.main || Camera.main.gameObject.scene.name != active ||
-                UnityEngine.Object.FindObjectsByType<AudioListener>(FindObjectsSortMode.None).Length != 1 ||
-                UnityEngine.Object.FindObjectsByType<EventSystem>(FindObjectsSortMode.None).Length != 1)
+                audio.Length != 1 || !audio[0].isActiveAndEnabled || audio[0].gameObject.scene.name != active ||
+                input.Length != 1 || !input[0].isActiveAndEnabled || input[0].gameObject.scene.name != active)
                 throw new InvalidOperationException("Одновременно включены две карты или пропала камера, ввод или звук");
         }
 
@@ -283,6 +470,8 @@ namespace _Project.Scripts.Editor
         private static void Finish(int result)
         {
             SessionState.EraseBool(nameof(SceneTurnVerification));
+            SessionState.EraseBool(nameof(RunOverview));
+            SceneManager.sceneLoaded -= SeatTestPilot;
             EditorApplication.update -= Poll;
             EditorApplication.Exit(result);
         }

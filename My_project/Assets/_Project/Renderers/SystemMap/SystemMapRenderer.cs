@@ -31,6 +31,7 @@ namespace _Project.Scripts.SystemMap
         private GameBootstrap _core;
         private GameStateService _state;
         private UID _currentSystemUid;
+        private bool _remote;
         private int _mainThreadId;
         private bool _refreshGeometry = true;
 
@@ -78,17 +79,23 @@ namespace _Project.Scripts.SystemMap
             {
                 _state.StateChanged -= OnStateChanged;
             }
-            _state = null; // Слои остаются в памяти до выхода из системы.
+            _state = null; // При повторном показе сверим систему со старым содержимым.
         }
 
-        private void OnEscPressed() => _core.Scenes.RequestMap(SceneId.GalaxyMap);
+        // Показ текущего хода продолжается до границы, включая последнюю точку движения.
+        private void OnEscPressed()
+        {
+            if (_core.Scenes.IsLoading) return;
+            _core.Scenes.RequestMap(SceneId.GalaxyMap);
+            _state.SetRequestedRunMode(ERunMode.Paused);
+        }
 
         private void OnStateChanged()
         {
             if (Thread.CurrentThread.ManagedThreadId != _mainThreadId)
                 return;
 
-            var system = ResolveActiveSystem(_state);
+            var system = _state.GetSelectedSystem();
             if (system == null)
             {
                 ClearLayers();
@@ -96,11 +103,12 @@ namespace _Project.Scripts.SystemMap
                 return;
             }
 
-            bool systemChanged = !_currentSystemUid.Equals(system.Value.Uid);
+            bool systemChanged = !_currentSystemUid.Equals(system.Value.Uid) || _remote != _state.IsRemoteView;
             if (systemChanged)
             {
                 ClearLayers();
                 _currentSystemUid = system.Value.Uid;
+                _remote = _state.IsRemoteView;
             }
 
             if (systemChanged || _refreshGeometry)
@@ -108,16 +116,17 @@ namespace _Project.Scripts.SystemMap
                 RenderStaticSystem(system.Value, systemChanged);
                 _refreshGeometry = false;
             }
+            if (_remote) return; // Обзор удалённой системы пока показывает только географию.
             RenderShips(system.Value, systemChanged);
             RenderStations(system.Value, systemChanged);
         }
 
         private void Update()
         {
-            if (_state == null)
+            if (_state == null || _remote)
                 return;
 
-            var system = ResolveActiveSystem(_state);
+            var system = _state.GetSelectedSystem();
             if (system == null)
                 return;
 
@@ -166,6 +175,7 @@ namespace _Project.Scripts.SystemMap
 
         private void ClearLayers()
         {
+            debugOrchestrator.ClearHistory();
             geoLayer?.Dispose();
             _currentSystemUid = default;
             shipLayer?.Dispose();
@@ -195,19 +205,5 @@ namespace _Project.Scripts.SystemMap
             debugOrchestrator = debugRoot.AddComponent<SystemMapDebugOrchestrator>();
             debugOrchestrator.SetRoot(layersRoot);
         }
-
-        private static StarSys? ResolveActiveSystem(GameStateService state)
-        {
-            var galaxy = state?.Galaxy;
-            if (galaxy == null || galaxy.Length == 0)
-                return null;
-
-            var index = state.SelectedSystemIndex;
-            if (index >= 0 && index < galaxy.Length)
-                return galaxy[index];
-
-            return galaxy[0];
-        }
-
     }
 }

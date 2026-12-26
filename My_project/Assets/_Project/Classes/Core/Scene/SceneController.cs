@@ -1,4 +1,7 @@
-﻿using System.Threading.Tasks;
+﻿using System.Collections;
+using System.Threading.Tasks;
+using _Project.Scripts.Core.GameState;
+using _Project.Scripts.GalaxyMap.Runtime;
 using _Project.Scripts.MetricMap;
 using _Project.Scripts.SystemMap;
 using _Project.Scripts.Ships;
@@ -21,43 +24,72 @@ namespace _Project.Scripts.Core.Scene
     {
         // Запрос живёт до границы хода. Между сценами переносим только координаты или ID.
         private (SceneId map, Vector2 point, int? ship)? _requested;
-        private AsyncOperation _loading;
+        private GameObject _galaxyView;
         private GameObject _systemView;
         private GameObject _metricView;
         public int? TrackedShipId { get; private set; }
         public Vector2 MetricCenter { get; private set; }
-        public bool IsLoading => _loading != null && !_loading.isDone;
+        public bool IsLoading { get; private set; }
 
-        // При входе в систему загружаем крупный план один раз, с выключенными камерой и вводом.
-        internal void OnSceneLoaded(UnityEngine.SceneManagement.Scene scene, LoadSceneMode mode)
+        // Обзор системы остаётся загруженным до конца игры. Все три карты стартуют скрытыми.
+        internal IEnumerator OpenGalaxy()
         {
-            if (mode == LoadSceneMode.Single)
-            {
-                _systemView = null;
-                _metricView = null;
-                if (scene.name != nameof(SceneId.SystemMap)) return;
-                _systemView = ViewRoot<SystemMapRenderer>(scene).gameObject;
-                _loading = SceneManager.LoadSceneAsync(nameof(SceneId.MetricMap), LoadSceneMode.Additive);
-            }
-            else if (scene.name == nameof(SceneId.MetricMap))
-            {
-                var renderer = ViewRoot<MetricMapRenderer>(scene);
-                _metricView = renderer.gameObject;
-                renderer.Prepare();
-            }
+            IsLoading = true;
+            yield return SceneManager.LoadSceneAsync(nameof(SceneId.GalaxyMap), LoadSceneMode.Single);
+            _galaxyView = ViewRoot<GalaxyMapRenderer>(SceneId.GalaxyMap);
+            _galaxyView.SetActive(true);
+            yield return SceneManager.LoadSceneAsync(nameof(SceneId.SystemMap), LoadSceneMode.Additive);
+            _systemView = ViewRoot<SystemMapRenderer>(SceneId.SystemMap);
+            IsLoading = false;
         }
 
-        // Камера, слои, свет, фон и интерфейс каждого масштаба включаются вместе.
-        private static T ViewRoot<T>(UnityEngine.SceneManagement.Scene scene) where T : Component
+        private static GameObject ViewRoot<T>(SceneId map) where T : Component
         {
+            var scene = SceneManager.GetSceneByName(NameOf(map));
             foreach (var root in scene.GetRootGameObjects())
-                if (root.TryGetComponent<T>(out var view)) return view;
-            throw new System.InvalidOperationException($"В сцене {scene.name} отсутствует корневой {typeof(T).Name}");
+                if (root.GetComponentInChildren<T>(true)) return root;
+            throw new System.InvalidOperationException($"В сцене {map} отсутствует {typeof(T).Name}");
+        }
+
+        // Покидаемая карта остаётся видимой, пока готовится её смена. Одновременно загружены максимум две.
+        private IEnumerator ReturnToGalaxy()
+        {
+            IsLoading = true;
+            yield return SceneManager.UnloadSceneAsync(_metricView.scene);
+            _metricView = null;
+            yield return SceneManager.LoadSceneAsync(nameof(SceneId.GalaxyMap), LoadSceneMode.Additive);
+            _galaxyView = ViewRoot<GalaxyMapRenderer>(SceneId.GalaxyMap);
+            Show(_systemView, _galaxyView);
+            IsLoading = false;
+        }
+
+        private IEnumerator EnterLocalSystem()
+        {
+            IsLoading = true;
+            Show(_galaxyView, _systemView);
+            yield return SceneManager.UnloadSceneAsync(_galaxyView.scene);
+            _galaxyView = null;
+            yield return SceneManager.LoadSceneAsync(nameof(SceneId.MetricMap), LoadSceneMode.Additive);
+            _metricView = ViewRoot<MetricMapRenderer>(SceneId.MetricMap);
+            _metricView.GetComponent<MetricMapRenderer>().Prepare();
+            IsLoading = false;
+        }
+
+        // Камеру, ввод, звук и слои карты переключаем вместе.
+        private void Show(GameObject from, GameObject to)
+        {
+            if (!SceneManager.SetActiveScene(to.scene))
+                throw new System.InvalidOperationException($"Не удалось включить сцену {to.scene.name}");
+            from.SetActive(false);
+            to.SetActive(true);
+            // Переключение возможно уже после LateUpdate камеры.
+            if (TrackedShipId.HasValue) to.GetComponentInChildren<StarSystemCamera>().AlignToShip();
         }
 
         public void RequestMap(SceneId map, Vector2 point = default, int? ship = null)
         {
-            if (!IsLoading) _requested = (map, point, ship);
+            if (IsLoading || (map == SceneId.MetricMap && !_metricView)) return;
+            _requested = (map, point, ship);
         }
 
         public void StopTracking()
@@ -69,10 +101,10 @@ namespace _Project.Scripts.Core.Scene
 
         // Контроллер хода вызывает метод только на границе. Снимок нужен для фазы
         // полёта в показываемом ходе, а положение камеры берём из записи движения.
-        internal bool PrepareMap(WorldSnapshot shown, int systemIndex)
+        internal bool PrepareMap(WorldSnapshot shown, GameStateService state)
         {
             if (IsLoading) return false;
-            _loading = null;
+            int systemIndex = state.SelectedSystemIndex;
             SceneId? destination = null;
             if (_requested is { } request)
             {
@@ -100,24 +132,37 @@ namespace _Project.Scripts.Core.Scene
             if (!destination.HasValue || SceneManager.GetActiveScene().name == NameOf(destination.Value))
                 return true;
 
-            // Обе сцены используют один снимок. При смене масштаба новый ход можно показать сразу.
-            if (_systemView && (destination == SceneId.SystemMap || destination == SceneId.MetricMap))
+            if (destination == SceneId.GalaxyMap)
             {
-                bool metric = destination == SceneId.MetricMap;
-                var from = metric ? _systemView : _metricView;
-                var to = metric ? _metricView : _systemView;
-                if (!SceneManager.SetActiveScene(to.scene))
-                    throw new System.InvalidOperationException($"Не удалось включить сцену {to.scene.name}");
-                from.SetActive(false);
-                to.SetActive(true);
-                // Переключение возможно уже после LateUpdate камеры. Центр нужен в первом же кадре.
-                if (TrackedShipId.HasValue) to.GetComponentInChildren<StarSystemCamera>().AlignToShip();
-                return true;
+                state.SelectedService.ClearSelected();
+                state.DeactivateLocalSystem(); // При наличии пилота ручной выбор не действует.
+                if (_galaxyView)
+                {
+                    Show(_systemView, _galaxyView);
+                    return true;
+                }
+                GameBootstrap.Instance.StartCoroutine(ReturnToGalaxy());
+                return false;
             }
 
-            // Выход в галактику выгружает обе локальные сцены.
-            _loading = SceneManager.LoadSceneAsync(NameOf(destination.Value), LoadSceneMode.Single);
-            return false;
+            if (_galaxyView && _galaxyView.activeSelf)
+            {
+                if (systemIndex < 0) return true;
+                state.SelectedService.ClearSelected();
+                if (state.IsRemoteView)
+                {
+                    Show(_galaxyView, _systemView);
+                    return true;
+                }
+                state.ActivateLocalFromSelectedSystem();
+                GameBootstrap.Instance.StartCoroutine(EnterLocalSystem());
+                return false;
+            }
+
+            // Переход между двумя локальными масштабами не требует загрузки.
+            if (destination == SceneId.MetricMap) Show(_systemView, _metricView);
+            else Show(_metricView, _systemView);
+            return true;
         }
 
         /// Синхронная загрузка сцены (блокирующая).

@@ -75,8 +75,7 @@ namespace _Project.Scripts.GalaxyMap.Runtime
             SettingsService.Instance.Changed -= OnStateChanged;
             if (_state != null)
                 _state.StateChanged -= OnStateChanged;
-            _state = null;
-            _currentGalaxy = null;
+            _state = null; // При возврате на той же границе сохраняем модели звёзд.
         }
 
         private void OnDrawGizmos()
