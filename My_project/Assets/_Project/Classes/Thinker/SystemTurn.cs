@@ -25,19 +25,20 @@ namespace _Project.Scripts.Thinker
             int turn = index.Source.Turn + 1;
             var state = system.State;
             var ships = index.PatrolOnly ? state.Ships : system.Residents();
+            // После пересадки сохраняем ход задания, пока корабль ждёт следующего пилота.
             foreach (var ship in ships)
-                ShipDecisions.Plan(ship, number, index, assigned, manual);
+                if (ship.HasPilot) ShipDecisions.Plan(ship, number, index, assigned, manual);
 
             if (!index.PatrolOnly) Combat.Resolve(state, turn, Events);
             foreach (var ship in state.Ships)
-                if (ship.IsActive) Flight.Begin(ship);
+                if (ship.IsActive && ship.HasPilot) Flight.Begin(ship);
 
             playback?.Record(state.Ships);
             if (state.Ships.Count != 0 || playback != null)
                 for (int tick = 0; tick < SimulationConsts.LocalStepsPerTurn; tick++)
                 {
                     foreach (var ship in state.Ships)
-                        if (ship.IsActive) Flight.Step(ship, tick);
+                        if (ship.IsActive && ship.HasPilot) Flight.Step(ship, tick);
                     if (tick + 1 < SimulationConsts.LocalStepsPerTurn) playback?.Record(state.Ships);
                 }
 
@@ -59,6 +60,7 @@ namespace _Project.Scripts.Thinker
                     state.Ships.RemoveAt(i);
                     continue;
                 }
+                if (!ship.HasPilot) continue;
                 ref var task = ref (ship.Work.Escaping ? ref ship.Work.Escape : ref ship.Work.Mission);
                 ref var command = ref task.Command;
                 if (task.Order.Type == OrderType.Investigate && command.Type == CommandType.Move)
@@ -101,6 +103,7 @@ namespace _Project.Scripts.Thinker
                 for (int i = dock.DockedShips.Count - 1; i >= 0; i--)
                 {
                     var ship = dock.DockedShips[i];
+                    if (!ship.HasPilot) continue;
                     ref var task = ref (ship.Work.Escaping ? ref ship.Work.Escape : ref ship.Work.Mission);
                     if (task.Command.Type == CommandType.Undock)
                     {

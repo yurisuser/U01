@@ -20,18 +20,27 @@ namespace _Project.Scripts.Editor
             _turn = state.CurrentTurnNumber;
             var ships = state.Galaxy[0].State.Ships;
             _motion = GameBootstrap.Instance.CaptureLocalMotion();
-            if (state.ActiveLocalSystemIndex != 0 || ships.Count != SimulationConsts.ShipsPerSystem ||
+            if (state.ActiveLocalSystemIndex != 0 || ships.Count != SimulationConsts.ShipsPerSystem + 1 ||
                 _motion == null || _motion.Length != SimulationConsts.LocalStepsPerTurn + 1)
                 throw new InvalidOperationException($"Ход {_turn}. Неполная запись патруля A");
 
+            int patrol = 0;
             _ships = new (int, Vector3, Quaternion, float, ShipWarpState, ShipWork)[ships.Count];
             for (int i = 0; i < ships.Count; i++)
             {
                 var ship = ships[i];
-                if (!ship.Work.Patrolling || ship.Work.Current.Command.Type != CommandType.Move)
-                    throw new InvalidOperationException($"Ход {_turn}. Корабль №{ship.Uid.Id} не патрулирует");
+                if (ship.Uid.Id == state.Current.Player.ShipId)
+                {
+                    if (ship.Work.Current.Command.Type != CommandType.Hold || ship.Position != Vector3.zero)
+                        throw new InvalidOperationException($"Ход {_turn}. Личный корабль не удерживает позицию");
+                }
+                else if (ship.Work.Patrolling && ship.Work.Current.Command.Type == CommandType.Move) patrol++;
+                else throw new InvalidOperationException($"Ход {_turn}. Корабль №{ship.Uid.Id} не патрулирует");
                 _ships[i] = (ship.Uid.Id, ship.Position, ship.Rotation, ship.CurrentSpeed, ship.Warp, ship.Work);
             }
+
+            if (patrol != SimulationConsts.ShipsPerSystem)
+                throw new InvalidOperationException($"Ход {_turn}. Потерян личный корабль или изменился состав патруля");
 
             // На этом маршруте весь патруль остаётся в A. Пустые или устаревшие записи не пройдут.
             bool moved = false;

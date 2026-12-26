@@ -22,7 +22,7 @@ namespace _Project.Scripts.Thinker
             SystemIndex = systemIndex;
         }
 
-        // Вызывается только при смене места корабля или его удалении.
+        // Для известного корабля сверяем назначение пилота с записью в снимке.
         internal bool Aboard(Ship ship)
         {
             if (ShipId != ship.Uid.Id) return false;

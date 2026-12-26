@@ -31,6 +31,7 @@ namespace _Project.Scripts.Editor
             VerifyRecalculation();
             VerifyJump();
             VerifyPilot();
+            VerifyPilotDecisions();
             VerifyInterstellarTrip(0);
             VerifyInterstellarTrip(-1);
             VerifyBlockedEscape();
@@ -54,7 +55,7 @@ namespace _Project.Scripts.Editor
 
         internal static Ship Transport(int id, Fraction owner)
         {
-            return new Ship(new UID(EntityType.Ship, id), default, owner, EShipType.Transport, Vector3.zero,
+            return new Ship(new UID(EntityType.Ship, id), new UID(EntityType.Individ, id), owner, EShipType.Transport, Vector3.zero,
                 Quaternion.identity, 100, 0, 1000, 6, true, 100, 1, "transport", 100);
         }
 
@@ -85,6 +86,7 @@ namespace _Project.Scripts.Editor
             var b = Port(2, player, 0);
             b.Position = Vector3.up;
             var ship = Transport(42, player);
+            ship.PilotUid = new UID(EntityType.Individ, 7);
             ship.Work.Mission.Order = ShipOrder.Deliver(1, 2, Goods, 100);
             var system = new StarSys { OwnerFrac = player, State = new LocalSysRuntimeContext(),
                 Stations = new[] { a, b }, links = new[] { 1 }, PlanetSysArr = new[]
@@ -272,12 +274,26 @@ namespace _Project.Scripts.Editor
             Check(docked.Player.SystemIndex == 0 && Dock(docked, 0).DockedShips[0].PilotUid.Id == pilot.Id,
                 "Стыковка вывела пилота из системы");
             var other = Transport(43, docked.Systems[0].OwnerFrac);
+            other.PilotUid = default; // Свободное место для пересадки.
             Dock(docked, 0).DockedShips.Add(other);
             docked.SeatPlayer(pilot, 0, 43);
             Check(docked.Player.ShipId == 43 && other.PilotUid.Id == pilot.Id &&
                 Dock(docked, 0).DockedShips[0].PilotUid.Type == EntityType.None &&
                 start.Player.ShipId == 42 && start.Systems[0].State.Ships[0].PilotUid.Id == pilot.Id,
                 "Пересадка изменила прошлый снимок или оставила двух пилотов");
+
+            // Прежний корабль после покупки остаётся в доке, пока место пилота свободно.
+            var afterTransfer = Step(docked, 0);
+            var waiting = Dock(afterTransfer, 0).DockedShips.Find(s => s.Uid.Id == 42);
+            Check(waiting != null && !waiting.HasPilot && waiting.Cargo.Used == 100 &&
+                waiting.Work.Equals(Dock(docked, 0).DockedShips[0].Work) && afterTransfer.Systems[0].State.Ships.Count == 0,
+                "После пересадки корабль без пилота вышел из дока, потерял груз или изменил задание");
+            var state = new Core.GameState.GameStateService();
+            using var calc = new TurnCalculation();
+            _ = new TurnController(state, calc, initial: afterTransfer);
+            var hold = new ShipOrder { Type = OrderType.Hold };
+            Check(!state.TryOrder(42, hold) && state.TryOrder(43, hold),
+                "Приказ принят кораблём без пилота или отклонён после пересадки");
 
             // Потеря корабля не передаёт управление другому кораблю игрока.
             var battle = World();
@@ -306,6 +322,44 @@ namespace _Project.Scripts.Editor
             transit.Systems[1].links = new[] { 0 };
             var arrival = Step(transit, 0, expectedLocal: 1);
             Check(arrival.Player.SystemIndex == 1 && arrival.Transit.Count == 0 && arrival.Systems[1].State.Ships.Count == 1, "Не восстановлен выход");
+        }
+
+        // Два транспорта одного владельца. Ручной приказ и личное управление независимы.
+        private static void VerifyPilotDecisions()
+        {
+            var start = World();
+            var own = start.Systems[0].State.Ships[0];
+            start.SeatPlayer(own.PilotUid, 0, own.Uid.Id);
+            var hired = Transport(43, own.Owner);
+            start.Systems[0].State.Ships.Add(hired);
+            own.Work = hired.Work = new ShipWork { Behavior = ShipBehavior.Patrol };
+            var idle = Step(start, 0);
+            Check(idle.Systems[0].State.Ships[0].Work.Current.Order.Type == OrderType.None &&
+                idle.Systems[0].State.Ships[1].Work.Patrolling, "Думатель выбрал патруль за игрока или отключил наёмника");
+
+            // Оба попали под огонь. Игрок продолжает удерживать позицию, у наёмника остаётся самосохранение.
+            var hold = new ShipOrder { Type = OrderType.Hold };
+            own.Work.Mission.Order = hold;
+            own.Work.AttackedOn = hired.Work.AttackedOn = start.Turn;
+            own.Threats[70] = hired.Threats[70] = start.Turn + ThinkerConsts.ThreatTurns;
+            using var calc = new TurnCalculation();
+            var target = new WorldSnapshot();
+            calc.PrepareTurn(start, target, 0, new ShipTurnPlayback(),
+                new Dictionary<int, ShipOrder> { [hired.Uid.Id] = hold });
+            Finish(calc);
+            Check(target.Systems[0].State.Ships[0].Work.Current.Command.Type == CommandType.Hold,
+                "Обстрел сменил цель личного корабля без приказа");
+            var sheltered = Dock(target, 0).DockedShips.Find(s => s.Uid.Id == hired.Uid.Id);
+            Check(sheltered != null && sheltered.Work.Escaping && sheltered.Work.Mission.Order.Type == OrderType.Hold,
+                "Наёмный пилот потерял ручной приказ или не отреагировал на обстрел");
+
+            // Станция не должна занять потребность рейсом личного корабля.
+            own.Work = hired.Work = new ShipWork { SupervisorId = 2, Behavior = ShipBehavior.Supply };
+            var demand = (TradeModuleState)start.Systems[0].Stations[1].Modules[1].State;
+            demand.OrdersBuy[Goods] = new OrderBy { Key = Goods, Amount = 100, Price = 3 };
+            var delivery = Step(start, 0);
+            Check(Dock(delivery, 0).DockedShips.Count == 1 && Dock(delivery, 0).DockedShips[0].Uid.Id == hired.Uid.Id,
+                "Поручение станции не досталось свободному наёмнику");
         }
 
         private static void VerifyJump()

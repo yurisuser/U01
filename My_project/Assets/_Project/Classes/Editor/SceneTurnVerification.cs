@@ -1,5 +1,7 @@
 using System;
 using System.IO;
+using System.Linq;
+using _Project.Scripts.NPC.Fraction;
 using _Project.Scripts.Core;
 using _Project.Scripts.Core.GameState;
 using _Project.Scripts.Core.GameState.GameStateMembers.SelectedObj;
@@ -103,9 +105,14 @@ namespace _Project.Scripts.Editor
         {
             if (scene.name != "Boot" || !Application.isPlaying) return;
             SceneManager.sceneLoaded -= SeatTestPilot;
-            var world = GameBootstrap.GameState.Current;
-            var ship = world.Systems[0].State.Ships[0];
-            world.SeatPlayer(ship.PilotUid, 0, ship.Uid.Id);
+            // Пять патрульных остаются под управлением NPC. Игроку даём отдельный корабль.
+            var state = GameBootstrap.GameState;
+            var owner = FractionService.GetAll().Single(f => f.FractionType == EFractionTypes.Player);
+            var ship = ShipCreator.CreateShip(owner, default);
+            state.Current.Systems[0].State.Ships.Add(ship);
+            state.Current.SeatPlayer(UIDService.Create(EntityType.Individ), 0, ship.Uid.Id);
+            if (!state.TryOrder(ship.Uid.Id, new ShipOrder { Type = OrderType.Hold }))
+                throw new InvalidOperationException("Личный корабль не принял первый приказ");
         }
 
         private static void Poll()
@@ -465,7 +472,7 @@ namespace _Project.Scripts.Editor
                         AdvancePatrol(state);
                         break;
                     }
-                    Debug.Log($"MOTION_VERIFICATION_PASS loaded=1 calculated={_expected - 1} ships={SimulationConsts.ShipsPerSystem} " +
+                    Debug.Log($"MOTION_VERIFICATION_PASS loaded=1 calculated={_expected - 1} patrol={SimulationConsts.ShipsPerSystem} player=1 " +
                               $"samplesPerShip={SimulationConsts.LocalStepsPerTurn + 1} extraCalculations=0");
                     Debug.Log("OVERVIEW_VERIFICATION_PASS");
                     Finish(0);
