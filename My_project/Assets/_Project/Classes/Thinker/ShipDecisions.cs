@@ -163,7 +163,7 @@ namespace _Project.Scripts.Thinker
                 {
                     RouteProgram.Enter(ref count, ship.Uid.Id, index.Source.Turn + 1);
                     float angle = (float)random.NextDouble() * 2f * Mathf.PI;
-                    float radius = Mathf.Sqrt((float)random.NextDouble()) * OrbitMath.OuterOrbitRadius;
+                    float radius = Mathf.Sqrt((float)random.NextDouble()) * OrbitMath.PlanetOrbitIndexToUnits(ThinkerConsts.PatrolOrbit);
                     point = new Vector3(Mathf.Cos(angle), Mathf.Sin(angle), 0f) * radius;
                 } while (Vector3.Distance(ship.Position, point) <= ThinkerConsts.DetectionRadius);
                 return ShipOrder.Move(point);

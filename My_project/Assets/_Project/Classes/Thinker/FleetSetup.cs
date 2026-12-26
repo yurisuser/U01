@@ -25,7 +25,7 @@ namespace _Project.Scripts.Thinker
                 {
                     var pilot = UIDService.Create(EntityType.Individ);
                     var ship = ShipCreator.CreateShip(system.OwnerFrac, pilot);
-                    ship.Position = Random.insideUnitCircle * OrbitMath.OuterOrbitRadius;
+                    ship.Position = Random.insideUnitCircle * OrbitMath.PlanetOrbitIndexToUnits(ThinkerConsts.PatrolOrbit);
                     ship.Rotation = Quaternion.Euler(0, 0, Random.value * 360f);
                     ship.Work.Behavior = ShipBehavior.Patrol;
                     ships.Add(ship);

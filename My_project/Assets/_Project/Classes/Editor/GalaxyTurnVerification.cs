@@ -40,9 +40,9 @@ namespace _Project.Scripts.Editor
                     maxStart = Mathf.Max(maxStart, ship.Position.magnitude);
                 }
             }
-            if (maxStart > StarSysemConstants.OrbitSlots * StarSysemConstants.PlanetOrbitUnit)
+            if (maxStart > ThinkerConsts.PatrolOrbit * StarSysemConstants.PlanetOrbitUnit)
             {
-                throw new InvalidOperationException($"Старт за внешней орбитой на расстоянии {maxStart}");
+                throw new InvalidOperationException($"Старт за границей патруля на расстоянии {maxStart}");
             }
             Debug.Log($"GALAXY_START systems={galaxy.Length} unowned={unowned} ships={starts.Count}");
 
@@ -106,8 +106,8 @@ namespace _Project.Scripts.Editor
                         task.Command.Status == CommandStatus.Failed || ship.Cargo.Used != 0)
                         throw new InvalidOperationException($"Нарушен патруль №{ship.Uid.Id}, ход {turn}");
                     maxTarget = Mathf.Max(maxTarget, task.Order.Point.magnitude);
-                    if (maxTarget > StarSysemConstants.OrbitSlots * StarSysemConstants.PlanetOrbitUnit)
-                        throw new InvalidOperationException($"Цель за внешней орбитой у №{ship.Uid.Id}, ход {turn}");
+                    if (maxTarget > ThinkerConsts.PatrolOrbit * StarSysemConstants.PlanetOrbitUnit)
+                        throw new InvalidOperationException($"Цель за границей патруля у №{ship.Uid.Id}, ход {turn}");
                     if (turn == 1) continue;
 
                     // До выхода радар патруля не засчитывает даже близкую точку.
