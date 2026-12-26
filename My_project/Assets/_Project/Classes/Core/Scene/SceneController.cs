@@ -1,4 +1,6 @@
 ﻿using System.Threading.Tasks;
+using _Project.Scripts.MetricMap;
+using _Project.Scripts.SystemMap;
 using _Project.Scripts.Ships;
 using _Project.Scripts.Thinker;
 using UnityEngine;
@@ -20,9 +22,38 @@ namespace _Project.Scripts.Core.Scene
         // Запрос живёт до границы хода. Между сценами переносим только координаты или ID.
         private (SceneId map, Vector2 point, int? ship)? _requested;
         private AsyncOperation _loading;
+        private GameObject _systemView;
+        private GameObject _metricView;
         public int? TrackedShipId { get; private set; }
         public Vector2 MetricCenter { get; private set; }
         public bool IsLoading => _loading != null && !_loading.isDone;
+
+        // При входе в систему загружаем крупный план один раз, с выключенными камерой и вводом.
+        internal void OnSceneLoaded(UnityEngine.SceneManagement.Scene scene, LoadSceneMode mode)
+        {
+            if (mode == LoadSceneMode.Single)
+            {
+                _systemView = null;
+                _metricView = null;
+                if (scene.name != nameof(SceneId.SystemMap)) return;
+                _systemView = ViewRoot<SystemMapRenderer>(scene).gameObject;
+                _loading = SceneManager.LoadSceneAsync(nameof(SceneId.MetricMap), LoadSceneMode.Additive);
+            }
+            else if (scene.name == nameof(SceneId.MetricMap))
+            {
+                var renderer = ViewRoot<MetricMapRenderer>(scene);
+                _metricView = renderer.gameObject;
+                renderer.Prepare();
+            }
+        }
+
+        // Камера, слои, свет, фон и интерфейс каждого масштаба включаются вместе.
+        private static T ViewRoot<T>(UnityEngine.SceneManagement.Scene scene) where T : Component
+        {
+            foreach (var root in scene.GetRootGameObjects())
+                if (root.TryGetComponent<T>(out var view)) return view;
+            throw new System.InvalidOperationException($"В сцене {scene.name} отсутствует корневой {typeof(T).Name}");
+        }
 
         public void RequestMap(SceneId map, Vector2 point = default, int? ship = null)
         {
@@ -69,6 +100,22 @@ namespace _Project.Scripts.Core.Scene
             if (!destination.HasValue || SceneManager.GetActiveScene().name == NameOf(destination.Value))
                 return true;
 
+            // Обе сцены используют один снимок. При смене масштаба новый ход можно показать сразу.
+            if (_systemView && (destination == SceneId.SystemMap || destination == SceneId.MetricMap))
+            {
+                bool metric = destination == SceneId.MetricMap;
+                var from = metric ? _systemView : _metricView;
+                var to = metric ? _metricView : _systemView;
+                if (!SceneManager.SetActiveScene(to.scene))
+                    throw new System.InvalidOperationException($"Не удалось включить сцену {to.scene.name}");
+                from.SetActive(false);
+                to.SetActive(true);
+                // Переключение возможно уже после LateUpdate камеры. Центр нужен в первом же кадре.
+                if (TrackedShipId.HasValue) to.GetComponentInChildren<StarSystemCamera>().AlignToShip();
+                return true;
+            }
+
+            // Выход в галактику выгружает обе локальные сцены.
             _loading = SceneManager.LoadSceneAsync(NameOf(destination.Value), LoadSceneMode.Single);
             return false;
         }

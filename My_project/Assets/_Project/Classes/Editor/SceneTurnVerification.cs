@@ -11,6 +11,7 @@ using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEngine;
 using UnityEngine.SceneManagement;
+using UnityEngine.EventSystems;
 
 namespace _Project.Scripts.Editor
 {
@@ -23,10 +24,13 @@ namespace _Project.Scripts.Editor
         private static int _expected;
         private static int _system;
         private static int _ship;
+        private static bool _revisited;
         private static bool _seenWarp;
         private static bool _seenExit;
         private static Vector3 _warpPoint;
         private static Vector2 _point;
+        private static (Camera camera, Transform ship, Transform star) _overview;
+        private static (Camera camera, Transform ship, Transform star) _closeUp;
 
         static SceneTurnVerification()
         {
@@ -88,6 +92,7 @@ namespace _Project.Scripts.Editor
                         break;
                     case 2 when scene == "SystemMap" && state.AtBoundary:
                         CheckPause(state);
+                        CheckLoadedViews(scene);
                         var overview = Camera.main;
                         var cursor = new Vector2(overview.pixelWidth * 0.35f, overview.pixelHeight * 0.5f);
                         _point = overview.ScreenToWorldPoint(cursor);
@@ -97,6 +102,7 @@ namespace _Project.Scripts.Editor
                         break;
                     case 3 when scene == "MetricMap" && state.AtBoundary:
                         CheckPause(state);
+                        CheckLoadedViews(scene);
                         CheckMetricView();
                         if (Vector2.Distance(Camera.main.transform.position, _point) > 0.001f)
                             throw new InvalidOperationException("Не сохранена точка щелчка");
@@ -105,6 +111,18 @@ namespace _Project.Scripts.Editor
                         break;
                     case 4 when scene == "SystemMap" && state.AtBoundary:
                         CheckPause(state);
+                        CheckLoadedViews(scene);
+                        if (!_revisited)
+                        {
+                            _revisited = true;
+                            var second = Camera.main;
+                            // В пакетном режиме при 640 × 480 справа находится панель объекта.
+                            var position2 = new Vector2(second.pixelWidth * 0.25f, second.pixelHeight * 0.3f);
+                            _point = second.ScreenToWorldPoint(position2);
+                            DoubleClick(second, position2);
+                            _stage = 3;
+                            break;
+                        }
                         _expected++;
                         state.SetRequestedRunMode(ERunMode.Auto);
                         _stage++;
@@ -133,13 +151,14 @@ namespace _Project.Scripts.Editor
                         _expected++;
                         _stage++;
                         break;
-                    case 6 when state.CurrentTurnNumber == _expected && state.TurnProgress > 0 && state.TurnProgress < 1:
+                    case 6 when state.CurrentTurnNumber == _expected && state.TurnProgress < 1:
                         CheckPatrol(state);
                         var followed = state.GetActiveLocalSystem().Value.State.Ships.Find(s => s.Uid.Id == _ship);
                         var phase = followed.Warp.Phase;
                         string requiredScene = phase == EShipWarpPhase.Warp ? "SystemMap" : "MetricMap";
                         if (scene != requiredScene)
                             throw new InvalidOperationException($"Ход {_expected}, фаза {phase}, открыта {scene}");
+                        CheckLoadedViews(scene);
                         if (scene == "MetricMap") CheckMetricView();
                         var tracked = UnityEngine.Object.FindFirstObjectByType<SystemMapShipRenderer>();
                         if (maps.TrackedShipId != _ship || !tracked.TryGetPosition(_ship, out var position) ||
@@ -181,6 +200,10 @@ namespace _Project.Scripts.Editor
                         break;
                     case 9 when scene == "GalaxyMap":
                         CheckPause(state);
+                        if (SceneManager.GetSceneByName("SystemMap").isLoaded || SceneManager.GetSceneByName("MetricMap").isLoaded ||
+                            _overview.camera || _closeUp.camera)
+                            throw new InvalidOperationException("После выхода в галактику в памяти остались локальные карты");
+                        Debug.Log("MAP_REUSE_PASS: обе камеры и модели сохранены до выхода из системы");
                         Debug.Log("SCENE_VERIFICATION_PASS");
                         Finish(0);
                         break;
@@ -191,6 +214,32 @@ namespace _Project.Scripts.Editor
                 Debug.LogException(error);
                 Finish(1);
             }
+        }
+
+        private static void CheckLoadedViews(string active)
+        {
+            CheckView("SystemMap", active, ref _overview);
+            CheckView("MetricMap", active, ref _closeUp);
+            if (Camera.allCamerasCount != 1 || !Camera.main || Camera.main.gameObject.scene.name != active ||
+                UnityEngine.Object.FindObjectsByType<AudioListener>(FindObjectsSortMode.None).Length != 1 ||
+                UnityEngine.Object.FindObjectsByType<EventSystem>(FindObjectsSortMode.None).Length != 1)
+                throw new InvalidOperationException("Одновременно включены две карты или пропала камера, ввод или звук");
+        }
+
+        // Повторная загрузка сцены, пересоздание корабля или звезды изменили бы ссылки.
+        private static void CheckView(string name, string active, ref (Camera camera, Transform ship, Transform star) saved)
+        {
+            var scene = SceneManager.GetSceneByName(name);
+            if (!scene.isLoaded) throw new InvalidOperationException($"Карта {name} не подготовлена");
+            var root = scene.GetRootGameObjects()[0];
+            var camera = root.GetComponentInChildren<Camera>(true);
+            var ship = root.transform.Find("ShipsLayer").GetChild(0);
+            var star = root.transform.Find("GeoLayer/StarRoot").GetChild(0);
+            if (root.activeSelf != (name == active) || !camera || camera.isActiveAndEnabled != root.activeSelf)
+                throw new InvalidOperationException($"Неверная активность карты {name}");
+            if (ReferenceEquals(saved.camera, null)) saved = (camera, ship, star);
+            if (saved.camera != camera || saved.ship != ship || saved.star != star)
+                throw new InvalidOperationException($"В карте {name} заново создана камера или модель");
         }
 
         private static void CheckPause(GameStateService state)

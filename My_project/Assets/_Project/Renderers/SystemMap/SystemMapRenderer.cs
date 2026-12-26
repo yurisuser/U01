@@ -32,6 +32,9 @@ namespace _Project.Scripts.SystemMap
         private GameStateService _state;
         private UID _currentSystemUid;
         private int _mainThreadId;
+        private bool _refreshGeometry = true;
+
+        private void OnValidate() => _refreshGeometry = true;
 
         private void Awake()
         {
@@ -75,8 +78,7 @@ namespace _Project.Scripts.SystemMap
             {
                 _state.StateChanged -= OnStateChanged;
             }
-            _state = null;
-            _currentSystemUid = default;
+            _state = null; // Слои остаются в памяти до выхода из системы.
         }
 
         private void OnEscPressed() => _core.Scenes.RequestMap(SceneId.GalaxyMap);
@@ -101,7 +103,11 @@ namespace _Project.Scripts.SystemMap
                 _currentSystemUid = system.Value.Uid;
             }
 
-            RenderStaticSystem(system.Value, systemChanged);
+            if (systemChanged || _refreshGeometry)
+            {
+                RenderStaticSystem(system.Value, systemChanged);
+                _refreshGeometry = false;
+            }
             RenderShips(system.Value, systemChanged);
             RenderStations(system.Value, systemChanged);
         }
@@ -133,12 +139,6 @@ namespace _Project.Scripts.SystemMap
                 if (systemChanged)
                     geoLayer.Init(layersRoot);
                 geoLayer.Render(system);
-            }
-
-            if (systemChanged)
-            {
-                shipLayer?.Init(layersRoot);
-                stationLayer?.Init(layersRoot);
             }
         }
 

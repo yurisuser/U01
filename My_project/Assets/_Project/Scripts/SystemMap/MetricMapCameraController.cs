@@ -8,9 +8,9 @@ namespace _Project.Scripts.MetricMap
     // Камера крупного плана сохраняет ориентацию при поворотах корабля.
     public sealed class MetricMapCameraController : StarSystemCamera
     {
-        protected override void Awake()
+        // Каждый переход с обзора может указывать новую точку.
+        private void OnEnable()
         {
-            base.Awake();
             if (GameBootstrap.Instance) CenterOn(Maps.MetricCenter);
         }
 

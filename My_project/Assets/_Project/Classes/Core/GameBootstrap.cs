@@ -94,16 +94,12 @@ namespace _Project.Scripts.Core
 
         private void OnSceneLoaded(UnityEngine.SceneManagement.Scene scene, LoadSceneMode mode)
         {
-            if (_gameState == null)
-                return;
-
-            if (scene.name == nameof(SceneId.SystemMap) || scene.name == nameof(SceneId.MetricMap))
-            {
-                _gameState.ActivateLocalFromSelectedSystem(); // Обе карты используют одну запись движения.
-                return;
-            }
-
-            _gameState.DeactivateLocalSystem(); // Во всех прочих сценах локал не тикается.
+            Scenes.OnSceneLoaded(scene, mode);
+            if (mode == LoadSceneMode.Additive) return; // Крупный план использует уже выбранную систему.
+            if (scene.name == nameof(SceneId.SystemMap))
+                _gameState.ActivateLocalFromSelectedSystem();
+            else
+                _gameState.DeactivateLocalSystem();
         }
 
         private IEnumerator LoadMainMenuDelayed()

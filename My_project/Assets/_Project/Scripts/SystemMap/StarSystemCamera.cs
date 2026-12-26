@@ -36,8 +36,12 @@ namespace _Project.Scripts.SystemMap
         protected void CenterOn(Vector2 point) =>
             transform.position = new Vector3(point.x, point.y, transform.position.z);
 
+        protected void OnDisable() => _lastClick = double.NegativeInfinity;
+
+        protected void LateUpdate() => AlignToShip();
+
         // Камера следует за отображаемой моделью, включая промежуточные точки поворота.
-        protected void LateUpdate()
+        internal void AlignToShip()
         {
             if (GameBootstrap.Instance && Maps.TrackedShipId is int id &&
                 shipLayer && shipLayer.TryGetPosition(id, out var point))

@@ -21,14 +21,20 @@ namespace _Project.Scripts.MetricMap
         private bool _refreshGeometry;
         private GameBootstrap _core;
 
-        private void OnEnable()
+        // Создаём модели скрытой сцены при входе в систему. Подписки действуют только во время показа.
+        internal void Prepare()
         {
             _core = GameBootstrap.Instance;
-            if (!_core) return;
             geoLayer.Init(transform);
             shipLayer.Init(transform);
             stationLayer.Init(transform);
             _refreshGeometry = true;
+            Render();
+        }
+
+        private void OnEnable()
+        {
+            if (!_core) return;
             _core.Input.Subscribe(Key.Escape, OnEscPressed);
             GameBootstrap.GameState.StateChanged += Render;
             Render();
@@ -39,9 +45,6 @@ namespace _Project.Scripts.MetricMap
             if (!_core) return;
             GameBootstrap.GameState.StateChanged -= Render;
             _core.Input.Unsubscribe(Key.Escape, OnEscPressed);
-            shipLayer.Dispose();
-            stationLayer.Dispose();
-            geoLayer.Dispose();
         }
 
         private void OnEscPressed() => _core.Scenes.RequestMap(SceneId.SystemMap);
