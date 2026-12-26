@@ -63,7 +63,8 @@ namespace _Project.Scripts.Core
             _gameState.DeactivateLocalSystem(); // До входа в SystemMap локальная симуляция всегда отключена.
 
             _calculation = new TurnCalculation(patrolOnly: true);
-            _turns = new TurnController(_gameState, _calculation, turnPlaybackSeconds);
+            _turns = new TurnController(_gameState, _calculation, turnPlaybackSeconds,
+                viewReady: shown => Scenes.PrepareMap(shown, _gameState.SelectedSystemIndex));
             _previousFrameTime = Time.realtimeSinceStartupAsDouble;
             SceneManager.sceneLoaded += OnSceneLoaded;
 
@@ -96,9 +97,9 @@ namespace _Project.Scripts.Core
             if (_gameState == null)
                 return;
 
-            if (scene.name == "SystemMap")
+            if (scene.name == nameof(SceneId.SystemMap) || scene.name == nameof(SceneId.MetricMap))
             {
-                _gameState.ActivateLocalFromSelectedSystem(); // Локал активен только в сцене системы.
+                _gameState.ActivateLocalFromSelectedSystem(); // Обе карты используют одну запись движения.
                 return;
             }
 

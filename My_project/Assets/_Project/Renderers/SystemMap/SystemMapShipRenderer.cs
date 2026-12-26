@@ -15,6 +15,7 @@ namespace _Project.Scripts.SystemMap
         [SerializeField] private int order = 5;
         [SerializeField] private PrefabCatalog catalog;
         [SerializeField] private float shipScale = 0.5f;
+        [SerializeField] private float layerDepth;
 
         private Transform _layerRoot;
         private readonly Dictionary<int, Transform> _shipInstances = new();
@@ -30,9 +31,19 @@ namespace _Project.Scripts.SystemMap
                 var root = new GameObject("ShipsLayer");
                 root.transform.SetParent(parentRoot, false);
                 _layerRoot = root.transform;
+                _layerRoot.localPosition = Vector3.forward * layerDepth;
             }
 
             ClearAll();
+        }
+
+        // Камера использует точную позицию после интерполяции, без второго расчёта движения.
+        public bool TryGetPosition(int id, out Vector2 position)
+        {
+            position = default;
+            if (!_shipInstances.TryGetValue(id, out var view) || !view) return false;
+            position = view.position;
+            return true;
         }
 
         public void Render(in StarSys sys)
@@ -63,6 +74,9 @@ namespace _Project.Scripts.SystemMap
                 if (!prefab)
                     continue;
                 var view = GetOrCreateView(prefab, key, ship);
+                float prefabScale = ship.PrefabSize > 0f ? ship.PrefabSize : 1f;
+                var scale = Vector3.one * Mathf.Max(0.0001f, shipScale * prefabScale);
+                if (view.localScale != scale) view.localScale = scale;
                 _reusableKeys.Remove(key);
 
                 UpdateTransform(view, ship, previous, lerpT);
@@ -90,8 +104,6 @@ namespace _Project.Scripts.SystemMap
             if (selectable != null)
                 selectable.SetData(GameBootstrap.GameState.SelectedSystemIndex, ship.Uid, ESelectedObjectType.Ship);
             var transform = go.transform;
-            float prefabScale = ship.PrefabSize > 0f ? ship.PrefabSize : 1f;
-            transform.localScale = Vector3.one * Mathf.Max(0.0001f, shipScale * prefabScale);
             _shipInstances[key] = transform;
             return transform;
         }

@@ -118,6 +118,7 @@ namespace _Project.Scripts.GalaxyMap.Runtime
 
         private void OnDoubleLeftClick()
         {
+            if (GameBootstrap.Instance.Scenes.IsLoading) return;
             if (logClick)
             {
                 int constellationId = System.HasValue ? System.Value.ConstellationId : -1;
@@ -136,7 +137,7 @@ namespace _Project.Scripts.GalaxyMap.Runtime
                 return;
             }
 
-            SceneController.Load(SceneId.SystemMap);
+            GameBootstrap.Instance.Scenes.RequestMap(SceneId.SystemMap);
         }
 
 #if UNITY_EDITOR

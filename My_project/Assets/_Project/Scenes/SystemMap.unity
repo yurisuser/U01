@@ -433,6 +433,7 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: f53b2d3ff543499a910da6d0b0547ff4, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::_Project.Scripts.SystemMap.SystemMapCameraController
+  shipLayer: {fileID: 200395031}
   minOrtho: 20
   maxOrtho: 3000
   zoomSpeed: 30

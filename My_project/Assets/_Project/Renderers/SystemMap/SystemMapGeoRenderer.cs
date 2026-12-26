@@ -20,6 +20,7 @@ namespace _Project.Scripts.SystemMap
         public int Order => order;
 
         [Header("Orbit rendering")]
+        [SerializeField] private bool showOrbits = true;
         [SerializeField] private Material orbitMaterial;
         [SerializeField] private Color planetOrbitColor = new(0.6f, 0.8f, 1f, 0.35f);
         [SerializeField] private Color moonOrbitColor = new(1f, 1f, 1f, 0.18f);
@@ -69,7 +70,7 @@ namespace _Project.Scripts.SystemMap
                 _jumpPointsRoot = CreateRoot("JumpPoints", _layerRoot);
             }
 
-            EnsureMaterial();
+            if (showOrbits) EnsureMaterial();
             ClearAll();
         }
 
@@ -80,9 +81,9 @@ namespace _Project.Scripts.SystemMap
 
             ClearAll();
             DrawStar(system);
-            DrawDeadZones();
+            if (showOrbits) DrawDeadZones();
             DrawPlanetsAndMoons(system);
-            DrawJumpPoints();
+            if (showOrbits) DrawJumpPoints();
             UpdateLineWidthsImmediate();
         }
 
@@ -155,8 +156,8 @@ namespace _Project.Scripts.SystemMap
                 float angle = planetSys.OrbitPosition;
                 Vector3 planetPos = new(Mathf.Cos(angle) * orbitRadius, Mathf.Sin(angle) * orbitRadius, 0f);
 
-                var planetOrbit = CreateCircle(_planetOrbitsRoot, Vector3.zero, orbitRadius, planetOrbitColor);
-                _allOrbitLines.Add(planetOrbit);
+                if (showOrbits)
+                    _allOrbitLines.Add(CreateCircle(_planetOrbitsRoot, Vector3.zero, orbitRadius, planetOrbitColor));
 
                 var planetPrefab = GetPlanetPrefab(planetSys.Planet.Type);
                 if (planetPrefab)
@@ -211,8 +212,8 @@ namespace _Project.Scripts.SystemMap
                     StarSysemConstants.MoonOrbitUnit *
                     Mathf.Max(0.0001f, StarSysemConstants.MoonOrbitScale * _moonOrbitScaleOverride);
 
-                var moonOrbit = CreateCircle(orbitRoot, Vector3.zero, orbitRadius, moonOrbitColor);
-                _allOrbitLines.Add(moonOrbit);
+                if (showOrbits)
+                    _allOrbitLines.Add(CreateCircle(orbitRoot, Vector3.zero, orbitRadius, moonOrbitColor));
 
                 float angle = Hash01((planetIndex + 1) * 73856093 ^
                                      (k + 1) * 19349663 ^

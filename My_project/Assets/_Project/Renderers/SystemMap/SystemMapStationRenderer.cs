@@ -16,6 +16,7 @@ namespace _Project.Scripts.SystemMap
         [SerializeField] private int order = 2;
         [SerializeField] private PrefabCatalog catalog;
         [SerializeField] private float stationScale = 1f;
+        [SerializeField] private float layerDepth;
 
         private Transform _layerRoot;
         private readonly Dictionary<int, Transform> _instances = new();
@@ -31,6 +32,7 @@ namespace _Project.Scripts.SystemMap
                 var root = new GameObject("StationsLayer");
                 root.transform.SetParent(parentRoot, false);
                 _layerRoot = root.transform;
+                _layerRoot.localPosition = Vector3.forward * layerDepth;
             }
 
             ClearAll();
@@ -63,6 +65,8 @@ namespace _Project.Scripts.SystemMap
                 var view = GetOrCreateView(prefab, key, station);
                 _reusableKeys.Remove(key);
                 view.localPosition = station.Position;
+                var scale = prefab.transform.localScale * Mathf.Max(0.0001f, StarSysemConstants.StationPrefabScale * stationScale);
+                if (view.localScale != scale) view.localScale = scale;
             }
 
             for (int i = 0; i < _reusableKeys.Count; i++)
@@ -86,7 +90,6 @@ namespace _Project.Scripts.SystemMap
                 selectable.SetData(GameBootstrap.GameState.SelectedSystemIndex, station.Uid, ESelectedObjectType.Station);
 
             var t = go.transform;
-            t.localScale = t.localScale * Mathf.Max(0.0001f, StarSysemConstants.StationPrefabScale * stationScale);
             _instances[key] = t;
             return t;
         }

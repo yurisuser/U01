@@ -9,6 +9,8 @@ namespace _Project.Scripts.Core
     // Только основной поток меняет роли снимков и открывает готовый ход сцене.
     public sealed partial class TurnController
     {
+        // Загрузка карты может задержать показ на границе, не меняя выбранный режим времени.
+        private readonly Func<WorldSnapshot, bool> _viewReady;
         private readonly GameStateService _state;
         private readonly ITurnCalculation _calculation;
         private readonly double _playbackSeconds;
@@ -24,12 +26,14 @@ namespace _Project.Scripts.Core
         private ShipTurnPlayback _pending = new();
 
         public TurnController(GameStateService state, ITurnCalculation calculation,
-            double playbackSeconds = SimulationConsts.DefaultPlaybackSeconds, WorldSnapshot initial = null)
+            double playbackSeconds = SimulationConsts.DefaultPlaybackSeconds, WorldSnapshot initial = null,
+            Func<WorldSnapshot, bool> viewReady = null)
         {
             if (!(playbackSeconds > 0) || double.IsInfinity(playbackSeconds))
                 throw new ArgumentOutOfRangeException(nameof(playbackSeconds));
             _state = state ?? throw new ArgumentNullException(nameof(state));
             _calculation = calculation ?? throw new ArgumentNullException(nameof(calculation));
+            _viewReady = viewReady;
             _playbackSeconds = _elapsed = playbackSeconds;
             _current = initial ?? new WorldSnapshot { Systems = state.Galaxy, Turn = state.CurrentTurnNumber };
             _state.StartAt(_current);
@@ -92,8 +96,11 @@ namespace _Project.Scripts.Core
             if (mode == ERunMode.Paused || _state.Orders.Dirty)
             {
                 _state.SetRunMode(ERunMode.Paused);
+                _viewReady?.Invoke(_current);
                 return;
             }
+
+            if (_viewReady != null && !_viewReady(_next)) return;
 
             (_previous, _current, _next) = (_current, _next, _previous);
             (_shown, _pending) = (_pending, _shown);

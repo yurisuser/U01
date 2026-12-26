@@ -30,7 +30,6 @@ namespace _Project.Scripts.SystemMap
 
         private GameBootstrap _core;
         private GameStateService _state;
-        private bool _isExiting;
         private UID _currentSystemUid;
         private int _mainThreadId;
 
@@ -56,7 +55,6 @@ namespace _Project.Scripts.SystemMap
 
         private void OnEnable()
         {
-            _isExiting = false;
             if (_core?.Input != null)
                 _core.Input.Subscribe(Key.Escape, OnEscPressed);
 
@@ -76,28 +74,12 @@ namespace _Project.Scripts.SystemMap
             if (_state != null)
             {
                 _state.StateChanged -= OnStateChanged;
-                _state.BoundaryReached -= ExitAtBoundary;
             }
             _state = null;
             _currentSystemUid = default;
         }
 
-        private void OnEscPressed()
-        {
-            if (_isExiting)
-                return;
-
-            _isExiting = true;
-            if (_state.AtBoundary) ExitAtBoundary();
-            else _state.BoundaryReached += ExitAtBoundary;
-        }
-
-        private async void ExitAtBoundary()
-        {
-            _state.BoundaryReached -= ExitAtBoundary;
-            _state.DeactivateLocalSystem();
-            await SceneController.LoadAsync(SceneId.GalaxyMap);
-        }
+        private void OnEscPressed() => _core.Scenes.RequestMap(SceneId.GalaxyMap);
 
         private void OnStateChanged()
         {

@@ -45,11 +45,18 @@ namespace _Project.Scripts.Editor
         {
             var state = new GameStateService();
             var calculation = new TurnControllerVerification();
-            var turns = new TurnController(state, calculation, 1);
+            bool mapReady = false;
+            var turns = new TurnController(state, calculation, 1, viewReady: _ => mapReady);
             state.SetRequestedRunMode(ERunMode.Auto);
             turns.Tick(5);
             Check(state.TurnProgress == 1 && calculation._closed == 1 && !state.AtBoundary, "Ожидание");
             calculation._ready = true;
+            // Имитируем задержку загрузки карты.
+            turns.Tick(5);
+            turns.Tick(5);
+            Check(state.AtBoundary && state.CurrentTurnNumber == 0 && calculation._closed == 1 &&
+                calculation._target == 1 && state.RequestedRunMode == ERunMode.Auto, "Ход ушёл вперёд при загрузке");
+            mapReady = true;
             turns.Tick(5);
             Check(state.TurnProgress == 0 && state.CurrentTurnNumber == 1 && calculation._target == 2, "Публикация");
             state.SetRequestedRunMode(ERunMode.Paused);
