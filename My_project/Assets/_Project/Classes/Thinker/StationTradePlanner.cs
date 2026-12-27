@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using _Project.CONST;
 using _Project.DataAccess;
 using _Project.Items;
@@ -10,6 +11,30 @@ namespace _Project.Scripts.Thinker
     // Думатель на уровне станции выбирает направление торговли и объём заявки по каждому товару.
     public static class StationTradePlanner
     {
+        // Пересчёт ассортимента после смены рецепта или комплектации. Сам груз остаётся на складе.
+        internal static void ConfigureGoods(in Station station)
+        {
+            var previous = station.Storage.Configure(station.Modules);
+            if (previous.Count == 0) return;
+            var market = station.Module<TradeModuleState>();
+            if (market == null) return;
+            foreach (var key in previous)
+            {
+                if (station.Storage.Shares.ContainsKey(key)) continue;
+                market.OrdersBuy.Remove(key);
+                market.OrdersSell.Remove(key);
+            }
+        }
+
+        // Ручное перераспределение мест разрешено только для станции игрока.
+        public static bool TrySetShares(in Station station, ECargoType category, IReadOnlyDictionary<ItemKey, double> shares)
+        {
+            if (station.Owner?.FractionType != EFractionTypes.Player || station.Storage == null ||
+                !station.Storage.SetShares(category, shares)) return false;
+            Refresh(station);
+            return true;
+        }
+
         public static void Refresh(in StarSys system)
         {
             if (system.Stations == null) return;
@@ -99,26 +124,21 @@ namespace _Project.Scripts.Thinker
                 var use = RecipeUse(station, key);
                 if (!use.Consumed && !use.Produced) continue; // Отдельно заданную перепродажу не меняем.
                 var amounts = Decide(station.Storage, trade, key, use.Consumed);
-                market.OrdersSell.TryGetValue(key, out var offer);
-                int price = ResolvePrice(key, offer.Price, trade?.PriceSellMultiplier ?? 1f);
-                if (price > 0)
-                    market.OrdersSell[key] = new OrderSell { Key = key, Price = price, Amount = amounts.Sell };
+                // Предыдущая заявка не задаёт цену следующей. При нулевом объёме снимаем её.
+                int sellPrice = amounts.Sell > 0 ? ResolvePrice(key, trade.PriceSellMultiplier) : 0;
+                if (sellPrice > 0)
+                    market.OrdersSell[key] = new OrderSell { Key = key, Price = sellPrice, Amount = amounts.Sell };
+                else market.OrdersSell.Remove(key);
 
-                if (amounts.Buy == 0)
-                {
-                    market.OrdersBuy.Remove(key);
-                    continue;
-                }
-                market.OrdersBuy.TryGetValue(key, out var demand);
-                int buyPrice = ResolvePrice(key, demand.Price, trade?.PriceBuyMultiplier ?? 1f);
+                int buyPrice = amounts.Buy > 0 ? ResolvePrice(key, trade.PriceBuyMultiplier) : 0;
                 if (buyPrice > 0)
                     market.OrdersBuy[key] = new OrderBy { Key = key, Price = buyPrice, Amount = amounts.Buy };
+                else market.OrdersBuy.Remove(key);
             }
         }
 
-        private static int ResolvePrice(ItemKey key, int current, float multiplier)
+        private static int ResolvePrice(ItemKey key, float multiplier)
         {
-            if (current > 0) return current;
             if (CATALOG.ItemsById == null || !CATALOG.ItemsById.TryGetValue(key.Id, out var item) || item.Price <= 0f)
                 return 0;
             return Math.Max(1, (int)MathF.Round(item.Price * multiplier));

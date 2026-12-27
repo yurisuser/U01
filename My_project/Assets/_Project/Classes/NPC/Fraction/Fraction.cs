@@ -14,15 +14,7 @@ namespace _Project.Scripts.NPC.Fraction
         public readonly EFractionTypes FractionType;
 
         // Один порог для всех месторождений и станций игрока в этом снимке.
-        public float MiningThreshold { get; private set; }
-
-        public bool TryLowerMiningThreshold(float threshold)
-        {
-            if (FractionType != EFractionTypes.Player || !(threshold >= 0f && threshold < MiningThreshold))
-                return false;
-            MiningThreshold = threshold;
-            return true;
-        }
+        public float MiningThreshold { get; internal set; }
 
         private long _money;
 

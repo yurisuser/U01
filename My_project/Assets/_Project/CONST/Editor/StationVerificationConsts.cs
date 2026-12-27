@@ -32,6 +32,7 @@ namespace _Project.Scripts.Const
         public const int UpperBoundary = 600;
         public const int FullSupplyLoad = 200;
         public const int ExpectedSurplus = 300;
+        public const float NewPriceMultiplier = 2f;
         public const int CustomStockPercent = 65;
         public const int ExpectedCustomSurplus = 150;
 

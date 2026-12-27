@@ -49,6 +49,7 @@ namespace _Project.Scripts.Editor
                 VerifyRecipeChange(player);
             }
             VerifySaleBoundary();
+            VerifyTradeModuleRemoval();
             VerifyFullSupplyLoad();
             VerifyCapacity();
             VerifyOutputLimit();
@@ -134,7 +135,7 @@ namespace _Project.Scripts.Editor
             var station = sys.Stations[0];
             var storage = station.Storage;
             Check(storage.Limit(Ore) == 1000 && storage.CanAdd(liquid, LiquidStorage) && !storage.CanAdd(gas, 1), "Категории хранения");
-            Check(station.SetShares(ECargoType.Solid, new Dictionary<ItemKey, double>
+            Check(StationTradePlanner.TrySetShares(station, ECargoType.Solid, new Dictionary<ItemKey, double>
                 { [Ore] = OreShare, [Ice] = IceShare, [Other] = CarbonShare }), "Пропорции склада");
             storage.Add(Ore, OreStock);
             storage.Add(Ice, IceStock);
@@ -194,7 +195,7 @@ namespace _Project.Scripts.Editor
             int oreUsed = recipe.Inputs.Single(i => i.Key == Ore).Quantity;
             int iceUsed = recipe.Inputs.Single(i => i.Key == Ice).Quantity;
             Check(market.OrdersBuy[Ore].Amount == TradeTarget - LowerBoundary + oreUsed &&
-                market.OrdersSell[Ore].Amount == 0 && !market.OrdersBuy.ContainsKey(Ice) &&
+                !market.OrdersSell.ContainsKey(Ore) && !market.OrdersBuy.ContainsKey(Ice) &&
                 market.OrdersSell[Ice].Amount == ExpectedSurplus - iceUsed &&
                 market.OrdersSell[Ceramic].Amount == recipe.Outputs.Single().Quantity,
                 "Думатель не обновил спрос и предложение после выпуска керамики");
@@ -203,7 +204,7 @@ namespace _Project.Scripts.Editor
             station.Cargo.Remove(Ice, station.Cargo.GetAmount(Ice) - UpperBoundary);
             StationTradePlanner.Refresh(system);
             Check(!market.OrdersBuy.ContainsKey(Ore) && market.OrdersSell[Ore].Amount == ExpectedSurplus &&
-                !market.OrdersBuy.ContainsKey(Ice) && market.OrdersSell[Ice].Amount == 0,
+                !market.OrdersBuy.ContainsKey(Ice) && !market.OrdersSell.ContainsKey(Ice),
                 "После поставки минералов и вывоза льда остались прежние заявки");
 
             // При смене рецепта минералы остаются на складе, но больше не участвуют в торговле этой линии.
@@ -245,7 +246,8 @@ namespace _Project.Scripts.Editor
                 var orders = (TradeModuleState)market.State;
                 orders.OrdersBuy.TryGetValue(Other, out var demand);
                 orders.OrdersSell.TryGetValue(Other, out var offer);
-                Check(demand.Amount == buy && offer.Amount == sell &&
+                Check(orders.OrdersBuy.ContainsKey(Other) == (buy > 0) && orders.OrdersSell.ContainsKey(Other) == (sell > 0) &&
+                    demand.Amount == buy && offer.Amount == sell &&
                     SearchTradeService.TryFindBestBuyerInSystem(system, Other, out _) == (buy > 0) &&
                     SearchTradeService.TryFindBestSellerInSystem(system, Other, out _) == (sell > 0),
                     $"Неверные заявки при запасе {stock} (покупка {demand.Amount}, продажа {offer.Amount})");
@@ -260,8 +262,17 @@ namespace _Project.Scripts.Editor
             CheckTrade(TradeLimit, 0, TradeLimit - TradeTarget);
             CheckTrade(0, TradeTarget, 0);
             CheckTrade(TradeStock, 0, ExpectedSurplus);
+            // Множитель действует и при возобновлении продаж, и при обновлении активной заявки.
+            var settings = (TradeModuleData)market.Data;
+            float basePrice = CATALOG.ItemsById[Other.Id].Price;
+            CheckTrade(TradeTarget, 0, 0);
+            settings.PriceSellMultiplier = NewPriceMultiplier;
+            CheckTrade(TradeStock, 0, ExpectedSurplus);
+            Check(offers[Other].Price == Math.Max(1, (int)MathF.Round(basePrice * NewPriceMultiplier)), "Сохранилась прежняя цена");
+            settings.PriceSellMultiplier = 1f;
             station.Cargo.Add(Ceramic, CeramicStock);
             StationTradePlanner.Refresh(system);
+            Check(offers[Other].Price == Math.Max(1, (int)MathF.Round(basePrice)), "Цена активной заявки не обновилась");
             Check(offers[Other].Amount == ExpectedSurplus && offers[Ceramic].Amount == CeramicStock &&
                 SearchTradeService.TryFindBestSellerInSystem(system, Other, out _),
                 "Порог должен действовать только для промежуточной продукции");
@@ -285,7 +296,7 @@ namespace _Project.Scripts.Editor
                 Check(((TradeModuleState)nextMarket.State).OrdersSell[Other].Amount == ExpectedCustomSurplus - 1,
                     "Изменение настройки затронуло другой снимок");
                 Check(StationTradePlanner.TrySetStockTargetPercent(station, Other,
-                    IndustryTradeConstants.FullPercent) && offers[Other].Amount == 0, "Цель на весь лимит товара");
+                    IndustryTradeConstants.FullPercent) && !offers.ContainsKey(Other), "Цель на весь лимит товара");
                 Check(StationTradePlanner.TrySetStockTargetPercent(station, Other,
                     IndustryTradeConstants.StockBasePercent), "Возврат к стандартной цели");
 
@@ -303,11 +314,11 @@ namespace _Project.Scripts.Editor
 
             station.Cargo.Remove(Other, ExpectedSurplus);
             StationTradePlanner.Refresh(system);
-            Check(offers[Other].Amount == 0 && !SearchTradeService.TryFindBestSellerInSystem(system, Other, out _),
+            Check(!offers.ContainsKey(Other) && !SearchTradeService.TryFindBestSellerInSystem(system, Other, out _),
                 "При достижении цели станция осталась в поиске продавцов");
             StationTickService.TickTurn(system, 1);
             StationTradePlanner.Refresh(system);
-            Check(station.Cargo.GetAmount(Other) == TradeTarget - 1 && offers[Other].Amount == 0 &&
+            Check(station.Cargo.GetAmount(Other) == TradeTarget - 1 && !offers.ContainsKey(Other) &&
                 offers[Ceramic].Amount == CeramicStock + 1, "Торговый порог заблокировал собственное производство");
         }
 
@@ -332,6 +343,33 @@ namespace _Project.Scripts.Editor
                 Check(ship.Work.Mission.Command.Available == available && ship.Cargo.GetAmount(Other) == sold &&
                     seller.Cargo.GetAmount(Other) == stock - sold - 1 &&
                     seller.Cargo.GetAmount(Ceramic) == 1, "Сделка прошла внутри допуска или списала неполную партию");
+            }
+        }
+
+        // Демонтаж у заказчика не отменяет полёт, но лишает права купить. Разгрузка остаётся доступной.
+        private static void VerifyTradeModuleRemoval()
+        {
+            foreach (bool bought in new[] { false, true })
+            {
+                var world = ThinkerVerification.World();
+                var ship = world.Systems[0].State.Ships[0];
+                ship.Work.SupervisorId = world.Systems[0].Stations[1].Uid.Id;
+                ship.Work.Behavior = EShipBehavior.Supply;
+                if (bought) world = ThinkerVerification.Step(world, local: 0);
+                var home = world.Systems[0].Stations[1];
+                var parts = home.Modules.Where(m => m.Type != EStationModuleType.Trade).ToArray();
+                Check(TryRefit(ref world.Systems[0], 1, parts), "Демонтаж торгового модуля заказчика");
+                long balance = home.Owner.Money;
+                int stock = world.Systems[0].Stations[0].Cargo.Used;
+                do world = ThinkerVerification.Step(world, local: 0);
+                while (bought && world.Turn < VerificationConsts.DeliveryTurn);
+                var ports = world.Systems[0].Stations;
+                Check(ports[1].Owner.Money == balance && ports[0].Cargo.Used == stock, "Сделка без торгового модуля");
+                var dock = (DockModuleState)Array.Find(ports[bought ? 1 : 0].Modules, m => m.Type == Dock).State;
+                var transport = dock.DockedShips.Single();
+                Check(transport.Cargo.Used == 0 && ports[1].Cargo.Used == (bought ? VerificationConsts.DeliveryQuantity : 0) &&
+                    transport.Work.Mission.Command.Status == (bought ? ECommandStatus.Success : ECommandStatus.Failed),
+                    "Демонтаж торгового модуля неправильно изменил рейс");
             }
         }
 
@@ -362,7 +400,7 @@ namespace _Project.Scripts.Editor
             home = world.Systems[0].Stations[1];
             var market = (TradeModuleState)Array.Find(home.Modules, m => m.Type == EStationModuleType.Trade).State;
             Check(home.Cargo.GetAmount(Other) == LowerBoundary - 1 + FullSupplyLoad - (world.Turn - start) &&
-                !market.OrdersBuy.ContainsKey(Other) && market.OrdersSell[Other].Amount == 0,
+                !market.OrdersBuy.ContainsKey(Other) && !market.OrdersSell.ContainsKey(Other),
                 "Загрузка, расход производством или снятие спроса после полного рейса");
         }
 
@@ -546,7 +584,7 @@ namespace _Project.Scripts.Editor
             void Limit(int quantity)
             {
                 double share = (double)quantity / FactoryCapacity;
-                Check(station.SetShares(ECargoType.Solid, new Dictionary<ItemKey, double>
+                Check(StationTradePlanner.TrySetShares(station, ECargoType.Solid, new Dictionary<ItemKey, double>
                     { [Ore] = 1 - share, [Ceramic] = share }) && station.Storage.Limit(Ceramic) == quantity,
                     "Лимит выпуска не применился");
             }
@@ -673,8 +711,8 @@ namespace _Project.Scripts.Editor
 
             var next = ThinkerVerification.Step(new WorldSnapshot { Systems = new[] { system } }, local: 0);
             var upgraded = next.Systems[0].Stations[PlanetStation].Owner;
-            Check(upgraded.TryLowerMiningThreshold(DifficultDepositAvailability) &&
-                !upgraded.TryLowerMiningThreshold(StationConsts.InitialMiningThreshold) &&
+            Check(StationIndustry.TryLowerMiningThreshold(upgraded, DifficultDepositAvailability) &&
+                !StationIndustry.TryLowerMiningThreshold(upgraded, StationConsts.InitialMiningThreshold) &&
                 next.Systems[0].Stations[MoonStation].Owner == upgraded &&
                 owner.MiningThreshold == StationConsts.InitialMiningThreshold, "Технология нарушила границы снимка или фракции");
 

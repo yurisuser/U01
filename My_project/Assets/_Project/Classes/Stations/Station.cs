@@ -1,4 +1,3 @@
-using System.Collections.Generic;
 using UnityEngine;
 using _Project.Scripts.Core;
 using _Project.Items;
@@ -32,26 +31,6 @@ namespace _Project.Scripts.Stations
             EStationFrame.L => StationConsts.LargeSlots,
             _ => throw new System.ArgumentOutOfRangeException(nameof(Frame))
         };
-
-        // После смены комплектации или рецепта удаляем заявки только по исключённым товарам.
-        internal void ConfigureGoods()
-        {
-            var previous = Storage.Configure(Modules);
-            if (previous.Count == 0) return;
-            foreach (var module in Modules)
-            {
-                if (module.State is not TradeModuleState market) continue;
-                foreach (var key in previous)
-                {
-                    if (Storage.Shares.ContainsKey(key)) continue;
-                    market.OrdersBuy.Remove(key);
-                    market.OrdersSell.Remove(key);
-                }
-            }
-        }
-
-        public bool SetShares(ECargoType category, IReadOnlyDictionary<ItemKey, double> shares) =>
-            Owner?.FractionType == EFractionTypes.Player && Storage != null && Storage.SetShares(category, shares);
 
         Fraction ITradeActor.Owner => Owner;
         long ITradeActor.Money => Owner.Money;

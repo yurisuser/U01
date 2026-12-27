@@ -8,6 +8,7 @@ using _Project.Scripts.Const;
 using _Project.Scripts.Galaxy.Data;
 using _Project.Scripts.NPC.Fraction;
 using _Project.Scripts.Galaxy.Config;
+using _Project.Scripts.Thinker;
 using UnityEngine;
 
 namespace _Project.Scripts.Stations

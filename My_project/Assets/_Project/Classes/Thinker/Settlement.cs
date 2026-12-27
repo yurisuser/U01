@@ -7,7 +7,7 @@ namespace _Project.Scripts.Thinker
     internal static class Settlement
     {
         // Один обход в порядке снимка. Никаких резервов и зависимости от порядка завершения потоков.
-        public static void Apply(WorldSnapshot target, SystemTurn[] plans)
+        public static void Apply(WorldSnapshot target, SystemTurn[] plans, TurnIndex index)
         {
             for (int i = 0; i < plans.Length; i++)
             {
@@ -17,11 +17,11 @@ namespace _Project.Scripts.Thinker
                 if (plan.Trades.Count == 0) continue;
                 foreach (var station in target.Systems[i].Stations)
                     foreach (var item in plan.Trades)
-                        if (item.Command.Target == station.Uid.Id) Execute(target, i, station, item);
+                        if (item.Command.Target == station.Uid.Id) Execute(target, i, station, item, index);
             }
         }
 
-        private static void Execute(WorldSnapshot target, int system, Station station, TradeRequest request)
+        private static void Execute(WorldSnapshot target, int system, Station station, TradeRequest request, TurnIndex index)
         {
             var ship = request.Ship;
             ref var task = ref ship.Work.Mission;
@@ -37,6 +37,14 @@ namespace _Project.Scripts.Thinker
             int transferred = order.Amount;
             if (command.Type == ECommandType.Buy)
             {
+                // Комплектацию заказчика проверяем на ходу покупки, даже если приказ выдан раньше.
+                int homeId = ship.Work.SupervisorId;
+                if (homeId != 0 && homeId == order.DestinationId &&
+                    (!index.Find(homeId, out var home) || home.station.Module<TradeModuleState>() == null))
+                {
+                    command.Reason = "У станции-заказчика нет торгового модуля";
+                    return;
+                }
                 var market = station.Module<TradeModuleState>();
                 if (market == null || !market.OrdersSell.TryGetValue(order.Goods, out var offer))
                 {
@@ -56,7 +64,8 @@ namespace _Project.Scripts.Thinker
                     return;
                 }
                 offer.Amount -= order.Amount;
-                market.OrdersSell[order.Goods] = offer;
+                if (offer.Amount > 0) market.OrdersSell[order.Goods] = offer;
+                else market.OrdersSell.Remove(order.Goods);
             }
             else
             {
@@ -71,8 +80,9 @@ namespace _Project.Scripts.Thinker
                 var market = station.Module<TradeModuleState>();
                 if (market != null && market.OrdersBuy.TryGetValue(order.Goods, out var demand))
                 {
-                    demand.Amount = Math.Max(0, demand.Amount - transferred);
-                    market.OrdersBuy[order.Goods] = demand;
+                    demand.Amount -= transferred;
+                    if (demand.Amount > 0) market.OrdersBuy[order.Goods] = demand;
+                    else market.OrdersBuy.Remove(order.Goods);
                 }
             }
             command.Status = ECommandStatus.Success;

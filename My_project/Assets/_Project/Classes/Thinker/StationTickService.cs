@@ -2,8 +2,9 @@ using System;
 using _Project.Industry.Recipes;
 using _Project.Items;
 using _Project.Scripts.Galaxy.Data;
+using _Project.Scripts.Stations;
 
-namespace _Project.Scripts.Stations
+namespace _Project.Scripts.Thinker
 {
     // Линии видят фактический остаток после предыдущей линии. Резервов нет.
     public static class StationTickService

@@ -4,6 +4,7 @@ using _Project.Scripts.Const;
 using _Project.Scripts.Core;
 using _Project.Scripts.Galaxy.Data;
 using _Project.Scripts.NPC.Fraction;
+using _Project.Scripts.Thinker;
 
 namespace _Project.Scripts.Stations
 {
@@ -121,7 +122,7 @@ namespace _Project.Scripts.Stations
             station.PowerCapacity = (int)supply;
             station.PowerDemand = (int)demand;
             station.Modules = (StationModule[])modules.Clone();
-            station.ConfigureGoods();
+            StationTradePlanner.ConfigureGoods(station);
             return true;
         }
 

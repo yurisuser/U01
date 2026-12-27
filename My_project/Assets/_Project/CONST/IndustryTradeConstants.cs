@@ -8,6 +8,5 @@ namespace _Project.CONST
         public const int StockBasePercent = 50; // целевой запас потребляемого товара в процентах его лимита
         public const int StockTolerancePercent = 10; // отклонение от цели в процентных пунктах в обе стороны
         public const int MinSupplyLoadPercent = 100; // минимальная загрузка трюма при закупке для станции
-        public const int MinOrderAmount = 1; // минимальный объём активного ордера
     }
 }

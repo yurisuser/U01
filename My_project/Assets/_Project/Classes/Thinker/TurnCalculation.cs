@@ -103,7 +103,7 @@ namespace _Project.Scripts.Thinker
             _worker.GetAwaiter().GetResult(); // Исключение из расчёта запрещает публикацию.
             if (!_patrolOnly)
             {
-                Settlement.Apply(_target, _plans);
+                Settlement.Apply(_target, _plans, _index);
                 _target.Transit.AddRange(_remaining);
                 foreach (var entry in _arrivals)
                 {

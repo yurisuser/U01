@@ -3,11 +3,21 @@ using _Project.Industry.Recipes;
 using _Project.Items;
 using _Project.Scripts.Galaxy.Data;
 using _Project.Scripts.NPC.Fraction;
+using _Project.Scripts.Stations;
 
-namespace _Project.Scripts.Stations
+namespace _Project.Scripts.Thinker
 {
     public static class StationIndustry
     {
+        // Технология меняет порог фракции в рабочем снимке. Назначенные линии продолжают работу.
+        public static bool TryLowerMiningThreshold(Fraction owner, float threshold)
+        {
+            if (owner?.FractionType != EFractionTypes.Player || !(threshold >= 0f && threshold < owner.MiningThreshold))
+                return false;
+            owner.MiningThreshold = threshold;
+            return true;
+        }
+
         public static bool TryBind(in StarSys system, int stationIndex, int planetIndex, int? moonIndex = null)
         {
             if (system.PlanetSysArr == null || (uint)planetIndex >= system.PlanetSysArr.Length) return false;
@@ -89,7 +99,7 @@ namespace _Project.Scripts.Stations
             state.DepositId = deposit;
             state.ProductionProgressTurns = 0;
             state.Remainder = 0;
-            station.ConfigureGoods();
+            StationTradePlanner.ConfigureGoods(station);
         }
     }
 }
