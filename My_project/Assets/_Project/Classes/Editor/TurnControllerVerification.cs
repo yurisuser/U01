@@ -130,6 +130,8 @@ namespace _Project.Scripts.Editor
             Check(station.Cargo.Used == VerificationConsts.LegacyStationStock, $"Потерян груз станции из {fixture}");
             if (docked)
             {
+                var market = (TradeModuleState)Array.Find(station.Modules, m => m.Type == EStationModuleType.Trade).State;
+                Check(market.OrdersSell.Count == 0, "При загрузке старого рынка вернулась пустая заявка");
                 var dock = (DockModuleState)Array.Find(station.Modules, m => m.Type == EStationModuleType.Dock).State;
                 Check(dock.DockedShips.Count == 1 && dock.DockedShips[0].Uid.Id == VerificationConsts.PlayerShipId &&
                     dock.DockedShips[0].Cargo.Used == VerificationConsts.LegacyDockedStock, "Потерян транспорт из старого дока");

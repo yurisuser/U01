@@ -16,8 +16,8 @@ namespace _Project.Scripts.Const
         public const int ModularStationFormat = 3;
         public const int MiningTechnologyFormat = 4;
         public const int TradeStockFormat = 5;
-        public const int SingleDockFormat = 6;
-        public const int SaveFormat = SingleDockFormat;
+        public const int StationStateFormat = 6; // Единый состав дока и только активные заявки.
+        public const int SaveFormat = StationStateFormat;
         public const int SaveCollectionLimit = 10000000;
     }
 }

@@ -371,7 +371,7 @@ namespace _Project.Scripts.Core
                 {
                     case EStationModuleType.Dock:
                         var dock = source?.Data as DockModuleData;
-                        if (_version < ThinkerConsts.SingleDockFormat) I(0); // Прежний лимит мест.
+                        if (_version < ThinkerConsts.StationStateFormat) I(0); // Прежний лимит мест.
                         definition = new DockModuleData { DockingRange = F(dock?.DockingRange ?? 0),
                             Anchors = Sequence(dock?.Anchors, Point) };
                         break;
@@ -409,7 +409,7 @@ namespace _Project.Scripts.Core
             {
                 case EStationModuleType.Dock:
                     var berth = source?.State as DockModuleState ?? new DockModuleState();
-                    if (_version < ThinkerConsts.SingleDockFormat)
+                    if (_version < ThinkerConsts.StationStateFormat)
                     {
                         // Фактический состав дока всегда хранится в DockedShips.
                         int occupied = Count(0);
@@ -427,7 +427,9 @@ namespace _Project.Scripts.Core
                         for (int i = 0; i < buys; i++)
                         {
                             var key = Key(default);
-                            orders.OrdersBuy.Add(key, new OrderBy { Key = key, Price = I(0), Amount = I(0) });
+                            var order = new OrderBy { Key = key, Price = I(0), Amount = I(0) };
+                            if (_version < ThinkerConsts.StationStateFormat && order.Amount == 0) continue;
+                            orders.OrdersBuy.Add(key, order);
                         }
                     else foreach (var pair in orders.OrdersBuy) { Key(pair.Key); I(pair.Value.Price); I(pair.Value.Amount); }
                     int sells = Count(orders.OrdersSell.Count);
@@ -435,7 +437,10 @@ namespace _Project.Scripts.Core
                         for (int i = 0; i < sells; i++)
                         {
                             var key = Key(default);
-                            orders.OrdersSell.Add(key, new OrderSell { Key = key, Price = I(0), Amount = I(0) });
+                            var order = new OrderSell { Key = key, Price = I(0), Amount = I(0) };
+                            // В старых файлах оставались пустые заявки с предыдущей ценой.
+                            if (_version < ThinkerConsts.StationStateFormat && order.Amount == 0) continue;
+                            orders.OrdersSell.Add(key, order);
                         }
                     else foreach (var pair in orders.OrdersSell) { Key(pair.Key); I(pair.Value.Price); I(pair.Value.Amount); }
                     value = orders;
@@ -563,7 +568,7 @@ namespace _Project.Scripts.Core
                 Type = (ECommandType)I((int)c.Type), Status = (ECommandStatus)I((int)c.Status), Target = I(c.Target),
                 Point = Point(c.Point), Reason = Text(c.Reason), Available = I(c.Available)
             };
-            if (_version < ThinkerConsts.SingleDockFormat) B(false); // Прежний признак покупки после стыковки.
+            if (_version < ThinkerConsts.StationStateFormat) B(false); // Прежний признак покупки после стыковки.
             return new TaskFrame { Order = order, Step = step, Command = command };
         }
 

@@ -74,7 +74,7 @@ namespace _Project.Scripts.Editor
             var dock = Array.Find(station.Modules, m => m.Type == EStationModuleType.Dock);
             ((DockModuleData)dock.Data).DockingRange = VerificationConsts.DockingRange;
             var trade = (TradeModuleState)Array.Find(station.Modules, m => m.Type == EStationModuleType.Trade).State;
-            trade.OrdersSell.Add(Goods, new OrderSell { Key = Goods, Amount = amount, Price = SalePrice });
+            if (amount > 0) trade.OrdersSell.Add(Goods, new OrderSell { Key = Goods, Amount = amount, Price = SalePrice });
             return station;
         }
 
