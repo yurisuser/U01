@@ -1,4 +1,5 @@
-using _Project.Items;
+using _Project.Scripts.Stations;
+using _Project.Scripts.Thinker;
 
 namespace _Project.Trade
 {
@@ -10,6 +11,28 @@ namespace _Project.Trade
             var result = CheckOffer(offer); //Базовая валидация входных данных сделки.
             if (!result.Success)
                 return result;
+
+            // Старая заявка не даёт разрешения торговать предметом из другого каталога с тем же ID.
+            if (!StationTradePlanner.IsTradable(offer.Key))
+                return TradeResult.Fail(ETradeFailReason.InvalidInput);
+
+            // После вылета корабля станция могла закрыть доступ или изменить заявку.
+            if (offer.Seller is Station seller)
+            {
+                var market = StationTradePlanner.MarketFor(seller, offer.Buyer.Owner);
+                if (market == null) return TradeResult.Fail(ETradeFailReason.AccessDenied);
+                if (!market.OrdersSell.TryGetValue(offer.Key, out var sale) ||
+                    sale.Amount < offer.Amount || sale.Price != offer.UnitPrice)
+                    return TradeResult.Fail(ETradeFailReason.OrderMissing);
+            }
+            if (offer.Buyer is Station buyer)
+            {
+                var market = StationTradePlanner.MarketFor(buyer, offer.Seller.Owner);
+                if (market == null) return TradeResult.Fail(ETradeFailReason.AccessDenied);
+                if (!market.OrdersBuy.TryGetValue(offer.Key, out var demand) ||
+                    demand.Amount < offer.Amount || demand.Price != offer.UnitPrice)
+                    return TradeResult.Fail(ETradeFailReason.OrderMissing);
+            }
 
             result = CheckSellerStock(offer); //>Проверяет, что у продавца хватает товара
             if (!result.Success)

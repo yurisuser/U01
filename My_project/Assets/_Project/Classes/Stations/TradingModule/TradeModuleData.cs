@@ -8,7 +8,7 @@ namespace _Project.Scripts.Stations
     {
         // У большинства станций действуют стандартные настройки, словарь нужен только при изменениях игрока.
         internal Dictionary<ItemKey, int> StockTargetPercent;
-        public ItemKey[] Resale; // товары, закупаемые для перепродажи
+        public StationTradeSettings Settings { get; internal set; } = StationTradeSettings.Default;
         public float PriceBuyMultiplier = 1.0f; // множитель цен покупки
         public float PriceSellMultiplier = 1.0f; // множитель цен продажи
         public EStationModuleType ModuleType => EStationModuleType.Trade; // идентификатор типа

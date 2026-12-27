@@ -17,7 +17,8 @@ namespace _Project.Scripts.Const
         public const int MiningTechnologyFormat = 4;
         public const int TradeStockFormat = 5;
         public const int StationStateFormat = 6; // Единый состав дока и только активные заявки.
-        public const int SaveFormat = StationStateFormat;
+        public const int StationTradeSettingsFormat = 7; // Доступ к торговле и изменения игрока на следующий ход.
+        public const int SaveFormat = StationTradeSettingsFormat;
         public const int SaveCollectionLimit = 10000000;
     }
 }

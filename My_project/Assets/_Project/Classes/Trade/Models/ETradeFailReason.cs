@@ -8,5 +8,6 @@ namespace _Project.Trade
         NotEnoughCargoSpace,
         NotEnougMoney,
         OrderMissing,
+        AccessDenied,
     }
 }

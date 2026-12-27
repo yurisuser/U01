@@ -49,7 +49,7 @@ namespace _Project.Scripts.UI
             else if (_selectedData.SelectedType == ESelectedObjectType.Station &&
                      TryFindStation(system, _selectedData.Uid, out var station))
             {
-                _tabsController?.ApplyStationInfo(system, station);
+                _tabsController?.ApplyStationInfo(systemIndex, system, station);
             }
         }
         private void OnEnable()
@@ -152,7 +152,7 @@ namespace _Project.Scripts.UI
                     break;
                 case ESelectedObjectType.Station:
                     if (TryFindStation(system, data.Uid, out var station))
-                        _tabsController?.ApplyStationInfo(system, station);
+                        _tabsController?.ApplyStationInfo(systemIndex, system, station);
                     else
                         ClearStarInfo();
                     break;

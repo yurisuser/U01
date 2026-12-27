@@ -83,7 +83,7 @@ namespace _Project.Scripts.Thinker
                 foreach (var seller in system.Stations)
                 {
                     if (seller.Uid.Id == home.Uid.Id) continue;
-                    var offers = seller.Module<TradeModuleState>()?.OrdersSell;
+                    var offers = StationTradePlanner.MarketFor(seller, ship.Owner)?.OrdersSell;
                     if (offers == null) continue;
                     foreach (var pair in offers)
                     {

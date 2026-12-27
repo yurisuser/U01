@@ -60,8 +60,8 @@ namespace _Project.Scripts.Stations
                     AddGoods(goods, industry.Recipe.Inputs);
                     AddGoods(goods, industry.Recipe.Outputs);
                 }
-                if (module.Data is TradeModuleData trade && trade.Resale != null)
-                    foreach (var key in trade.Resale) if (!key.IsEmpty) goods.Add(key);
+                if (module.Data is TradeModuleData trade)
+                    foreach (var key in trade.Settings.Resale) if (!key.IsEmpty) goods.Add(key);
             }
 
             var previous = new Dictionary<ItemKey, double>(_shares);

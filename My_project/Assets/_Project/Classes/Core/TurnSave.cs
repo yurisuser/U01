@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using _Project.Scripts.Simulation;
 using _Project.Scripts.Thinker;
+using _Project.Scripts.Stations;
 
 namespace _Project.Scripts.Core
 {
@@ -13,6 +14,7 @@ namespace _Project.Scripts.Core
         public WorldSnapshot Next;
         public ShipTurnPlayback Playback;
         public Dictionary<int, ShipOrder> Orders;
+        public Dictionary<int, StationTradeSettings> Trade;
         public int[][] Constellations;
         public int Selected;
         public int ActiveLocal; // Запись уже показанного N.

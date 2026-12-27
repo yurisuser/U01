@@ -45,10 +45,10 @@ namespace _Project.Scripts.Thinker
                     command.Reason = "У станции-заказчика нет торгового модуля";
                     return;
                 }
-                var market = station.Module<TradeModuleState>();
+                var market = StationTradePlanner.MarketFor(station, ship.Owner);
                 if (market == null || !market.OrdersSell.TryGetValue(order.Goods, out var offer))
                 {
-                    command.Reason = "Нет предложения";
+                    command.Reason = market == null ? "Торговля недоступна" : "Нет предложения";
                     return;
                 }
                 command.Available = Math.Min(offer.Amount, StationTradePlanner.AvailableForSale(station, order.Goods));
@@ -63,9 +63,6 @@ namespace _Project.Scripts.Thinker
                     command.Reason = result.FailReason.ToString();
                     return;
                 }
-                offer.Amount -= order.Amount;
-                if (offer.Amount > 0) market.OrdersSell[order.Goods] = offer;
-                else market.OrdersSell.Remove(order.Goods);
             }
             else
             {

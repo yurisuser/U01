@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using _Project.Items;
 using _Project.Scripts.Galaxy.Data;
 using _Project.Scripts.Stations;
+using _Project.Scripts.Thinker;
 
 namespace _Project.Trade
 {
@@ -367,15 +368,15 @@ namespace _Project.Trade
 
                 for (int si = 0; si < sellerStations.Length; si++) // Перебираем станции-продавцы.
                 {
-                    if (!TryGetTradeState(sellerStations[si].Modules, out var sellerTrade))
-                        continue; // На станции нет Trade-модуля.
+                    var sellerTrade = StationTradePlanner.MarketFor(sellerStations[si]);
+                    if (sellerTrade == null) continue;
                     if (sellerTrade.OrdersSell.Count == 0)
                         continue; // На станции нет ордеров продажи.
 
                     for (int bi = 0; bi < buyerStations.Length; bi++) // Перебираем станции-покупатели.
                     {
-                        if (!TryGetTradeState(buyerStations[bi].Modules, out var buyerTrade))
-                            continue; // На станции нет Trade-модуля.
+                        var buyerTrade = StationTradePlanner.MarketFor(buyerStations[bi]);
+                        if (buyerTrade == null) continue;
                         if (buyerTrade.OrdersBuy.Count == 0)
                             continue; // На станции нет ордеров покупки.
 
@@ -534,25 +535,6 @@ namespace _Project.Trade
             return false;
         }
 
-        private static bool TryGetTradeState(StationModule[] modules, out TradeModuleState tradeState)
-        {
-            tradeState = null;
-            if (modules == null)
-                return false;
-
-            for (int i = 0; i < modules.Length; i++)
-            {
-                var module = modules[i];
-                if (module == null || module.Type != EStationModuleType.Trade)
-                    continue;
-
-                tradeState = module.State as TradeModuleState;
-                return tradeState != null;
-            }
-
-            return false;
-        }
-
         private static void TryEvaluateSystemPair(
             StarSys[] galaxy,
             int sellerSys,
@@ -573,15 +555,15 @@ namespace _Project.Trade
 
             for (int si = 0; si < sellerStations.Length; si++) // Перебираем станции-продавцы.
             {
-                if (!TryGetTradeState(sellerStations[si].Modules, out var sellerTrade))
-                    continue; // На станции нет Trade-модуля.
+                var sellerTrade = StationTradePlanner.MarketFor(sellerStations[si]);
+                if (sellerTrade == null) continue;
                 if (sellerTrade.OrdersSell.Count == 0)
                     continue; // На станции нет ордеров продажи.
 
                 for (int bi = 0; bi < buyerStations.Length; bi++) // Перебираем станции-покупатели.
                 {
-                    if (!TryGetTradeState(buyerStations[bi].Modules, out var buyerTrade))
-                        continue; // На станции нет Trade-модуля.
+                    var buyerTrade = StationTradePlanner.MarketFor(buyerStations[bi]);
+                    if (buyerTrade == null) continue;
                     if (buyerTrade.OrdersBuy.Count == 0)
                         continue; // На станции нет ордеров покупки.
 

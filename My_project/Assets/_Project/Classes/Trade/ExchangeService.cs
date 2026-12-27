@@ -1,4 +1,5 @@
-using _Project.Items;
+using _Project.Scripts.Stations;
+using _Project.Scripts.Thinker;
 
 namespace _Project.Trade
 {
@@ -21,6 +22,24 @@ namespace _Project.Trade
             buyerCargo.Add(offer.Key, offer.Amount);
 
             ApplyMoney(offer);
+
+            // До следующего решения Думателя сокращаем только уже исполненную часть заявки.
+            if (offer.Seller is Station seller)
+            {
+                var orders = seller.Module<TradeModuleState>().OrdersSell;
+                var sale = orders[offer.Key];
+                sale.Amount -= offer.Amount;
+                if (sale.Amount > 0) orders[offer.Key] = sale;
+                else orders.Remove(offer.Key);
+            }
+            if (offer.Buyer is Station buyer)
+            {
+                var orders = buyer.Module<TradeModuleState>().OrdersBuy;
+                var demand = orders[offer.Key];
+                demand.Amount -= offer.Amount;
+                if (demand.Amount > 0) orders[offer.Key] = demand;
+                else orders.Remove(offer.Key);
+            }
 
             return TradeResult.Ok(offer.Amount);
         }

@@ -2,6 +2,7 @@ using _Project.Items;
 using _Project.Scripts.Core;
 using _Project.Scripts.Galaxy.Data;
 using _Project.Scripts.Stations;
+using _Project.Scripts.Thinker;
 
 namespace _Project.Trade
 {
@@ -26,7 +27,7 @@ namespace _Project.Trade
             for (int i = 0; i < system.Stations.Length; i++) // перебор продавцов
             {
                 var sellerStation = system.Stations[i];
-                var sellerTrade = FindTradeState(sellerStation.Modules);
+                var sellerTrade = StationTradePlanner.MarketFor(sellerStation);
                 if (sellerTrade == null || sellerTrade.OrdersSell.Count == 0)
                     continue;
 
@@ -36,7 +37,7 @@ namespace _Project.Trade
                         continue;
 
                     var buyerStation = system.Stations[j];
-                    var buyerTrade = FindTradeState(buyerStation.Modules);
+                    var buyerTrade = StationTradePlanner.MarketFor(buyerStation);
                     if (buyerTrade == null || buyerTrade.OrdersBuy.Count == 0)
                         continue;
 
@@ -93,7 +94,7 @@ namespace _Project.Trade
             for (int i = 0; i < system.Stations.Length; i++) // перебор продавцов
             {
                 var sellerStation = system.Stations[i];
-                var sellerTrade = FindTradeState(sellerStation.Modules);
+                var sellerTrade = StationTradePlanner.MarketFor(sellerStation);
                 if (sellerTrade == null || sellerTrade.OrdersSell.Count == 0)
                     continue;
 
@@ -106,7 +107,7 @@ namespace _Project.Trade
                         continue;
 
                     var buyerStation = system.Stations[j];
-                    var buyerTrade = FindTradeState(buyerStation.Modules);
+                    var buyerTrade = StationTradePlanner.MarketFor(buyerStation);
                     if (buyerTrade == null || buyerTrade.OrdersBuy.Count == 0)
                         continue;
 
@@ -158,7 +159,7 @@ namespace _Project.Trade
             for (int i = 0; i < system.Stations.Length; i++) // перебор станций
             {
                 var station = system.Stations[i];
-                var trade = FindTradeState(station.Modules);
+                var trade = StationTradePlanner.MarketFor(station);
                 if (trade == null || trade.OrdersBuy.Count == 0)
                     continue;
 
@@ -193,7 +194,7 @@ namespace _Project.Trade
             for (int i = 0; i < system.Stations.Length; i++) // перебор станций
             {
                 var station = system.Stations[i];
-                var trade = FindTradeState(station.Modules);
+                var trade = StationTradePlanner.MarketFor(station);
                 if (trade == null || trade.OrdersSell.Count == 0)
                     continue;
 
@@ -209,23 +210,6 @@ namespace _Project.Trade
             }
 
             return found;
-        }
-
-        private static TradeModuleState FindTradeState(StationModule[] modules) // извлекаем торговый модуль
-        {
-            if (modules == null)
-                return null;
-
-            for (int i = 0; i < modules.Length; i++) // перебор модулей
-            {
-                var module = modules[i];
-                if (module == null || module.Type != EStationModuleType.Trade)
-                    continue;
-
-                return module.State as TradeModuleState;
-            }
-
-            return null;
         }
     }
 }

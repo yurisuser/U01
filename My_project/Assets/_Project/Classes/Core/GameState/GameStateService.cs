@@ -1,4 +1,5 @@
 using System;
+using _Project.Items;
 using _Project.Scripts.Thinker;
 using _Project.Scripts.Core.GameState.GameStateMembers;
 using _Project.Scripts.Galaxy.Data;
@@ -26,6 +27,24 @@ namespace _Project.Scripts.Core.GameState
         {
             AtBoundary = true;
             BoundaryReached?.Invoke();
+        }
+
+        // Настройки станции меняем на паузе. Показанный снимок остаётся доступен только для чтения.
+        public bool TrySetStationTrade(int systemIndex, int stationId, bool allowExternal, params ItemKey[] goods)
+        {
+            if (!AtBoundary || RunMode != ERunMode.Paused || Current == null ||
+                (uint)systemIndex >= Current.Systems.Length) return false;
+            var stations = Current.Systems[systemIndex].Stations;
+            if (stations == null) return false;
+            foreach (var station in stations)
+            {
+                if (station.Uid.Id != stationId) continue;
+                if (!StationTradePlanner.TryCreateSettings(station, allowExternal, goods, out var settings)) return false;
+                Orders.Replace(stationId, settings);
+                AtBoundary = false;
+                return true;
+            }
+            return false;
         }
 
         public bool TryOrder(int id, ShipOrder order)

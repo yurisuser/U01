@@ -236,7 +236,7 @@ namespace _Project.Scripts.Thinker
                     Anchors = Values(d.Anchors, (to.Data as DockModuleData)?.Anchors) },
                 IndustryModuleData i => new IndustryModuleData { Recipe = i.Recipe, MiningCategory = i.MiningCategory },
                 TradeModuleData t => new TradeModuleData { PriceBuyMultiplier = t.PriceBuyMultiplier, PriceSellMultiplier = t.PriceSellMultiplier,
-                    Resale = Values(t.Resale, (to.Data as TradeModuleData)?.Resale),
+                    Settings = t.Settings,
                     StockTargetPercent = t.StockTargetPercent == null ? null : new(t.StockTargetPercent) },
                 StorageModuleData s => new StorageModuleData { Capacity = s.Capacity, Category = s.Category },
                 _ => throw new NotSupportedException(from.Data.GetType().FullName)

@@ -89,6 +89,19 @@ namespace _Project.Scripts.Core
         private ItemKey Key(ItemKey v) => new((EItemType)I((int)v.Type), I(v.Id));
         private ItemStack Stack(ItemStack v) => new(Key(v.Key), I(v.Quantity));
 
+        // В форматах 3–6 хранился только ассортимент. Для них оставляем прежний открытый рынок.
+        private StationTradeSettings TradeSettings(StationTradeSettings settings)
+        {
+            if (LegacyStation) return StationTradeSettings.Default;
+            var goods = Sequence(settings?.Resale.ToArray(), Key);
+            bool allow = _version < ThinkerConsts.StationTradeSettingsFormat
+                ? IndustryTradeConstants.AllowExternalTradeByDefault : B(settings?.AllowExternalTrade ?? false);
+            if (!Reading) return settings;
+            if (allow == IndustryTradeConstants.AllowExternalTradeByDefault && (goods == null || goods.Length == 0))
+                return StationTradeSettings.Default;
+            return new StationTradeSettings(allow, goods ?? Array.Empty<ItemKey>());
+        }
+
         public void Transfer(TurnSave save)
         {
             _version = I(ThinkerConsts.SaveFormat);
@@ -104,6 +117,16 @@ namespace _Project.Scripts.Core
                 for (int i = 0; i < n; i++) save.Orders.Add(I(0), Order(default));
             else
                 foreach (var pair in save.Orders) { I(pair.Key); Order(pair.Value); }
+            // После загрузки на паузе игрок ещё может изменить решение и пересчитать N+1.
+            save.Trade ??= new();
+            if (_version >= ThinkerConsts.StationTradeSettingsFormat)
+            {
+                int changes = Count(save.Trade.Count);
+                if (Reading)
+                    for (int i = 0; i < changes; i++) save.Trade.Add(I(0), TradeSettings(null));
+                else
+                    foreach (var pair in save.Trade) { I(pair.Key); TradeSettings(pair.Value); }
+            }
             save.Current = World(save.Current);
             save.Next = World(save.Next);
             save.Playback ??= new ShipTurnPlayback();
@@ -384,7 +407,7 @@ namespace _Project.Scripts.Core
                         var trade = source?.Data as TradeModuleData;
                         definition = new TradeModuleData { PriceBuyMultiplier = F(trade?.PriceBuyMultiplier ?? 0),
                             PriceSellMultiplier = F(trade?.PriceSellMultiplier ?? 0),
-                            Resale = LegacyStation ? null : Sequence(trade?.Resale, Key),
+                            Settings = TradeSettings(trade?.Settings),
                             StockTargetPercent = TradeTargets(trade?.StockTargetPercent) };
                         break;
                     case EStationModuleType.Industry:

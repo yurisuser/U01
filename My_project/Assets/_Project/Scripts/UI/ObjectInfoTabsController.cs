@@ -3,6 +3,8 @@ using System.Text;
 using _Project.DataAccess;
 using _Project.Items;
 using _Project.Scripts.Ships;
+using _Project.Scripts.Core;
+using _Project.Scripts.Thinker;
 using _Project.Scripts.Stations;
 using _Project.Scripts.Galaxy.Constellations;
 using _Project.Scripts.Galaxy.Data;
@@ -25,6 +27,7 @@ namespace _Project.Scripts.UI
         private Label _objectNameLabel;
         private Label _upStringObjectNameLabel;
         private VisualElement _paramValueBlock;
+        private StationTradeControls _tradeControls;
         private Label _paramLabel;
         private Label _valueLabel;
         private string _starParamText = string.Empty;
@@ -100,6 +103,9 @@ namespace _Project.Scripts.UI
             _paramValueBlock = _root.Q<VisualElement>("ParamValueBlock") ?? _root.Q<VisualElement>("ParamValue");
             _paramLabel = _paramValueBlock?.Q<Label>("Param");
             _valueLabel = _paramValueBlock?.Q<Label>("Value");
+            var panel = _root.Q<VisualElement>("StationTrade");
+            if (_tradeControls?.Panel != panel)
+                _tradeControls = panel == null ? null : new StationTradeControls(panel, GameBootstrap.GameState);
             if (_paramLabel != null)
                 _paramLabel.enableRichText = true;
             return _tabsContainer != null;
@@ -390,7 +396,7 @@ namespace _Project.Scripts.UI
             UpdateParamPanels(GetActiveTabTextOrDefault());
         }
 
-        public void ApplyStationInfo(in StarSys system, in _Project.Scripts.Stations.Station station)
+        public void ApplyStationInfo(int systemIndex, in StarSys system, in _Project.Scripts.Stations.Station station)
         {
             if (_root == null && !TryResolveElements())
                 return;
@@ -435,7 +441,9 @@ namespace _Project.Scripts.UI
             _starParamText = paramList.ToString();
             _starValueText = valueList.ToString();
             BuildStationModulesInfo(station.Modules, station.Storage);
-            BuildStationOrdersInfo(station.Modules, station.Cargo);
+            var own = station.Owner?.FractionType == EFractionTypes.Player;
+            BuildStationOrdersInfo(StationTradePlanner.MarketFor(station, own ? station.Owner : null), station.Cargo);
+            _tradeControls?.Show(systemIndex, station);
 
             UpdateParamPanels(GetActiveTabTextOrDefault());
         }
@@ -574,9 +582,8 @@ namespace _Project.Scripts.UI
             }
         }
 
-        private void BuildStationOrdersInfo(_Project.Scripts.Stations.StationModule[] modules, Cargo cargoState)
+        private void BuildStationOrdersInfo(TradeModuleState tradeState, Cargo cargoState)
         {
-            var tradeState = FindTradeState(modules);
             if (tradeState == null || cargoState == null)
             {
                 _buyParamText = "buy:";
@@ -588,23 +595,6 @@ namespace _Project.Scripts.UI
 
             BuildBuyOrdersList(tradeState.OrdersBuy, out _buyParamText, out _buyValueText);
             BuildSellOrdersList(tradeState.OrdersSell, cargoState, out _sellParamText, out _sellValueText);
-        }
-
-        private static TradeModuleState FindTradeState(_Project.Scripts.Stations.StationModule[] modules)
-        {
-            if (modules == null)
-                return null;
-
-            for (int i = 0; i < modules.Length; i++)
-            {
-                var module = modules[i];
-                if (module == null || module.Type != _Project.Scripts.Stations.EStationModuleType.Trade)
-                    continue;
-
-                return module.State as TradeModuleState;
-            }
-
-            return null;
         }
 
         private static void BuildBuyOrdersList(

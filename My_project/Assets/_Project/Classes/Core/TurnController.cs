@@ -55,7 +55,9 @@ namespace _Project.Scripts.Core
             if (!(elapsedSeconds >= 0) || double.IsInfinity(elapsedSeconds))
                 throw new ArgumentOutOfRangeException(nameof(elapsedSeconds));
 
-            if (!_prepared || (_loaded && _state.Orders.Dirty)) Prepare();
+            // Изменение рынка может затронуть удалённую систему. Пересчёт допустим после завершения обоих проходов.
+            if (!_prepared || (_state.Orders.Dirty && (_loaded || (_ready && _state.Orders.Trade.Count > 0))))
+                Prepare();
             // Приказы последнего кадра попадают в этот расчёт до закрытия ввода.
             if (_state.Orders.Dirty && _state.PlayerSystemIndex == _local)
             {
@@ -76,7 +78,7 @@ namespace _Project.Scripts.Core
 
             if (!_inputClosed)
             {
-                _calculation.CloseInput();
+                _calculation.CloseInput(_state.Orders.Trade);
                 _inputClosed = true;
             }
             if (!_ready)

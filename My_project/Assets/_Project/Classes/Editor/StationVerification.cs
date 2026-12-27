@@ -6,6 +6,8 @@ using System.Threading;
 using _Project.CONST;
 using _Project.DataAccess;
 using _Project.Trade;
+using _Project.Scripts.UI;
+using UnityEngine.UIElements;
 using _Project.Industry.Recipes;
 using _Project.Items;
 using _Project.Scripts.Core;
@@ -36,6 +38,9 @@ namespace _Project.Scripts.Editor
             VerifyFrame();
             VerifyDockRefit();
             VerifyStorage();
+            VerifyResale();
+            VerifyTradeInput();
+            VerifyAccessInTransit();
             foreach (bool player in new[] { false, true })
             {
                 VerifyRawMaterialTrade(player);
@@ -133,11 +138,11 @@ namespace _Project.Scripts.Editor
             var liquid = Goods("hydrocarbons");
             var gas = Goods("atmospheric_gases");
             var market = Module(EStationModuleType.Trade);
-            ((TradeModuleData)market.Data).Resale = new[] { Ore, Ice, Other, Ore };
             var sys = new StarSys { Stations = new[] { Port(1, true, market, Store(ECargoType.Solid, MainStorage),
                 Store(ECargoType.Solid, ExtraStorage), Store(ECargoType.Liquid, LiquidStorage)) } };
             var station = sys.Stations[0];
             var storage = station.Storage;
+            Check(StationTradePlanner.TrySetTradeSettings(station, true, Ore, Ice, Other, Ore), "Настройка ассортимента");
             Check(storage.Limit(Ore) == 1000 && storage.CanAdd(liquid, LiquidStorage) && !storage.CanAdd(gas, 1), "Категории хранения");
             Check(StationTradePlanner.TrySetShares(station, ECargoType.Solid, new Dictionary<ItemKey, double>
                 { [Ore] = OreShare, [Ice] = IceShare, [Other] = CarbonShare }), "Пропорции склада");
@@ -145,14 +150,12 @@ namespace _Project.Scripts.Editor
             storage.Add(Ice, IceStock);
             storage.Add(Other, CarbonStock);
             var parts = (StationModule[])station.Modules.Clone();
-            int trade = Array.IndexOf(parts, market);
             int secondStore = Array.FindLastIndex(parts, m => m.Data is StorageModuleData { Category: ECargoType.Solid });
-            parts[trade] = Module(EStationModuleType.Trade);
-            ((TradeModuleData)parts[trade].Data).Resale = new[] { Ore, Ice, Other, Ceramic };
-            Check(TryRefit(ref sys, 0, parts) && storage.Limit(Ore) == 1125 && storage.Limit(Ice) == 675 &&
+            Check(StationTradePlanner.TrySetTradeSettings(station, true, Ore, Ice, Other, Ceramic) &&
+                storage.Limit(Ore) == 1125 && storage.Limit(Ice) == 675 &&
                 storage.Limit(Other) == 450 && storage.Limit(Ceramic) == 750, "Добавление товара");
             storage.Add(Ceramic, CeramicStock);
-            parts[trade] = market;
+            Check(StationTradePlanner.TrySetTradeSettings(station, true, Ore, Ice, Other), "Удаление товара");
             parts[secondStore] = Store(ECargoType.Solid, MainStorage);
             Check(TryRefit(ref sys, 0, parts) && storage.Limit(Ore) == 1000 && storage.Used == 2000 &&
                 sys.Containers == null, "Превышение лимита при достаточной вместимости");
@@ -163,6 +166,161 @@ namespace _Project.Scripts.Editor
             Check(excess.GetAmount(Ore) == 350 && excess.GetAmount(Ice) == 75 && excess.GetAmount(Other) == 50 &&
                 excess.GetAmount(Ceramic) == 25 && loaded.Stations[0].Storage.Limit(Ore) == 750 &&
                 loaded.Stations[0].Cargo.GetAmount(Ore) == 1050, "Груз и лимиты после загрузки");
+        }
+
+        // Торговля без производственной линии. Доступ и ассортимент меняются независимо.
+        private static void VerifyResale()
+        {
+            var station = Port(1, true, Module(EStationModuleType.Trade), Store(ECargoType.Solid, MainStorage));
+            var npc = Port(2, false, Module(EStationModuleType.Trade), Store(ECargoType.Solid, MainStorage));
+            var system = new StarSys { Stations = new[] { station, npc } };
+            var market = StationTradePlanner.MarketFor(station);
+            Check(market != null && market.OrdersBuy.Count == 0 && market.OrdersSell.Count == 0 &&
+                StationTradePlanner.MarketFor(npc) != null && !StationTradePlanner.TrySetTradeSettings(npc, false, Ceramic),
+                "Начальные настройки торговли или доступ к управлению чужой станцией");
+            var goods = new[] { Ceramic, Ceramic };
+            Check(StationTradePlanner.TrySetTradeSettings(station, false, goods), "Добавление керамики");
+            goods[0] = Ore;
+            Check(StationTradePlanner.MarketFor(station, station.Owner) == market &&
+                StationTradePlanner.MarketFor(station, npc.Owner) == null &&
+                market.OrdersBuy.Count == 1 && market.OrdersBuy[Ceramic].Amount == MainStorage &&
+                market.OrdersSell.Count == 0 && !SearchTradeService.TryFindBestBuyerInSystem(system, Ceramic, out _),
+                "Закрытие рынка потеряло спрос или позволило продажу с пустого склада");
+
+            var ship = ThinkerVerification.Transport(VerificationConsts.PlayerShipId, npc.Owner);
+            ship.Cargo.Add(Ceramic, ResalePurchase);
+            int price = market.OrdersBuy[Ceramic].Price;
+            long cost = (long)price * ResalePurchase;
+            station.Owner.Money = cost;
+            var buy = new TradeOffer(ship, station, Ceramic, ResalePurchase, price, 0);
+            Check(ExchangeService.Execute(buy).FailReason == ETradeFailReason.AccessDenied &&
+                station.Owner.Money == cost && ship.Cargo.Used == ResalePurchase && station.Cargo.Used == 0,
+                "Запрещённая поставка изменила деньги или товар");
+            var forbidden = new ItemKey(EItemType.Quest, Ceramic.Id);
+            Check(ExchangeService.Execute(new TradeOffer(ship, station, forbidden, ResalePurchase, price, 0)).FailReason ==
+                ETradeFailReason.InvalidInput, "Предмет из другого каталога принят за керамику");
+            Check(!StationTradePlanner.TrySetTradeSettings(station, true, Ore, forbidden) &&
+                !StationTradePlanner.TrySetTradeSettings(station, true, new ItemKey(EItemType.Item, int.MaxValue)) &&
+                StationTradePlanner.MarketFor(station) == null && market.OrdersBuy.ContainsKey(Ceramic),
+                "Недопустимый товар частично изменил настройки");
+            Check(StationTradePlanner.TrySetTradeSettings(station, true, Ceramic) &&
+                SearchTradeService.TryFindBestBuyerInSystem(system, Ceramic, out _) &&
+                ExchangeService.Execute(buy).Success && station.Owner.Money == 0 &&
+                market.OrdersBuy[Ceramic].Amount == MainStorage - ResalePurchase, "Покупка керамики");
+            StationTradePlanner.Refresh(system);
+            Check(market.OrdersSell[Ceramic].Amount == ResalePurchase, "Продажа сверх остатка");
+            int salePrice = market.OrdersSell[Ceramic].Price;
+            var sell = new TradeOffer(station, ship, Ceramic, ResaleSale, salePrice, 0);
+            Check(StationTradePlanner.TrySetTradeSettings(station, false, Ceramic) &&
+                !SearchTradeService.TryFindBestSellerInSystem(system, Ceramic, out _) &&
+                ExchangeService.Execute(sell).FailReason == ETradeFailReason.AccessDenied &&
+                station.Owner.Money == 0 && ship.Cargo.Used == 0, "Продажа постороннему на закрытом рынке");
+            Check(StationTradePlanner.TrySetTradeSettings(station, true, Ceramic) &&
+                ExchangeService.Execute(sell).Success && station.Owner.Money == (long)ResaleSale * salePrice &&
+                station.Cargo.GetAmount(Ceramic) == ResaleRemainder && market.OrdersSell[Ceramic].Amount == ResaleRemainder,
+                "Перепродажа керамики");
+            Check(StationTradePlanner.TrySetTradeSettings(station, true) && market.OrdersSell.Count == 0 &&
+                market.OrdersBuy.Count == 0 && station.Cargo.Used == ResaleRemainder &&
+                ExchangeService.Execute(sell).FailReason == ETradeFailReason.OrderMissing,
+                "Удаление товара оставило заявку или уничтожило груз");
+        }
+
+        private static void WaitForMarket(TurnController controller) =>
+            Check(SpinWait.SpinUntil(() => { controller.Tick(0); return controller.CanSave; },
+                TimeSpan.FromSeconds(VerificationConsts.TimeoutSeconds)), "Не завершён пересчёт рынка");
+
+        // На паузе меняется только N+1, включая повторную правку после загрузки.
+        private static void VerifyTradeInput()
+        {
+            var world = ThinkerVerification.World();
+            var state = new GameStateService();
+            using var calc = new TurnCalculation(patrolOnly: true);
+            var controller = new TurnController(state, calc, initial: world);
+            WaitForMarket(controller);
+            var card = UnityEditor.AssetDatabase.LoadAssetAtPath<VisualTreeAsset>(StationCard).CloneTree();
+            var controls = new StationTradeControls(card.Q("StationTrade"), state);
+            var station = world.Systems[0].Stations[1];
+            int id = station.Uid.Id;
+            controls.Show(0, world.Systems[0].Stations[0]);
+            Check(controls.Panel.style.display.value == DisplayStyle.None && !state.TrySetStationTrade(0, 1, false),
+                "Доступ игрока к настройкам NPC");
+            controls.Show(0, station);
+            Check(card.Q<Toggle>("ExternalTrade").value && !card.Q<Toggle>("Resale").value &&
+                card.Q<DropdownField>("TradeGoods").choices.Count > 0, "Отображение настроек новой станции");
+            Check(state.TrySetStationTrade(0, id, false, Ceramic) && !controller.CanSave, "Буфер не отложил сохранение");
+            WaitForMarket(controller);
+            controls.Show(0, station);
+            Check(!card.Q<Toggle>("ExternalTrade").value && StationTradePlanner.MarketFor(station) != null &&
+                !StationTradePlanner.MarketFor(station).OrdersBuy.ContainsKey(Ceramic), "Настройка изменила опубликованный снимок");
+            using var file = new MemoryStream();
+            controller.Save(file);
+            file.Position = 0;
+            controller.Load(file);
+            Check(state.Orders.TryGetTrade(id, out var saved) && !saved.AllowExternalTrade &&
+                saved.Resale.SequenceEqual(new[] { Ceramic }), "Не восстановлен ввод на паузе");
+            Check(state.TrySetStationTrade(0, id, false, Ceramic, Ore), "Повторная правка на паузе");
+            WaitForMarket(controller);
+            state.SetRequestedRunMode(ERunMode.Step);
+            controller.Tick(0);
+            var published = state.Current.Systems[0].Stations[1];
+            var loaded = Reload(state.Current.Systems[0], state.CurrentTurnNumber).Stations[1];
+            foreach (var port in new[] { published, loaded })
+            {
+                var orders = StationTradePlanner.MarketFor(port, port.Owner).OrdersBuy;
+                Check(StationTradePlanner.MarketFor(port) == null && orders.ContainsKey(Ceramic) && orders.ContainsKey(Ore),
+                    "Потеряны настройки при публикации или сохранении");
+            }
+            Check(!state.Orders.TryGetTrade(id, out _) && !state.TrySetStationTrade(0, id, true),
+                "Ввод не очищен или рынок изменён в середине хода");
+        }
+
+        private static void VerifyAccessInTransit()
+        {
+            // Закрытый рынок у заказчика не мешает собственной закупке на соседней станции.
+            var world = ThinkerVerification.World();
+            var home = world.Systems[0].Stations[1];
+            var transport = world.Systems[0].State.Ships[0];
+            var goods = transport.Work.Mission.Order.Goods;
+            transport.Work = default;
+            transport.Work.Behavior = EShipBehavior.Supply;
+            transport.Work.SupervisorId = home.Uid.Id;
+            Check(StationTradePlanner.TrySetTradeSettings(home, false, goods), "Настройка заказчика");
+            var next = ThinkerVerification.Step(world, local: 0);
+            Check(next.Systems[0].Stations[0].Cargo.Used == 0, "Закрытый рынок остановил свой транспорт");
+
+            // Транспорт NPC уже получил приказ. При подлёте владелец станции закрывает рынок.
+            world = ThinkerVerification.World();
+            var stations = world.Systems[0].Stations;
+            (stations[0].Owner, stations[1].Owner) = (stations[1].Owner, stations[0].Owner);
+            world.Systems[0].State.Ships[0].Owner = stations[1].Owner;
+            long balance = stations[0].Owner.Money;
+            using var calc = new TurnCalculation();
+            var state = new GameStateService();
+            var controller = new TurnController(state, calc, initial: world);
+            WaitForMarket(controller); // В первом варианте N+1 покупка уже прошла.
+            Check(state.TrySetStationTrade(0, stations[0].Uid.Id, false), "Закрытие рынка продавца");
+            WaitForMarket(controller);
+            state.SetRequestedRunMode(ERunMode.Step);
+            controller.Tick(0);
+            var seller = state.Current.Systems[0].Stations[0];
+            var ship = ((DockModuleState)seller.Modules.Single(m => m.Type == Dock).State).DockedShips.Single();
+            Check(ship.Work.Mission.Command.Status == ECommandStatus.Failed && ship.Cargo.Used == 0 &&
+                seller.Owner.Money == balance && seller.Cargo.Used == VerificationConsts.DeliveryQuantity,
+                "После закрытия рынка прошла сделка по прежнему приказу");
+
+            // При новом выборе работы тот же продавец уже закрыт и в маршрут не попадает.
+            world.Systems[0].links = Array.Empty<int>();
+            transport = world.Systems[0].State.Ships[0];
+            transport.Work = default;
+            transport.Work.SupervisorId = stations[1].Uid.Id;
+            transport.Work.Behavior = EShipBehavior.Supply;
+            var demand = StationTradePlanner.MarketFor(stations[1]);
+            demand.OrdersBuy[goods] = new OrderBy { Key = goods, Amount = VerificationConsts.DeliveryQuantity,
+                Price = VerificationConsts.SalePrice };
+            Check(StationTradePlanner.TrySetTradeSettings(stations[0], false), "Закрытие рынка до вылета");
+            next = ThinkerVerification.Step(world, local: 0);
+            Check(next.Systems[0].State.Ships.Single().Work.Mission.Order.Type == EOrderType.None,
+                "Транспорт направлен к закрытому продавцу");
         }
 
         private static Recipe BatchRecipe(int turns) => new()
@@ -285,7 +443,9 @@ namespace _Project.Scripts.Editor
                 "Изменять настройки вручную можно только у игрока");
             if (player)
             {
-                Check(offers[Other].Amount == ExpectedCustomSurplus, "Настройка продажи игрока не применилась");
+                Check(StationTradePlanner.TrySetTradeSettings(station, true, Other) &&
+                    offers[Other].Amount == ExpectedCustomSurplus && !((TradeModuleState)market.State).OrdersBuy.ContainsKey(Other),
+                    "Перепродажа отменила целевой запас производства");
                 var next = ThinkerVerification.Step(new WorldSnapshot { Systems = new[] { system } }, local: 0);
                 var loaded = Reload(next.Systems[0], next.Turn);
                 var copy = loaded.Stations[0];

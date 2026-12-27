@@ -23,6 +23,7 @@ namespace _Project.Scripts.Thinker
         private Dictionary<int, ShipOrder> _assigned;
         private ShipTurnPlayback _playback;
         private int _local;
+        private IReadOnlyDictionary<int, StationTradeSettings> _trade;
         private bool _closed;
         private bool _complete;
 
@@ -94,13 +95,26 @@ namespace _Project.Scripts.Thinker
             CalculateLocal(manual);
         }
 
-        public void CloseInput() => _closed = true;
+        public void CloseInput(IReadOnlyDictionary<int, StationTradeSettings> trade = null)
+        {
+            _trade = trade;
+            _closed = true;
+        }
 
         public bool TryCompleteTurn()
         {
             if (_complete) return true;
             if (!_closed || !_worker.IsCompleted) return false;
             _worker.GetAwaiter().GetResult(); // Исключение из расчёта запрещает публикацию.
+            // Поручения выданы по N. К моменту расчёта сделки уже действуют новые условия станции.
+            if (_trade?.Count > 0)
+                foreach (var system in _target.Systems)
+                {
+                    if (system.Stations == null) continue;
+                    foreach (var station in system.Stations)
+                        if (_trade.TryGetValue(station.Uid.Id, out var settings))
+                            StationTradePlanner.ApplySettings(station, settings);
+                }
             if (!_patrolOnly)
             {
                 Settlement.Apply(_target, _plans, _index);

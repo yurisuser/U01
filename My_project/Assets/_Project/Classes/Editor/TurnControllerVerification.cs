@@ -31,7 +31,7 @@ namespace _Project.Scripts.Editor
             return local;
         }
 
-        public void CloseInput() => _closed++;
+        public void CloseInput(IReadOnlyDictionary<int, StationTradeSettings> trade = null) => _closed++;
         public bool TryCompleteTurn() => _ready;
         public void Revise(IReadOnlyDictionary<int, ShipOrder> orders) => throw new InvalidOperationException();
 
@@ -45,6 +45,7 @@ namespace _Project.Scripts.Editor
             VerifyLegacySave("StationV3.bytes", playerStation: true);
             VerifyLegacySave("StationV4.bytes", playerStation: true);
             VerifyLegacySave("StationV5.bytes", playerStation: true, docked: true);
+            VerifyLegacySave("StationV6.bytes", playerStation: true, docked: true);
             VerifyPlayerTransit();
             VerifyOrders(1);
             VerifyOrders(2);
@@ -131,6 +132,8 @@ namespace _Project.Scripts.Editor
             if (docked)
             {
                 var market = (TradeModuleState)Array.Find(station.Modules, m => m.Type == EStationModuleType.Trade).State;
+                var settings = ((TradeModuleData)Array.Find(station.Modules, m => m.Type == EStationModuleType.Trade).Data).Settings;
+                Check(settings.AllowExternalTrade && settings.Resale.Count == 0, $"Неверные настройки старого рынка из {fixture}");
                 Check(market.OrdersSell.Count == 0, "При загрузке старого рынка вернулась пустая заявка");
                 var dock = (DockModuleState)Array.Find(station.Modules, m => m.Type == EStationModuleType.Dock).State;
                 Check(dock.DockedShips.Count == 1 && dock.DockedShips[0].Uid.Id == VerificationConsts.PlayerShipId &&

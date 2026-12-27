@@ -34,6 +34,12 @@ namespace _Project.Scripts.Const
         public const int ExpectedSurplus = 300;
         public const float NewPriceMultiplier = 2f;
 
+        // Купленная и проданная партии керамики на станции без производства.
+        public const int ResalePurchase = 100;
+        public const int ResaleSale = 40;
+        public const int ResaleRemainder = 60;
+        public const string StationCard = "Assets/_Project/UI/Prefabs/ObjectData/SysObjectData_Station.uxml";
+
         // Повторная разгрузка своего сырья после заполнения склада.
         public const int ReturnCapacity = 80;
         public const int ReturnLoad = 100;

@@ -5,12 +5,69 @@ using _Project.DataAccess;
 using _Project.Items;
 using _Project.Scripts.Galaxy.Data;
 using _Project.Scripts.Stations;
+using _Project.Scripts.NPC.Fraction;
 
 namespace _Project.Scripts.Thinker
 {
     // Думатель на уровне станции выбирает направление торговли и объём заявки по каждому товару.
     public static class StationTradePlanner
     {
+        // Общий поиск видит только открытые рынки. Своя фракция сохраняет доступ к закрытому рынку.
+        public static TradeModuleState MarketFor(in Station station, Fraction visitor = null)
+        {
+            if (station.Modules == null) return null;
+            foreach (var module in station.Modules)
+            {
+                if (module?.Data is not TradeModuleData trade) continue;
+                if (trade.Settings.AllowExternalTrade || (visitor != null && station.Owner?.Id == visitor.Id))
+                    return module.State as TradeModuleState;
+                break;
+            }
+            return null;
+        }
+
+        // Пока в каталоге торгуем только обычными товарами с ценой.
+        public static bool IsTradable(ItemKey key) => TradePrice(key) > 0;
+
+        private static float TradePrice(ItemKey key) =>
+            !key.IsEmpty && key.Type == EItemType.Item && CATALOG.ItemsById != null &&
+            CATALOG.ItemsById.TryGetValue(key.Id, out var item) && !item.IsLootOnly ? item.Price : 0;
+
+        // Проверяем всю заявку до изменения склада. Повтор одного товара не даёт ему вторую долю.
+        internal static bool TryCreateSettings(in Station station, bool allowExternal, ItemKey[] goods,
+            out StationTradeSettings settings)
+        {
+            settings = null;
+            if (station.Owner?.FractionType != EFractionTypes.Player || goods == null ||
+                station.Storage == null || station.Module<TradeModuleData>() == null) return false;
+            var unique = new List<ItemKey>(goods.Length);
+            foreach (var key in goods)
+            {
+                if (!IsTradable(key)) return false;
+                if (!unique.Contains(key)) unique.Add(key);
+            }
+            settings = new StationTradeSettings(allowExternal, unique.ToArray());
+            return true;
+        }
+
+        // Для настройки станции при создании мира. В игре ввод идёт через буфер на следующий ход.
+        public static bool TrySetTradeSettings(in Station station, bool allowExternal, params ItemKey[] goods)
+        {
+            if (!TryCreateSettings(station, allowExternal, goods, out var settings)) return false;
+            ApplySettings(station, settings);
+            return true;
+        }
+
+        internal static void ApplySettings(in Station station, StationTradeSettings settings)
+        {
+            var trade = station.Module<TradeModuleData>();
+            var old = trade.Settings;
+            trade.Settings = settings;
+            if (old.SameGoods(settings)) return; // Смена доступа не затрагивает склад и заявки снабжения.
+            ConfigureGoods(station);
+            Refresh(station);
+        }
+
         // Пересчёт ассортимента после смены рецепта или комплектации. Сам груз остаётся на складе.
         internal static void ConfigureGoods(in Station station)
         {
@@ -92,7 +149,12 @@ namespace _Project.Scripts.Thinker
         private static (int Buy, int Sell) Decide(StationStorage storage, TradeModuleData trade, ItemKey key, bool consumed)
         {
             int stock = storage.GetAmount(key);
-            if (!consumed) return (0, stock);
+            if (!consumed)
+            {
+                // На перепродаже можно принять свободный объём и продать только реальный остаток.
+                int buy = trade?.Settings.Includes(key) == true ? storage.FreeFor(key) : 0;
+                return (buy, stock);
+            }
 
             int percent = IndustryTradeConstants.StockBasePercent;
             if (trade?.StockTargetPercent != null && trade.StockTargetPercent.TryGetValue(key, out int configured))
@@ -143,7 +205,7 @@ namespace _Project.Scripts.Thinker
             foreach (var key in station.Storage.AssignedGoods)
             {
                 var use = RecipeUse(station, key);
-                if (!use.Consumed && !use.Produced) continue; // Отдельно заданную перепродажу не меняем.
+                if (!use.Consumed && !use.Produced && !trade.Settings.Includes(key)) continue;
                 var amounts = Decide(station.Storage, trade, key, use.Consumed);
                 // Предыдущая заявка не задаёт цену следующей. При нулевом объёме снимаем её.
                 int sellPrice = amounts.Sell > 0 ? ResolvePrice(key, trade.PriceSellMultiplier) : 0;
@@ -160,9 +222,8 @@ namespace _Project.Scripts.Thinker
 
         private static int ResolvePrice(ItemKey key, float multiplier)
         {
-            if (CATALOG.ItemsById == null || !CATALOG.ItemsById.TryGetValue(key.Id, out var item) || item.Price <= 0f)
-                return 0;
-            return Math.Max(1, (int)MathF.Round(item.Price * multiplier));
+            float price = TradePrice(key);
+            return price > 0 ? Math.Max(1, (int)MathF.Round(price * multiplier)) : 0;
         }
     }
 }
