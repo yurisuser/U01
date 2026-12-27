@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text;
+using _Project.CONST;
 using _Project.Industry.Recipes;
 using _Project.Items;
 using _Project.Scripts.Const;
@@ -42,6 +43,7 @@ namespace _Project.Scripts.Core
         }
 
         private int I(int v) { if (Reading) return _reader.ReadInt32(); _writer.Write(v); return v; }
+        private long L(long v) { if (Reading) return _reader.ReadInt64(); _writer.Write(v); return v; }
         private double D(double v) { if (Reading) return _reader.ReadDouble(); _writer.Write(v); return v; }
         private float F(float v) { if (Reading) return _reader.ReadSingle(); _writer.Write(v); return v; }
         private bool B(bool v) { if (Reading) return _reader.ReadBoolean(); _writer.Write(v); return v; }
@@ -173,8 +175,11 @@ namespace _Project.Scripts.Core
             int group = I(from?.HomeConstellationId ?? 0);
             var color = Text(from?.Color);
             var type = (EFractionTypes)I((int)(from?.FractionType ?? default));
-            if (Reading) from = new Fraction(id, name, sector, group, color, type, _reader.ReadInt64());
-            else _writer.Write(from.Money);
+            long money = L(from?.Money ?? 0);
+            // В старых сохранениях уже назначенные линии продолжают работать.
+            float threshold = _version >= ThinkerConsts.MiningTechnologyFormat && type == EFractionTypes.Player
+                ? F(from?.MiningThreshold ?? default) : StationConsts.InitialMiningThreshold;
+            if (Reading) from = new Fraction(id, name, sector, group, color, type, money, threshold);
             _owners.Add(id, from);
             return from;
         }
@@ -329,6 +334,28 @@ namespace _Project.Scripts.Core
             station.Modules = modules.ToArray();
         }
 
+        // В прежних версиях применяем общий процент. В новых храним только настройки по отдельным товарам.
+        private Dictionary<ItemKey, int> TradeTargets(Dictionary<ItemKey, int> settings)
+        {
+            if (_version < ThinkerConsts.TradeStockFormat) return null;
+            int count = Count(settings?.Count ?? 0);
+            if (count == 0) return null;
+            if (!Reading)
+            {
+                foreach (var pair in settings) { Key(pair.Key); I(pair.Value); }
+                return settings;
+            }
+            var result = new Dictionary<ItemKey, int>();
+            for (int i = 0; i < count; i++)
+            {
+                var key = Key(default);
+                int percent = I(0);
+                if (key.IsEmpty || percent < 0 || percent > IndustryTradeConstants.FullPercent || !result.TryAdd(key, percent))
+                    throw new InvalidDataException("Недопустимый целевой запас товара");
+            }
+            return result;
+        }
+
         private StationModule Module(StationModule source, ref Station station)
         {
             if (!B(source != null)) return null;
@@ -356,7 +383,8 @@ namespace _Project.Scripts.Core
                         var trade = source?.Data as TradeModuleData;
                         definition = new TradeModuleData { PriceBuyMultiplier = F(trade?.PriceBuyMultiplier ?? 0),
                             PriceSellMultiplier = F(trade?.PriceSellMultiplier ?? 0),
-                            Resale = LegacyStation ? null : Sequence(trade?.Resale, Key) };
+                            Resale = LegacyStation ? null : Sequence(trade?.Resale, Key),
+                            StockTargetPercent = TradeTargets(trade?.StockTargetPercent) };
                         break;
                     case EStationModuleType.Industry:
                         var r = (source?.Data as IndustryModuleData)?.Recipe;

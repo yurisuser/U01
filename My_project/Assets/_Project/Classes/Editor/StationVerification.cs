@@ -3,7 +3,9 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Threading;
+using _Project.CONST;
 using _Project.DataAccess;
+using _Project.Trade;
 using _Project.Industry.Recipes;
 using _Project.Items;
 using _Project.Scripts.Core;
@@ -33,10 +35,26 @@ namespace _Project.Scripts.Editor
             CatalogPreloader.PreloadAll(forceReload: true);
             VerifyFrame();
             VerifyStorage();
-            VerifyProduction(false);
-            VerifyProduction(true);
+            foreach (bool player in new[] { false, true })
+            {
+                VerifyRawMaterialTrade(player);
+                VerifyProductionSales(player);
+                VerifyProduction(player);
+                VerifyShortage(player);
+                VerifySupply(player, BatchTurns, 0);
+                VerifySupply(player, BatchTurns, InitialDelay);
+                VerifySupply(player, ShortCycle, InitialDelay);
+                VerifyInterruption(player);
+                VerifyRecipeChange(player);
+            }
+            VerifySaleBoundary();
+            VerifyFullSupplyLoad();
             VerifyCapacity();
+            VerifyOutputLimit();
             VerifyParallelExtraction();
+            VerifySharedMine(iceFirst: false);
+            VerifySharedMine(iceFirst: true);
+            VerifyMiningTechnology();
             VerifyChain();
             UnityEngine.Debug.Log("STATION_VERIFICATION_PASS");
         }
@@ -114,26 +132,316 @@ namespace _Project.Scripts.Editor
                 loaded.Stations[0].Cargo.GetAmount(Ore) == 1050, "Груз и лимиты после загрузки");
         }
 
+        private static Recipe BatchRecipe(int turns) => new()
+        {
+            Type = ERecipeType.Manufacturing, CycleTurns = turns,
+            Inputs = new[] { new ItemStack(Ore, BatchOre), new ItemStack(Ice, BatchIce) },
+            Outputs = new[] { new ItemStack(Ceramic, 1) }
+        };
+
+        // Фабрика сама не добывает ни минералы, ни лёд. На входе одновременно есть дефицит и избыток.
+        private static void VerifyRawMaterialTrade(bool player)
+        {
+            var trade = Module(EStationModuleType.Trade);
+            var station = Port(1, player, trade, Store(ECargoType.Solid, TradeCapacity), Module(EStationModuleType.Industry));
+            var recipe = CATALOG.Recipes.Single(r => r.Key == "manufacture_ceramics");
+            Check(StationIndustry.TryAssignRecipe(station, LineSlot(station), recipe) &&
+                station.Storage.Limit(Ore) == TradeLimit && station.Storage.Limit(Ice) == TradeLimit,
+                "Лимиты сырья для керамики");
+            var system = new StarSys { Stations = new[] { station } };
+            station.Cargo.Add(Ore, LowerBoundary);
+            station.Cargo.Add(Ice, TradeStock);
+            StationTradePlanner.Refresh(system);
+            var market = (TradeModuleState)trade.State;
+            Check(!market.OrdersBuy.ContainsKey(Ore) && market.OrdersSell[Ice].Amount == ExpectedSurplus,
+                "На нижней границе рано закупать минералы, избыток льда должен быть доступен к продаже");
+
+            // Выпуск партии за один расчёт меняет обе заявки по фактическим остаткам.
+            var world = new WorldSnapshot { Systems = new[] { system } };
+            for (int i = 0; i < recipe.CycleTurns; i++)
+                world = ThinkerVerification.Step(world, local: 0);
+            system = world.Systems[0];
+            station = system.Stations[0];
+            market = (TradeModuleState)Array.Find(station.Modules, m => m.Type == EStationModuleType.Trade).State;
+            int oreUsed = recipe.Inputs.Single(i => i.Key == Ore).Quantity;
+            int iceUsed = recipe.Inputs.Single(i => i.Key == Ice).Quantity;
+            Check(market.OrdersBuy[Ore].Amount == TradeTarget - LowerBoundary + oreUsed &&
+                market.OrdersSell[Ore].Amount == 0 && !market.OrdersBuy.ContainsKey(Ice) &&
+                market.OrdersSell[Ice].Amount == ExpectedSurplus - iceUsed &&
+                market.OrdersSell[Ceramic].Amount == recipe.Outputs.Single().Quantity,
+                "Думатель не обновил спрос и предложение после выпуска керамики");
+
+            station.Cargo.Add(Ore, TradeStock - station.Cargo.GetAmount(Ore));
+            station.Cargo.Remove(Ice, station.Cargo.GetAmount(Ice) - UpperBoundary);
+            StationTradePlanner.Refresh(system);
+            Check(!market.OrdersBuy.ContainsKey(Ore) && market.OrdersSell[Ore].Amount == ExpectedSurplus &&
+                !market.OrdersBuy.ContainsKey(Ice) && market.OrdersSell[Ice].Amount == 0,
+                "После поставки минералов и вывоза льда остались прежние заявки");
+
+            // При смене рецепта минералы остаются на складе, но больше не участвуют в торговле этой линии.
+            var replacement = new Recipe { Type = ERecipeType.Manufacturing, CycleTurns = ShortCycle,
+                Inputs = new[] { new ItemStack(Ice, 1) }, Outputs = new[] { new ItemStack(Ceramic, 1) } };
+            Check(StationIndustry.TryAssignRecipe(station, LineSlot(station), replacement), "Замена рецепта фабрики");
+            StationTradePlanner.Refresh(system);
+            Check(!market.OrdersSell.ContainsKey(Ore) && !market.OrdersBuy.ContainsKey(Ore) &&
+                station.Cargo.GetAmount(Ore) == TradeStock, "Смена рецепта оставила заявку на исключённый товар");
+        }
+
+        // Две линии делят склад на три товара. Промежуточный продукт потребляет вторая линия.
+        private static void SetProductionChain(Station station)
+        {
+            var first = new Recipe { Type = ERecipeType.Manufacturing, CycleTurns = ShortCycle,
+                Inputs = new[] { new ItemStack(Ore, 1) }, Outputs = new[] { new ItemStack(Other, 1) } };
+            var second = new Recipe { Type = ERecipeType.Manufacturing, CycleTurns = ShortCycle,
+                Inputs = new[] { new ItemStack(Other, 1) }, Outputs = new[] { new ItemStack(Ceramic, 1) } };
+            Check(StationIndustry.TryAssignRecipe(station, LineSlot(station), first) &&
+                StationIndustry.TryAssignRecipe(station, Array.FindLastIndex(station.Modules, m => m.Data is IndustryModuleData), second) &&
+                station.Storage.Limit(Other) == TradeLimit, "Лимит промежуточного товара");
+        }
+
+        private static void VerifyProductionSales(bool player)
+        {
+            var market = Module(EStationModuleType.Trade);
+            var station = Port(1, player, market, Store(ECargoType.Solid, TradeCapacity),
+                Module(EStationModuleType.Industry), Module(EStationModuleType.Industry));
+            SetProductionChain(station);
+            var system = new StarSys { Stations = new[] { station } };
+            var offers = ((TradeModuleState)market.State).OrdersSell;
+            // Проверяем переход между спросом и продажей в обе стороны, включая точные границы.
+            void CheckTrade(int stock, int buy, int sell)
+            {
+                int previous = station.Cargo.GetAmount(Other);
+                if (previous > stock) station.Cargo.Remove(Other, previous - stock);
+                if (previous < stock) station.Cargo.Add(Other, stock - previous);
+                StationTradePlanner.Refresh(system);
+                var orders = (TradeModuleState)market.State;
+                orders.OrdersBuy.TryGetValue(Other, out var demand);
+                orders.OrdersSell.TryGetValue(Other, out var offer);
+                Check(demand.Amount == buy && offer.Amount == sell &&
+                    SearchTradeService.TryFindBestBuyerInSystem(system, Other, out _) == (buy > 0) &&
+                    SearchTradeService.TryFindBestSellerInSystem(system, Other, out _) == (sell > 0),
+                    $"Неверные заявки при запасе {stock} (покупка {demand.Amount}, продажа {offer.Amount})");
+            }
+
+            CheckTrade(0, TradeTarget, 0);
+            CheckTrade(LowerBoundary - 1, TradeTarget - LowerBoundary + 1, 0);
+            CheckTrade(LowerBoundary, 0, 0);
+            CheckTrade(TradeTarget, 0, 0);
+            CheckTrade(UpperBoundary, 0, 0);
+            CheckTrade(UpperBoundary + 1, 0, UpperBoundary + 1 - TradeTarget);
+            CheckTrade(TradeLimit, 0, TradeLimit - TradeTarget);
+            CheckTrade(0, TradeTarget, 0);
+            CheckTrade(TradeStock, 0, ExpectedSurplus);
+            station.Cargo.Add(Ceramic, CeramicStock);
+            StationTradePlanner.Refresh(system);
+            Check(offers[Other].Amount == ExpectedSurplus && offers[Ceramic].Amount == CeramicStock &&
+                SearchTradeService.TryFindBestSellerInSystem(system, Other, out _),
+                "Порог должен действовать только для промежуточной продукции");
+
+            Check(StationTradePlanner.TrySetStockTargetPercent(station, Other, CustomStockPercent) == player,
+                "Изменять настройки вручную можно только у игрока");
+            if (player)
+            {
+                Check(offers[Other].Amount == ExpectedCustomSurplus, "Настройка продажи игрока не применилась");
+                var next = ThinkerVerification.Step(new WorldSnapshot { Systems = new[] { system } }, local: 0);
+                var loaded = Reload(next.Systems[0], next.Turn);
+                var copy = loaded.Stations[0];
+                StationTradePlanner.Refresh(loaded);
+                var savedMarket = Array.Find(copy.Modules, m => m.Type == EStationModuleType.Trade);
+                Check(((TradeModuleState)savedMarket.State).OrdersSell[Other].Amount == ExpectedCustomSurplus - 1,
+                    "После выпуска партии и загрузки потеряна настройка продажи");
+                Check(StationTradePlanner.TrySetStockTargetPercent(station, Other, 0) &&
+                    offers[Other].Amount == TradeStock, "Нулевая цель");
+                StationTradePlanner.Refresh(next.Systems[0]);
+                var nextMarket = Array.Find(next.Systems[0].Stations[0].Modules, m => m.Type == EStationModuleType.Trade);
+                Check(((TradeModuleState)nextMarket.State).OrdersSell[Other].Amount == ExpectedCustomSurplus - 1,
+                    "Изменение настройки затронуло другой снимок");
+                Check(StationTradePlanner.TrySetStockTargetPercent(station, Other,
+                    IndustryTradeConstants.FullPercent) && offers[Other].Amount == 0, "Цель на весь лимит товара");
+                Check(StationTradePlanner.TrySetStockTargetPercent(station, Other,
+                    IndustryTradeConstants.StockBasePercent), "Возврат к стандартной цели");
+
+                // Увеличили лимит на одну единицу. При нечётном лимите округляем в пользу производства.
+                var parts = (StationModule[])station.Modules.Clone();
+                int store = Array.FindIndex(parts, m => m.Type == Storage);
+                parts[store] = Store(ECargoType.Solid, TradeCapacity + TradeGoodsCount);
+                Check(TryRefit(ref system, 0, parts), "Расширение склада");
+                StationTradePlanner.Refresh(system);
+                Check(station.Storage.Limit(Other) == TradeLimit + 1 && offers[Other].Amount == ExpectedSurplus - 1,
+                    "Цель не пересчитана после расширения склада");
+                parts[store] = Store(ECargoType.Solid, TradeCapacity);
+                Check(TryRefit(ref system, 0, parts), "Восстановление исходного склада");
+            }
+
+            station.Cargo.Remove(Other, ExpectedSurplus);
+            StationTradePlanner.Refresh(system);
+            Check(offers[Other].Amount == 0 && !SearchTradeService.TryFindBestSellerInSystem(system, Other, out _),
+                "При достижении цели станция осталась в поиске продавцов");
+            StationTickService.TickTurn(system, 1);
+            StationTradePlanner.Refresh(system);
+            Check(station.Cargo.GetAmount(Other) == TradeTarget - 1 && offers[Other].Amount == 0 &&
+                offers[Ceramic].Amount == CeramicStock + 1, "Торговый порог заблокировал собственное производство");
+        }
+
+        // Старое предложение на весь запас. К моменту покупки завод уже сам потребляет этот товар.
+        private static void VerifySaleBoundary()
+        {
+            foreach (int stock in new[] { UpperBoundary, UpperBoundary + 1 })
+            {
+                var world = ThinkerVerification.World(stock);
+                ref var system = ref world.Systems[0];
+                var parts = new List<StationModule>(system.Stations[0].Modules)
+                    { Module(EStationModuleType.Industry), Module(EStationModuleType.Industry) };
+                parts[parts.FindIndex(m => m.Type == Storage)] = Store(ECargoType.Solid, TradeCapacity);
+                Check(TryRefit(ref system, 0, parts.ToArray()), "Установка линий у продавца");
+                SetProductionChain(system.Stations[0]);
+                var next = ThinkerVerification.Step(world, local: 0);
+                var seller = next.Systems[0].Stations[0];
+                var dock = (DockModuleState)Array.Find(seller.Modules, m => m.Type == Dock).State;
+                var ship = dock.DockedShips.Single();
+                int sold = stock > UpperBoundary ? VerificationConsts.DeliveryQuantity : 0;
+                int available = stock > UpperBoundary ? stock - TradeTarget : 0;
+                Check(ship.Work.Mission.Command.Available == available && ship.Cargo.GetAmount(Other) == sold &&
+                    seller.Cargo.GetAmount(Other) == stock - sold - 1 &&
+                    seller.Cargo.GetAmount(Ceramic) == 1, "Сделка прошла внутри допуска или списала неполную партию");
+            }
+        }
+
+        // До цели не хватает 101 единицы, но транспорт должен привезти всю партию в 200.
+        private static void VerifyFullSupplyLoad()
+        {
+            var world = ThinkerVerification.World(FullSupplyLoad);
+            int start = world.Turn;
+            ref var system = ref world.Systems[0];
+            var parts = new List<StationModule>(system.Stations[1].Modules)
+                { Module(EStationModuleType.Industry), Module(EStationModuleType.Industry) };
+            parts[parts.FindIndex(m => m.Type == Storage)] = Store(ECargoType.Solid, TradeCapacity);
+            Check(TryRefit(ref system, 1, parts.ToArray()), "Установка линий получателя");
+            var home = system.Stations[1];
+            SetProductionChain(home);
+            home.Cargo.Add(Other, LowerBoundary - 1);
+            StationTradePlanner.Refresh(system);
+            var ship = system.State.Ships[0];
+            ship.Cargo.Capacity = FullSupplyLoad;
+            ship.Owner.Money = FullSupplyLoad * VerificationConsts.SalePrice;
+            ship.Work = new ShipWork { SupervisorId = home.Uid.Id, Behavior = EShipBehavior.Supply };
+
+            world = ThinkerVerification.Step(world, local: 0);
+            var dock = (DockModuleState)Array.Find(world.Systems[0].Stations[0].Modules, m => m.Type == Dock).State;
+            Check(dock.DockedShips.Single().Cargo.GetAmount(Other) == FullSupplyLoad,
+                "Размер закупки урезан до недостачи на складе");
+            while (world.Turn < VerificationConsts.DeliveryTurn) world = ThinkerVerification.Step(world, local: 0);
+            home = world.Systems[0].Stations[1];
+            var market = (TradeModuleState)Array.Find(home.Modules, m => m.Type == EStationModuleType.Trade).State;
+            Check(home.Cargo.GetAmount(Other) == LowerBoundary - 1 + FullSupplyLoad - (world.Turn - start) &&
+                !market.OrdersBuy.ContainsKey(Other) && market.OrdersSell[Other].Amount == 0,
+                "Загрузка, расход производством или снятие спроса после полного рейса");
+        }
+
+        private static void VerifyShortage(bool player)
+        {
+            foreach (var (ore, ice) in new[] { (0, 0), (0, BatchIce), (BatchOre, 0),
+                (BatchOre - 1, BatchIce), (BatchOre, BatchIce - 1) })
+            {
+                var station = Port(1, player, Module(EStationModuleType.Industry), Module(Storage));
+                var system = new StarSys { Stations = new[] { station } };
+                int slot = LineSlot(station);
+                Check(StationIndustry.TryAssignRecipe(station, slot, BatchRecipe(BatchTurns)), "Рецепт перед простоем");
+                if (ore > 0) station.Cargo.Add(Ore, ore);
+                if (ice > 0) station.Cargo.Add(Ice, ice);
+                int turn = 0;
+                Advance(system, ref turn, ShortageTurns);
+                Check(Line(station, slot).ProductionProgressTurns == 0 && station.Cargo.GetAmount(Ceramic) == 0 &&
+                    station.Cargo.GetAmount(Ore) == ore && station.Cargo.GetAmount(Ice) == ice,
+                    $"Производство при нехватке сырья (минералы {ore}, лёд {ice})");
+            }
+        }
+
+        // Доставка до расчёта хода должна возобновить работу без выпуска за дни простоя.
+        private static void VerifySupply(bool player, int cycle, int delay)
+        {
+            var station = Port(1, player, Module(EStationModuleType.Industry), Module(Storage));
+            var system = new StarSys { Stations = new[] { station } };
+            int slot = LineSlot(station);
+            Check(StationIndustry.TryAssignRecipe(station, slot, BatchRecipe(cycle)), "Назначение рецепта фабрики");
+            int turn = 0;
+            station.Cargo.Add(Ore, SupplyBatches * BatchOre);
+            Advance(system, ref turn, delay);
+            Check(Line(station, slot).ProductionProgressTurns == 0 && station.Cargo.Used == SupplyBatches * BatchOre,
+                "Прогресс или списание до поставки льда");
+            station.Cargo.Add(Ice, SupplyBatches * BatchIce);
+            for (int batch = 1; batch <= SupplyBatches; batch++)
+            {
+                Advance(system, ref turn, cycle - 1);
+                Check(station.Cargo.GetAmount(Ceramic) == batch - 1, $"Ранний выпуск на ходу {turn}");
+                StationTickService.TickTurn(system, ++turn);
+                int left = SupplyBatches - batch;
+                Check(station.Cargo.GetAmount(Ceramic) == batch && station.Cargo.GetAmount(Ore) == left * BatchOre &&
+                    station.Cargo.GetAmount(Ice) == left * BatchIce, $"Неверный остаток после выпуска на ходу {turn}");
+            }
+        }
+
+        private static void VerifyInterruption(bool player)
+        {
+            var station = Port(1, player, Module(EStationModuleType.Industry), Module(Storage));
+            var system = new StarSys { Stations = new[] { station } };
+            int slot = LineSlot(station);
+            Check(StationIndustry.TryAssignRecipe(station, slot, BatchRecipe(BatchTurns)), "Назначение рецепта перед простоем");
+            int turn = 0;
+            station.Cargo.Add(Ore, BatchOre);
+            station.Cargo.Add(Ice, BatchIce);
+            Advance(system, ref turn, TurnsBeforeInterruption);
+            station.Cargo.Remove(Ice, BatchIce);
+            Advance(system, ref turn, InterruptionTurns);
+            system = Reload(system, turn);
+            station = system.Stations[0];
+            Check(Line(station, slot).ProductionProgressTurns == TurnsBeforeInterruption &&
+                station.Cargo.GetAmount(Ore) == BatchOre, "Изменился прогресс во время простоя или загрузки");
+            station.Cargo.Add(Ice, BatchIce);
+            Advance(system, ref turn, BatchTurns - TurnsBeforeInterruption - 1);
+            Check(station.Cargo.GetAmount(Ceramic) == 0, "Ранний выпуск прерванной партии");
+            StationTickService.TickTurn(system, ++turn);
+            Check(station.Cargo.Used == 1 && station.Cargo.GetAmount(Ceramic) == 1 &&
+                Line(station, slot).ProductionProgressTurns == 0, $"Потеря или повтор партии на ходу {turn}");
+        }
+
+        private static void VerifyRecipeChange(bool player)
+        {
+            var station = Port(1, player, Module(EStationModuleType.Industry), Module(EStationModuleType.Industry), Module(Storage));
+            var system = new StarSys { Stations = new[] { station } };
+            int first = LineSlot(station);
+            int second = Array.FindLastIndex(station.Modules, m => m.Data is IndustryModuleData);
+            var original = BatchRecipe(BatchTurns);
+            var replacement = BatchRecipe(FactoryCycle);
+            Check(StationIndustry.TryAssignRecipe(station, first, original) &&
+                StationIndustry.TryAssignRecipe(station, second, original), "Назначение двух одинаковых рецептов");
+            station.Cargo.Add(Ore, BatchOre * 2);
+            station.Cargo.Add(Ice, BatchIce * 2);
+            int turn = 0;
+            Advance(system, ref turn, BatchTurns - 1);
+            Check(StationIndustry.TryAssignRecipe(station, first, replacement), "Замена рецепта первой линии");
+            StationTickService.TickTurn(system, ++turn);
+            Check(Line(station, first).ProductionProgressTurns == 1 && Line(station, second).ProductionProgressTurns == 0 &&
+                station.Cargo.GetAmount(Ceramic) == 1 && station.Cargo.GetAmount(Ore) == BatchOre &&
+                station.Cargo.GetAmount(Ice) == BatchIce, "Замена рецепта затронула вторую линию или списала сырьё");
+            Advance(system, ref turn, replacement.CycleTurns - 1);
+            Check(station.Cargo.Used == 2 && station.Cargo.GetAmount(Ceramic) == 2 &&
+                Line(station, first).ProductionProgressTurns == 0, "Новый рецепт не прошёл полный цикл");
+        }
+
         private static void VerifyProduction(bool player)
         {
             var station = Port(1, player, Module(EStationModuleType.Industry), Module(EStationModuleType.Industry), Module(Storage));
             var system = new StarSys { Stations = new[] { station } };
             int first = LineSlot(station);
             int second = Array.FindLastIndex(station.Modules, m => m.Data is IndustryModuleData);
-            var recipe = new Recipe { Type = ERecipeType.Manufacturing, CycleTurns = BatchTurns,
-                Inputs = new[] { new ItemStack(Ore, BatchOre), new ItemStack(Ice, BatchIce) },
-                Outputs = new[] { new ItemStack(Ceramic, 1) } };
+            var recipe = BatchRecipe(BatchTurns);
             Check(first != second && StationIndustry.TryAssignRecipe(station, first, recipe) &&
                 StationIndustry.TryAssignRecipe(station, second, recipe), "Рецепт на двух линиях");
 
             int turn = 0;
-            station.Cargo.Add(Ore, BatchOre - 1);
+            station.Cargo.Add(Ore, BatchOre);
             station.Cargo.Add(Ice, BatchIce);
-            int initialStock = station.Cargo.Used;
-            Advance(system, ref turn, ShortageTurns);
-            Check(Line(station, first).ProductionProgressTurns == 0 && station.Cargo.Used == initialStock,
-                "Простой засчитан в цикл");
-            station.Cargo.Add(Ore, 1);
             Advance(system, ref turn, BatchTurns);
             Check(station.Cargo.GetAmount(Ceramic) == 1 && Line(station, second).ProductionProgressTurns == BatchTurns - 1,
                 "Общее сырьё");
@@ -147,8 +455,12 @@ namespace _Project.Scripts.Editor
             StationTickService.TickTurn(system, turn); // повтор того же хода
             Check(station.Cargo.Used == 2 && Line(station, first).ProductionProgressTurns == 1 &&
                 Line(station, second).ProductionProgressTurns == 0, "Возобновление после загрузки");
-            Check(StationIndustry.TryAssignRecipe(station, first, CATALOG.Recipes.Single(r => r.Key == "manufacture_ceramics"))
-                && Line(station, first).ProductionProgressTurns == 0, "Смена рецепта");
+            int expected = station.Cargo.GetAmount(Ceramic) + 2; // По одной партии с каждой линии.
+            station.Cargo.Add(Ore, BatchOre * 2);
+            station.Cargo.Add(Ice, BatchIce * 2);
+            Advance(system, ref turn, BatchTurns);
+            Check(station.Cargo.GetAmount(Ceramic) == expected && station.Cargo.Used == expected,
+                "Две линии не израсходовали сырьё на две партии");
         }
 
         private static void Advance(StarSys system, ref int turn, int turns)
@@ -170,6 +482,9 @@ namespace _Project.Scripts.Editor
             Advance(system, ref turn, BlockedTurns);
             Check(station.Cargo.Used == FactoryOre + FactoryOther && Line(station, slot).ProductionProgressTurns == FactoryCycle,
                 "Партия без места");
+            system = Reload(system, turn);
+            station = system.Stations[0];
+            Check(Line(station, slot).ProductionProgressTurns == FactoryCycle, "Загрузка потеряла готовую партию");
             int missingSpace = station.Cargo.Used + FactoryOutput - FactoryInput - FactoryCapacity;
             station.Cargo.Remove(Other, missingSpace);
             StationTickService.TickTurn(system, ++turn);
@@ -189,6 +504,35 @@ namespace _Project.Scripts.Editor
             StationTickService.TickTurn(system, ++turn);
             Check(station.Cargo.GetAmount(Ore) == 120 && station.Cargo.GetAmount(Ceramic) == 110 &&
                 station.Cargo.GetAmount(liquid) == 10, "Выпуск смешанной партии");
+        }
+
+        private static void VerifyOutputLimit()
+        {
+            var station = Port(1, true, Module(EStationModuleType.Industry), Store(ECargoType.Solid, FactoryCapacity));
+            var system = new StarSys { Stations = new[] { station } };
+            int slot = LineSlot(station);
+            var recipe = new Recipe { Type = ERecipeType.Manufacturing, CycleTurns = FactoryCycle,
+                Inputs = new[] { new ItemStack(Ore, FactoryInput) }, Outputs = new[] { new ItemStack(Ceramic, FactoryOutput) } };
+            Check(StationIndustry.TryAssignRecipe(station, slot, recipe), "Настройка лимита выпуска");
+
+            void Limit(int quantity)
+            {
+                double share = (double)quantity / FactoryCapacity;
+                Check(station.SetShares(ECargoType.Solid, new Dictionary<ItemKey, double>
+                    { [Ore] = 1 - share, [Ceramic] = share }) && station.Storage.Limit(Ceramic) == quantity,
+                    "Лимит выпуска не применился");
+            }
+
+            station.Cargo.Add(Ore, FactoryInput);
+            Limit(RestrictedOutput);
+            int turn = 0;
+            Advance(system, ref turn, BlockedTurns);
+            Check(station.Cargo.GetAmount(Ore) == FactoryInput && station.Cargo.GetAmount(Ceramic) == 0 &&
+                Line(station, slot).ProductionProgressTurns == FactoryCycle, "Выпуск сверх лимита");
+            Limit(FactoryOutput);
+            StationTickService.TickTurn(system, ++turn);
+            Check(station.Cargo.GetAmount(Ore) == 0 && station.Cargo.GetAmount(Ceramic) == FactoryOutput &&
+                Line(station, slot).ProductionProgressTurns == 0, "Выпуск задержанной партии после изменения лимита");
         }
 
         private static void VerifyParallelExtraction()
@@ -218,20 +562,110 @@ namespace _Project.Scripts.Editor
             Check(station.Cargo.GetAmount(Ore) == MineCapacity, "Добыча не возобновилась");
         }
 
+        // Вывозим только лёд. Порядок обхода модулей не должен влиять на распределение склада.
+        private static void VerifySharedMine(bool iceFirst)
+        {
+            var station = Port(1, false, Store(ECargoType.Solid, SharedMineCapacity),
+                Mine(ECargoType.Solid), Mine(ECargoType.Solid));
+            var system = new StarSys
+            {
+                Stations = new[] { station },
+                PlanetSysArr = new[] { new PlanetSys { Planet = new Planet { ResourceDeposits = new[]
+                {
+                    new ResourceDeposit { ResourceId = Ore.Id, DepositId = OreDeposit, ResourcePurity = 1f },
+                    new ResourceDeposit { ResourceId = Ice.Id, DepositId = IceDeposit, ResourcePurity = 1f }
+                } } } }
+            };
+            int first = LineSlot(station);
+            int last = Array.FindLastIndex(station.Modules, m => m.Data is IndustryModuleData);
+            int oreSlot = iceFirst ? last : first, iceSlot = iceFirst ? first : last;
+            var ore = new Recipe { Type = ERecipeType.Extraction, CycleTurns = ShortCycle,
+                Outputs = new[] { new ItemStack(Ore, MineOutput) } };
+            var ice = new Recipe { Type = ERecipeType.Extraction, CycleTurns = ShortCycle,
+                Outputs = new[] { new ItemStack(Ice, MineOutput) } };
+            Check(StationIndustry.TryBind(system, 0, 0) &&
+                StationIndustry.TryAssignMine(system, 0, oreSlot, ore, OreDeposit) &&
+                StationIndustry.TryAssignMine(system, 0, iceSlot, ice, IceDeposit) &&
+                station.Storage.Limit(Ore) == SharedMineCapacity / 2 && station.Storage.Limit(Ice) == SharedMineCapacity / 2,
+                "Два ресурса не разделили склад поровну");
+            int collected = 0;
+            for (int turn = 1; turn <= CollectionTurns; turn++)
+            {
+                if (turn > 1)
+                {
+                    Check(station.Cargo.GetAmount(Ice) == MineOutput, $"Нет партии льда перед ходом {turn}");
+                    station.Cargo.Remove(Ice, MineOutput);
+                    collected += MineOutput;
+                }
+                StationTickService.TickTurn(system, turn);
+                if (turn != CollectionTurns / 2) continue;
+                system = Reload(system, turn);
+                station = system.Stations[0];
+                Check(!StationIndustry.TryAssignMine(system, 0, oreSlot, ice, IceDeposit), "Смена ресурса на линии NPC");
+            }
+            Check(collected == ExpectedCollected && station.Cargo.GetAmount(Ore) == SharedMineCapacity / 2 &&
+                station.Cargo.GetAmount(Ice) == MineOutput && Line(station, oreSlot).DepositId == OreDeposit &&
+                Line(station, iceSlot).DepositId == IceDeposit, $"Потеря назначения или груза (лёд первым — {iceFirst})");
+        }
+
         private static int LineSlot(Station station) =>
             Array.FindIndex(station.Modules, m => m.Data is IndustryModuleData);
+
+        private static PlanetSys MiningSite() => new()
+        {
+            Planet = new Planet { ResourceDeposits = new[] { new ResourceDeposit
+                { DepositId = OreDeposit, ResourceId = Ore.Id, ResourcePurity = OrePurity,
+                    Availability = StationConsts.InitialMiningThreshold } } },
+            Moons = new[] { new Moon { ResourceDeposits = new[] { new ResourceDeposit
+                { DepositId = IceDeposit, ResourceId = Ice.Id, ResourcePurity = IcePurity,
+                    Availability = DifficultDepositAvailability } } } }
+        };
+
+        // Две станции одного игрока. Улучшение на следующем ходу открывает лёд и сохраняет прогресс добычи руды.
+        private static void VerifyMiningTechnology()
+        {
+            var system = new StarSys
+            {
+                PlanetSysArr = new[] { MiningSite() },
+                Stations = new[] { Port(1, true, Module(Storage), Mine(ECargoType.Solid)),
+                    Port(2, true, Module(Storage), Mine(ECargoType.Solid)) }
+            };
+            var ports = system.Stations;
+            var owner = ports[PlanetStation].Owner;
+            ports[MoonStation].Owner = owner;
+            int oreSlot = LineSlot(ports[PlanetStation]);
+            int iceSlot = LineSlot(ports[MoonStation]);
+            var ore = CATALOG.Recipes.Single(r => r.Key == "extract_minerals");
+            var ice = CATALOG.Recipes.Single(r => r.Key == "extract_ice");
+            Check(StationIndustry.TryBind(system, PlanetStation, 0) && StationIndustry.TryBind(system, MoonStation, 0, 0) &&
+                StationIndustry.TryAssignMine(system, PlanetStation, oreSlot, ore, OreDeposit),
+                "Месторождение на границе доступности закрыто");
+            Check(!StationIndustry.TryAssignMine(system, MoonStation, iceSlot, ice, IceDeposit) &&
+                Line(ports[MoonStation], iceSlot).DepositId == 0, "Лёд доступен до улучшения технологии");
+
+            var next = ThinkerVerification.Step(new WorldSnapshot { Systems = new[] { system } }, local: 0);
+            var upgraded = next.Systems[0].Stations[PlanetStation].Owner;
+            Check(upgraded.TryLowerMiningThreshold(DifficultDepositAvailability) &&
+                !upgraded.TryLowerMiningThreshold(StationConsts.InitialMiningThreshold) &&
+                next.Systems[0].Stations[MoonStation].Owner == upgraded &&
+                owner.MiningThreshold == StationConsts.InitialMiningThreshold, "Технология нарушила границы снимка или фракции");
+
+            next = ThinkerVerification.Step(next, local: 0);
+            system = Reload(next.Systems[0], next.Turn);
+            ports = system.Stations;
+            Check(ports[PlanetStation].Owner == ports[MoonStation].Owner &&
+                ports[MoonStation].Owner.MiningThreshold == DifficultDepositAvailability &&
+                StationIndustry.TryAssignMine(system, MoonStation, iceSlot, ice, IceDeposit),
+                "После смены хода и загрузки потеряна технология добычи льда");
+            Check(Line(ports[PlanetStation], oreSlot).ProductionProgressTurns == next.Turn,
+                "Улучшение технологии сбросило работающую линию");
+        }
 
         private static void VerifyChain()
         {
             var system = new StarSys
             {
-                PlanetSysArr = new[] { new PlanetSys
-                {
-                    Planet = new Planet { ResourceDeposits = new[] { new ResourceDeposit
-                        { DepositId = OreDeposit, ResourceId = Ore.Id, ResourcePurity = OrePurity, Availability = OreAvailability } } },
-                    Moons = new[] { new Moon { ResourceDeposits = new[] { new ResourceDeposit
-                        { DepositId = IceDeposit, ResourceId = Ice.Id, ResourcePurity = IcePurity } } } }
-                } },
+                PlanetSysArr = new[] { MiningSite() },
                 Stations = new[] { Port(1, true, Module(Storage), Module(EStationModuleType.Trade), Mine(ECargoType.Solid)),
                     Port(2, false, Module(Storage), Module(EStationModuleType.Trade), Mine(ECargoType.Solid)),
                     Port(3, false, Module(Storage), Module(EStationModuleType.Trade), Module(EStationModuleType.Industry)), Port(4, false, Module(Storage), Module(EStationModuleType.Trade)) }
@@ -244,8 +678,7 @@ namespace _Project.Scripts.Editor
             int oreSlot = LineSlot(system.Stations[PlanetStation]);
             int iceSlot = LineSlot(system.Stations[MoonStation]);
             var plant = system.Stations[Factory];
-            Check(!StationIndustry.TryAssignMine(system, PlanetStation, oreSlot, ore, OreDeposit, a => a < LowerTechnology) &&
-                StationIndustry.TryAssignMine(system, PlanetStation, oreSlot, ore, OreDeposit, a => a < HigherTechnology) &&
+            Check(StationIndustry.TryAssignMine(system, PlanetStation, oreSlot, ore, OreDeposit) &&
                 StationIndustry.TryAssignMine(system, MoonStation, iceSlot, ice, IceDeposit) &&
                 StationIndustry.TryAssignRecipe(plant, LineSlot(plant), recipe), "Назначение линий");
 
@@ -258,14 +691,32 @@ namespace _Project.Scripts.Editor
                 "Орбита и ранее заданный рецепт после загрузки");
             int remaining = ExtractionCycles * ore.CycleTurns - turn;
             Advance(system, ref turn, remaining);
-            Check(ports[PlanetStation].Cargo.Used == 5 && ports[MoonStation].Cargo.Used == 8, "Чистота и дробный выход");
+            Check(ports[PlanetStation].Cargo.GetAmount(Ore) == InitialOreYield &&
+                ports[MoonStation].Cargo.GetAmount(Ice) == InitialIceYield, "Чистота и дробный выход");
 
-            // Перевозка в этом примере выполняется только проверкой.
-            Transfer(ports[PlanetStation], ports[Factory], Ore, recipe.Inputs.Single(i => i.Key == Ore).Quantity);
-            Transfer(ports[MoonStation], ports[Factory], Ice, recipe.Inputs.Single(i => i.Key == Ice).Quantity);
-            Advance(system, ref turn, recipe.CycleTurns);
-            Transfer(ports[Factory], ports[Buyer], Ceramic, 1);
-            Check(ports[Factory].Cargo.Used == 0 && ports[Buyer].Cargo.GetAmount(Ceramic) == 1, "Цепочка керамики");
+            // Перевозку пока выполняет тест. Выпуск партии проходит через обычный расчёт N → N+1.
+            var world = new WorldSnapshot { Turn = turn, Systems = new[] { system } };
+            int orePerBatch = recipe.Inputs.Single(i => i.Key == Ore).Quantity;
+            int icePerBatch = recipe.Inputs.Single(i => i.Key == Ice).Quantity;
+            for (int batch = 1; batch <= SupplyBatches; batch++)
+            {
+                Transfer(ports[PlanetStation], ports[Factory], Ore, orePerBatch);
+                Transfer(ports[MoonStation], ports[Factory], Ice, icePerBatch);
+                for (int step = 0; step < recipe.CycleTurns; step++)
+                {
+                    var before = ports[Factory].Cargo;
+                    world = ThinkerVerification.Step(world, local: 0);
+                    ports = world.Systems[0].Stations;
+                    Check(before.GetAmount(Ore) == orePerBatch && before.GetAmount(Ice) == icePerBatch &&
+                        before.GetAmount(Ceramic) == 0, $"Расчёт изменил предыдущий снимок на ходу {world.Turn}");
+                }
+                Transfer(ports[Factory], ports[Buyer], Ceramic, 1);
+                Check(ports[Factory].Cargo.Used == 0 && ports[Buyer].Cargo.GetAmount(Ceramic) == batch,
+                    $"Неверный выпуск керамики на ходу {world.Turn}");
+            }
+            Check(ports[PlanetStation].Cargo.GetAmount(Ore) == RemainingOre &&
+                ports[MoonStation].Cargo.GetAmount(Ice) == RemainingIce,
+                "Неверные остатки минералов и льда после трёх поставок");
         }
 
         private static void Transfer(Station source, Station destination, ItemKey key, int amount)

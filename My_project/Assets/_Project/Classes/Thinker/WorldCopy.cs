@@ -48,14 +48,14 @@ namespace _Project.Scripts.Thinker
             _pool.Clear();
         }
 
-        // Один и тот же счёт нужен всем кораблям и станциям собственника в пределах снимка.
+        // В пределах снимка счёт и технологии общие для всех объектов фракции.
         private Fraction Owner(Fraction from)
         {
             if (from == null) return null;
             if (!_owners.TryGetValue(from, out var copy))
             {
                 copy = new Fraction(from.Id, from.Name, from.HomeSector, from.HomeConstellationId,
-                    from.Color, from.FractionType, from.Money);
+                    from.Color, from.FractionType, from.Money, from.MiningThreshold);
                 _owners.Add(from, copy);
             }
             return copy;
@@ -236,7 +236,8 @@ namespace _Project.Scripts.Thinker
                     Anchors = Values(d.Anchors, (to.Data as DockModuleData)?.Anchors) },
                 IndustryModuleData i => new IndustryModuleData { Recipe = i.Recipe, MiningCategory = i.MiningCategory },
                 TradeModuleData t => new TradeModuleData { PriceBuyMultiplier = t.PriceBuyMultiplier, PriceSellMultiplier = t.PriceSellMultiplier,
-                    Resale = Values(t.Resale, (to.Data as TradeModuleData)?.Resale) },
+                    Resale = Values(t.Resale, (to.Data as TradeModuleData)?.Resale),
+                    StockTargetPercent = t.StockTargetPercent == null ? null : new(t.StockTargetPercent) },
                 StorageModuleData s => new StorageModuleData { Capacity = s.Capacity, Category = s.Category },
                 _ => throw new NotSupportedException(from.Data.GetType().FullName)
             };

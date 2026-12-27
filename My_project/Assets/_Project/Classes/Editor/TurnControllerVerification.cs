@@ -41,6 +41,8 @@ namespace _Project.Scripts.Editor
             VerifyFile();
             VerifyLegacySave("StationV1.bytes");
             VerifyLegacySave("StationV2.bytes");
+            VerifyLegacySave("StationV3.bytes", playerStation: true);
+            VerifyLegacySave("StationV4.bytes", playerStation: true);
             VerifyPlayerTransit();
             VerifyOrders(1);
             VerifyOrders(2);
@@ -112,8 +114,8 @@ namespace _Project.Scripts.Editor
             }
         }
 
-        // В обоих форматах груз хранился в модуле. Версия 1 заканчивалась сразу после записи движения.
-        private static void VerifyLegacySave(string fixture)
+        // Версии 1 и 2 хранят груз в модуле. Версии 3 и 4 используют общий склад без настройки целевого запаса.
+        private static void VerifyLegacySave(string fixture, bool playerStation = false)
         {
             var state = new GameStateService();
             using var calc = new TurnCalculation();
@@ -122,8 +124,12 @@ namespace _Project.Scripts.Editor
             controller.Load(file);
             Check(file.Position == file.Length && state.Current.Player == null &&
                 state.CurrentTurnNumber == VerificationConsts.LegacyTurn, $"Неверная граница ходов в {fixture}");
-            Check(state.Current.Systems[0].Stations[0].Cargo.Used == VerificationConsts.LegacyStationStock,
-                $"Потерян груз станции из {fixture}");
+            var station = state.Current.Systems[0].Stations[0];
+            Check(station.Cargo.Used == VerificationConsts.LegacyStationStock, $"Потерян груз станции из {fixture}");
+            if (playerStation)
+                Check(station.Owner?.FractionType == EFractionTypes.Player &&
+                    station.Owner.MiningThreshold == StationConsts.InitialMiningThreshold,
+                    $"Не восстановлен начальный порог добычи из {fixture}");
         }
 
         // Выбор системы, присутствие пилота и запись следующего хода могут различаться.

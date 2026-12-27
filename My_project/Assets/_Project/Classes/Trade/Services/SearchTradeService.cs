@@ -162,7 +162,7 @@ namespace _Project.Trade
                 if (trade == null || trade.OrdersBuy.Count == 0)
                     continue;
 
-                if (!trade.OrdersBuy.TryGetValue(key, out var order))
+                if (!trade.OrdersBuy.TryGetValue(key, out var order) || order.Amount <= 0)
                     continue;
 
                 if (!found || order.Price > bestPrice)
@@ -197,7 +197,7 @@ namespace _Project.Trade
                 if (trade == null || trade.OrdersSell.Count == 0)
                     continue;
 
-                if (!trade.OrdersSell.TryGetValue(key, out var order))
+                if (!trade.OrdersSell.TryGetValue(key, out var order) || order.Amount <= 0)
                     continue;
 
                 if (!found || order.Price < bestPrice)

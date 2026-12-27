@@ -119,7 +119,7 @@ namespace _Project.Scripts.Stations
             station.PowerCapacity = (int)supply;
             station.PowerDemand = (int)demand;
             station.Modules = (StationModule[])modules.Clone();
-            station.Storage.Configure(modules);
+            station.ConfigureGoods();
             return true;
         }
 

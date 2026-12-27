@@ -14,7 +14,9 @@ namespace _Project.Scripts.Const
         public const float PatrolTolerance = 0.1f;
         public const int LegacySaveFormat = 1; // Прототип до появления личного пилота.
         public const int ModularStationFormat = 3;
-        public const int SaveFormat = ModularStationFormat;
+        public const int MiningTechnologyFormat = 4;
+        public const int TradeStockFormat = 5;
+        public const int SaveFormat = TradeStockFormat;
         public const int SaveCollectionLimit = 10000000;
     }
 }

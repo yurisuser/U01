@@ -109,7 +109,7 @@ namespace _Project.Scripts.Editor
             Check(calc.TryCompleteTurn(), "Результат не удержан");
         }
 
-        private static WorldSnapshot Step(WorldSnapshot source, int local, WorldSnapshot buffer = null,
+        internal static WorldSnapshot Step(WorldSnapshot source, int local, WorldSnapshot buffer = null,
             ShipTurnPlayback playback = null, int? expectedLocal = null)
         {
             var target = buffer ?? new WorldSnapshot();
@@ -524,6 +524,31 @@ namespace _Project.Scripts.Editor
                     result.Systems[1].State.Ships[0].Work.Mission.Order.Type == EOrderType.None,
                     "Потребность станции распределена повторно");
             }
+
+            // Потребность на полтора трюма распределяется между двумя транспортами целыми рейсами.
+            int load = ship.Cargo.Capacity;
+            var supply = World(2 * load);
+            var fleet = supply.Systems[0].State.Ships;
+            fleet[0].Work = ship.Work;
+            fleet[0].Owner.Money = 2 * load * SalePrice;
+            var partner = Transport(other.Uid.Id, fleet[0].Owner);
+            partner.Work = ship.Work;
+            fleet.Add(partner);
+            var buyer = (TradeModuleState)supply.Systems[0].Stations[1].Modules[1].State;
+            buyer.OrdersBuy[Goods] = new OrderBy { Key = Goods, Amount = load + load / 2, Price = SalePrice };
+            var loaded = Dock(Step(supply, 0), 0).DockedShips;
+            Check(loaded.Count == 2 && loaded.TrueForAll(t => t.Cargo.Used == t.Cargo.Capacity),
+                "При потребности в полтора трюма оба транспорта должны получить полный груз");
+
+            // Если местный продавец не может загрузить транспорт, проверяем соседнюю систему.
+            var shortStock = World(load - 1);
+            shortStock.Systems[0].State.Ships[0].Work = ship.Work;
+            var market = (TradeModuleState)shortStock.Systems[0].Stations[1].Modules[1].State;
+            market.OrdersBuy[Goods] = new OrderBy { Key = Goods, Amount = 1, Price = SalePrice };
+            var trip = Step(shortStock, 0);
+            var remote = (trip.Transit.Count == 0 ? trip.Systems[0].State.Ships[0] : trip.Transit[0].Ship).Work.Mission.Order;
+            Check(remote.TargetId == shortStock.Systems[1].Stations[0].Uid.Id && remote.Amount == load,
+                "При нехватке товара у местного продавца не выбран полный рейс к соседнему");
         }
 
         private static void VerifyNextAssignment()
@@ -542,16 +567,16 @@ namespace _Project.Scripts.Editor
             Dock(start, 0, 1).DockedShips.Add(inbound);
             Dock(start, 0, 1).Occupied.Add(inbound.Uid);
             var market = (TradeModuleState)start.Systems[0].Stations[1].Modules[1].State;
-            market.OrdersBuy[Goods] = new OrderBy { Key = Goods, Amount = 100, Price = 3 };
+            market.OrdersBuy[Goods] = new OrderBy { Key = Goods, Amount = inbound.Cargo.Used, Price = SalePrice };
             foreach (int local in new[] { -1, 0, 1 })
             {
                 var next = Step(start, local);
                 var first = next.Systems[0].State.Ships.Find(s => s.Uid.Id == PlayerShipId);
                 var second = next.Systems[1].State.Ships.Find(s => s.Uid.Id == 43);
-                Check(first != null && first.Work.CompletedOn == 23 && first.Work.Mission.Order.Amount == 60 &&
+                Check(first != null && first.Work.CompletedOn == 23 && first.Work.Mission.Order.Amount == DeliveryQuantity &&
                     first.Work.Mission.Order.TargetId == 1 && second != null && second.Cargo.Used == 40 &&
                     second.Work.Mission.Order.TargetId == 3 && second.Work.Mission.Order.Amount == 40,
-                    "Станция должна учитывать только предстоящие поставки");
+                    "Ранее отправленный транспорт не должен уменьшать партию нового рейса");
             }
         }
 

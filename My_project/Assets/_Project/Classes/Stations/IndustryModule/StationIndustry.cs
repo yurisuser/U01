@@ -36,8 +36,7 @@ namespace _Project.Scripts.Stations
         }
 
         // Доступность ресурса для технологий игрока проверяется при назначении.
-        public static bool TryAssignMine(in StarSys system, int stationIndex, int slot, Recipe recipe, int depositId,
-            Func<float, bool> technologyAllows = null)
+        public static bool TryAssignMine(in StarSys system, int stationIndex, int slot, Recipe recipe, int depositId)
         {
             ref var station = ref system.Stations[stationIndex];
             var module = station.Modules[slot];
@@ -51,7 +50,7 @@ namespace _Project.Scripts.Stations
             if (SameRecipe(data.Recipe, recipe) && state.DepositId == depositId) return true;
             if (station.Owner?.FractionType == EFractionTypes.Player)
             {
-                if (technologyAllows?.Invoke(deposit.Value.Availability) != true) return false;
+                if (!(deposit.Value.Availability >= station.Owner.MiningThreshold)) return false;
             }
             else if (data.Recipe != null) return false;
             Assign(station, module, recipe, key.Id, depositId);
@@ -90,7 +89,7 @@ namespace _Project.Scripts.Stations
             state.DepositId = deposit;
             state.ProductionProgressTurns = 0;
             state.Remainder = 0;
-            station.Storage.Configure(station.Modules);
+            station.ConfigureGoods();
         }
     }
 }

@@ -14,6 +14,7 @@ namespace _Project.Scripts.Stations
         private readonly Dictionary<ItemKey, double> _shares = new();
         private readonly Dictionary<ItemKey, int> _limits = new();
         internal IReadOnlyDictionary<ItemKey, double> Shares => _shares;
+        internal Dictionary<ItemKey, double>.KeyCollection AssignedGoods => _shares.Keys;
 
         public static ECargoType Category(ItemKey key) =>
             key.Type == EItemType.Item && CATALOG.ItemsById.TryGetValue(key.Id, out var item)
@@ -42,7 +43,7 @@ namespace _Project.Scripts.Stations
             !key.IsEmpty && amount >= 0 && amount <= FreeFor(key);
 
         // Пересчёт выполняется только при смене комплектации, рецепта или ассортимента.
-        internal void Configure(StationModule[] modules)
+        internal Dictionary<ItemKey, double>.KeyCollection Configure(StationModule[] modules)
         {
             Array.Clear(_capacity, 0, _capacity.Length);
             Capacity = 0;
@@ -88,6 +89,7 @@ namespace _Project.Scripts.Stations
                 }
                 Allocate(category);
             }
+            return previous.Keys;
         }
 
         private static void AddGoods(HashSet<ItemKey> goods, ItemStack[] stacks)

@@ -22,11 +22,29 @@ namespace _Project.Scripts.Const
         public const double IceShare = 0.3;
         public const double CarbonShare = 0.2;
 
+        // Ожидаемые границы и объёмы для лимита 1 000 при базе 50 % и допуске 10 п. п.
+        public const int TradeGoodsCount = 3;
+        public const int TradeCapacity = 3_000;
+        public const int TradeLimit = 1_000;
+        public const int TradeStock = 800;
+        public const int TradeTarget = 500;
+        public const int LowerBoundary = 400;
+        public const int UpperBoundary = 600;
+        public const int FullSupplyLoad = 200;
+        public const int ExpectedSurplus = 300;
+        public const int CustomStockPercent = 65;
+        public const int ExpectedCustomSurplus = 150;
+
         // Две линии конкурируют за одну партию сырья.
         public const int ShortageTurns = 1_000;
         public const int BatchTurns = 10;
         public const int BatchOre = 100;
         public const int BatchIce = 20;
+        public const int SupplyBatches = 3;
+        public const int InitialDelay = 20;
+        public const int TurnsBeforeInterruption = 4;
+        public const int InterruptionTurns = 10;
+        public const int ShortCycle = 1;
 
         // Ожидание свободного места для выпуска партии.
         public const int BlockedTurns = 60;
@@ -36,6 +54,7 @@ namespace _Project.Scripts.Const
         public const int FactoryCycle = 3;
         public const int FactoryInput = 40;
         public const int FactoryOutput = 100;
+        public const int RestrictedOutput = 80;
         public const int MixedOutput = 10;
 
         // Добыча на одном месторождении и цепочка с планетой и луной.
@@ -44,14 +63,23 @@ namespace _Project.Scripts.Const
         public const int MineOutput = 100;
         public const float MinePurity = 0.3f;
         public const int MineTestTurns = 6;
+        public const int SharedMineCapacity = 2_000;
+        public const int CollectionTurns = 100;
+        public const int ExpectedCollected = 9_900;
+        public const float DifficultDepositAvailability = 0.10f;
+        // Точки измерения распределения в сгенерированной галактике, без влияния на игру.
+        public static readonly float[] AvailabilitySamples =
+            { 0f, 0.05f, DifficultDepositAvailability, StationConsts.InitialMiningThreshold, 0.20f, 0.50f };
         public const int OreDeposit = 1;
         public const int IceDeposit = 2;
         public const float OrePurity = 0.5f;
         public const float IcePurity = 0.8f;
-        public const float OreAvailability = 0.6f;
-        public const float LowerTechnology = 0.5f;
-        public const float HigherTechnology = 0.7f;
+        // Ожидаемые остатки проверочной цепочки по рецептам базы.
         public const int ExtractionCycles = 2;
+        public const int InitialOreYield = 5;
+        public const int InitialIceYield = 8;
+        public const int RemainingOre = 3;
+        public const int RemainingIce = 14;
         public const int PlanetStation = 0;
         public const int MoonStation = 1;
         public const int Factory = 2;

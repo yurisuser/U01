@@ -586,7 +586,7 @@ namespace _Project.Scripts.UI
                 return;
             }
 
-            BuildBuyOrdersList(tradeState.OrdersBuy, cargoState, out _buyParamText, out _buyValueText);
+            BuildBuyOrdersList(tradeState.OrdersBuy, out _buyParamText, out _buyValueText);
             BuildSellOrdersList(tradeState.OrdersSell, cargoState, out _sellParamText, out _sellValueText);
         }
 
@@ -609,7 +609,6 @@ namespace _Project.Scripts.UI
 
         private static void BuildBuyOrdersList(
             System.Collections.Generic.Dictionary<ItemKey, OrderBy> orders,
-            Cargo cargoState,
             out string paramText,
             out string valueText)
         {
@@ -626,15 +625,14 @@ namespace _Project.Scripts.UI
             foreach (var pair in orders)
             {
                 var order = pair.Value;
-                var key = pair.Key;
-                var name = GetGoodsName(key);
-                int stock = GetStock(cargoState, key);
-                paramList.Append(name).Append('\n');
-                valueList.Append($"{FormatCompactInt(order.Price)} / {FormatCompactInt(stock)}").Append('\n');
+                // В заявке указано, сколько станция хочет докупить.
+                if (order.Amount <= 0) continue;
+                paramList.Append(GetGoodsName(pair.Key)).Append('\n');
+                valueList.Append($"{FormatCompactInt(order.Price)} / {FormatCompactInt(order.Amount)}").Append('\n');
             }
 
-            paramText = paramList.ToString();
-            valueText = valueList.ToString();
+            paramText = paramList.Length == 0 ? "buy:" : paramList.ToString();
+            valueText = valueList.Length == 0 ? "none" : valueList.ToString();
         }
 
         private static void BuildSellOrdersList(
@@ -656,15 +654,15 @@ namespace _Project.Scripts.UI
             foreach (var pair in orders)
             {
                 var order = pair.Value;
-                var key = pair.Key;
-                var name = GetGoodsName(key);
-                int stock = GetStock(cargoState, key);
-                paramList.Append(name).Append('\n');
-                valueList.Append($"{FormatCompactInt(order.Price)} / {FormatCompactInt(stock)}").Append('\n');
+                // Часть запаса может потребляться самой станцией.
+                int available = System.Math.Min(order.Amount, GetStock(cargoState, pair.Key));
+                if (available <= 0) continue;
+                paramList.Append(GetGoodsName(pair.Key)).Append('\n');
+                valueList.Append($"{FormatCompactInt(order.Price)} / {FormatCompactInt(available)}").Append('\n');
             }
 
-            paramText = paramList.ToString();
-            valueText = valueList.ToString();
+            paramText = paramList.Length == 0 ? "sell:" : paramList.ToString();
+            valueText = valueList.Length == 0 ? "none" : valueList.ToString();
         }
 
         private static string GetGoodsName(ItemKey key)

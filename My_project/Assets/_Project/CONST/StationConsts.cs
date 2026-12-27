@@ -12,6 +12,7 @@ namespace _Project.Scripts.Const
         public const int ReactorPower = 50;
         public const int ModulePower = 5;
         public const int StorageCapacity = 100_000;
+        public const float InitialMiningThreshold = 0.15f; // Минимальная доступность для фракции игрока.
         public const double ShareSumTolerance = 1e-8; // допустимое отклонение суммы долей от единицы
 
         // Расстановка в системе. Радиусы указаны в номерах орбит.

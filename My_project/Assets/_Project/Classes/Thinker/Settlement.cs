@@ -21,15 +21,6 @@ namespace _Project.Scripts.Thinker
             }
         }
 
-        public static void Produce(WorldSnapshot target)
-        {
-            foreach (var system in target.Systems)
-            {
-                StationTickService.TickTurn(system, target.Turn);
-                IndustryTradeOrderSynchronizer.Refresh(system);
-            }
-        }
-
         private static void Execute(WorldSnapshot target, int system, Station station, TradeRequest request)
         {
             var ship = request.Ship;
@@ -52,7 +43,7 @@ namespace _Project.Scripts.Thinker
                     command.Reason = "Нет предложения";
                     return;
                 }
-                command.Available = Math.Min(offer.Amount, station.Cargo.GetAmount(order.Goods));
+                command.Available = Math.Min(offer.Amount, StationTradePlanner.AvailableForSale(station, order.Goods));
                 if (command.Available < order.Amount)
                 {
                     command.Reason = "Недостаточно товара";

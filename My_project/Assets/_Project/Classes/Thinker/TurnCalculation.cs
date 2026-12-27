@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Threading.Tasks;
 using _Project.Scripts.Ships;
+using _Project.Scripts.Stations;
 using _Project.Scripts.Simulation;
 using _Project.Scripts.Simulation.Continuum;
 using _Project.Scripts.Simulation.Jump;
@@ -112,8 +113,12 @@ namespace _Project.Scripts.Thinker
                 }
                 if (_local >= 0) _playback.ReplaceLast(_target.Systems[_local].State.Ships);
             }
-            // Патруль отключает выдачу поручений, производство работает в обоих режимах.
-            Settlement.Produce(_target);
+            // В обоих режимах Думатель обновляет заявки после сделок и производства по итоговому запасу.
+            foreach (var system in _target.Systems)
+            {
+                StationTickService.TickTurn(system, _target.Turn);
+                StationTradePlanner.Refresh(system);
+            }
             _complete = true;
             return true;
         }

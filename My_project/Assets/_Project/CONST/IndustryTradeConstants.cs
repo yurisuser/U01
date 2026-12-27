@@ -4,8 +4,10 @@ namespace _Project.CONST
     public static class IndustryTradeConstants
     {
         public const int InitialStockTurns = 3; // стартовый запас продукции в ходах
-        public const int InputStockTurns = 3; // целевой запас входных ресурсов в ходах
-        public const int OutputReserveTurns = 0; // запас выходных ресурсов, не выставляемый на продажу
+        public const int FullPercent = 100;
+        public const int StockBasePercent = 50; // целевой запас потребляемого товара в процентах его лимита
+        public const int StockTolerancePercent = 10; // отклонение от цели в процентных пунктах в обе стороны
+        public const int MinSupplyLoadPercent = 100; // минимальная загрузка трюма при закупке для станции
         public const int MinOrderAmount = 1; // минимальный объём активного ордера
     }
 }

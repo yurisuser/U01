@@ -33,6 +33,23 @@ namespace _Project.Scripts.Stations
             _ => throw new System.ArgumentOutOfRangeException(nameof(Frame))
         };
 
+        // После смены комплектации или рецепта удаляем заявки только по исключённым товарам.
+        internal void ConfigureGoods()
+        {
+            var previous = Storage.Configure(Modules);
+            if (previous.Count == 0) return;
+            foreach (var module in Modules)
+            {
+                if (module.State is not TradeModuleState market) continue;
+                foreach (var key in previous)
+                {
+                    if (Storage.Shares.ContainsKey(key)) continue;
+                    market.OrdersBuy.Remove(key);
+                    market.OrdersSell.Remove(key);
+                }
+            }
+        }
+
         public bool SetShares(ECargoType category, IReadOnlyDictionary<ItemKey, double> shares) =>
             Owner?.FractionType == EFractionTypes.Player && Storage != null && Storage.SetShares(category, shares);
 

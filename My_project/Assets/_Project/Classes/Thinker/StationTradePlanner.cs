@@ -1,0 +1,127 @@
+using System;
+using _Project.CONST;
+using _Project.DataAccess;
+using _Project.Items;
+using _Project.Scripts.Galaxy.Data;
+using _Project.Scripts.Stations;
+
+namespace _Project.Scripts.Thinker
+{
+    // Думатель на уровне станции выбирает направление торговли и объём заявки по каждому товару.
+    public static class StationTradePlanner
+    {
+        public static void Refresh(in StarSys system)
+        {
+            if (system.Stations == null) return;
+            foreach (var station in system.Stations) Refresh(station);
+        }
+
+        // Настройка игрока сдвигает обе границы для одного товара.
+        public static bool TrySetStockTargetPercent(in Station station, ItemKey key, int percent)
+        {
+            if (station.Owner?.FractionType != EFractionTypes.Player || key.IsEmpty ||
+                percent < 0 || percent > IndustryTradeConstants.FullPercent) return false;
+            var trade = station.Module<TradeModuleData>();
+            if (trade == null || !RecipeUse(station, key).Consumed) return false;
+
+            if (percent == IndustryTradeConstants.StockBasePercent)
+            {
+                trade.StockTargetPercent?.Remove(key);
+                if (trade.StockTargetPercent?.Count == 0) trade.StockTargetPercent = null;
+            }
+            else
+            {
+                trade.StockTargetPercent ??= new();
+                trade.StockTargetPercent[key] = percent;
+            }
+            Refresh(station);
+            return true;
+        }
+
+        // Проверка при сделке только читает текущие данные, без публикации новых заявок.
+        internal static int AvailableForSale(in Station station, ItemKey key) =>
+            Decide(station.Storage, station.Module<TradeModuleData>(), key, RecipeUse(station, key).Consumed).Sell;
+
+        // Сырьё и промежуточный продукт подчиняются одному правилу, пока есть потребляющая линия.
+        private static (int Buy, int Sell) Decide(StationStorage storage, TradeModuleData trade, ItemKey key, bool consumed)
+        {
+            int stock = storage.GetAmount(key);
+            if (!consumed) return (0, stock);
+
+            int percent = IndustryTradeConstants.StockBasePercent;
+            if (trade?.StockTargetPercent != null && trade.StockTargetPercent.TryGetValue(key, out int configured))
+                percent = configured;
+            int limit = storage.Limit(key);
+            long scaled = (long)stock * IndustryTradeConstants.FullPercent;
+            int lower = Math.Max(0, percent - IndustryTradeConstants.StockTolerancePercent);
+            int upper = Math.Min(IndustryTradeConstants.FullPercent, percent + IndustryTradeConstants.StockTolerancePercent);
+            // Границы сравниваем до округления. Целую единицу на границе оставляем производству.
+            int target = (int)Math.Ceiling((double)limit * percent / IndustryTradeConstants.FullPercent);
+            if (scaled < (long)limit * lower)
+                return (Math.Min(target - stock, storage.FreeFor(key)), 0);
+            if (scaled > (long)limit * upper)
+                return (0, stock - target);
+            return (0, 0);
+        }
+
+        // Назначенный рецепт продолжает определять потребность даже во время простоя линии.
+        private static (bool Consumed, bool Produced) RecipeUse(in Station station, ItemKey key)
+        {
+            bool consumed = false, produced = false;
+            foreach (var module in station.Modules)
+            {
+                if (module?.Data is not IndustryModuleData line || line.Recipe == null) continue;
+                consumed |= Contains(line.Recipe.Inputs, key);
+                produced |= Contains(line.Recipe.Outputs, key);
+                if (consumed && produced) break;
+            }
+            return (consumed, produced);
+        }
+
+        private static bool Contains(ItemStack[] items, ItemKey key)
+        {
+            if (items == null) return false;
+            foreach (var item in items)
+                if (item.Key == key && item.Quantity > 0) return true;
+            return false;
+        }
+
+        private static void Refresh(in Station station)
+        {
+            if (station.Storage == null) return;
+            var market = station.Module<TradeModuleState>();
+            if (market == null) return;
+            var trade = station.Module<TradeModuleData>();
+
+            // Склад уже учитывает каждый товар один раз, даже если его используют несколько линий.
+            foreach (var key in station.Storage.AssignedGoods)
+            {
+                var use = RecipeUse(station, key);
+                if (!use.Consumed && !use.Produced) continue; // Отдельно заданную перепродажу не меняем.
+                var amounts = Decide(station.Storage, trade, key, use.Consumed);
+                market.OrdersSell.TryGetValue(key, out var offer);
+                int price = ResolvePrice(key, offer.Price, trade?.PriceSellMultiplier ?? 1f);
+                if (price > 0)
+                    market.OrdersSell[key] = new OrderSell { Key = key, Price = price, Amount = amounts.Sell };
+
+                if (amounts.Buy == 0)
+                {
+                    market.OrdersBuy.Remove(key);
+                    continue;
+                }
+                market.OrdersBuy.TryGetValue(key, out var demand);
+                int buyPrice = ResolvePrice(key, demand.Price, trade?.PriceBuyMultiplier ?? 1f);
+                if (buyPrice > 0)
+                    market.OrdersBuy[key] = new OrderBy { Key = key, Price = buyPrice, Amount = amounts.Buy };
+            }
+        }
+
+        private static int ResolvePrice(ItemKey key, int current, float multiplier)
+        {
+            if (current > 0) return current;
+            if (CATALOG.ItemsById == null || !CATALOG.ItemsById.TryGetValue(key.Id, out var item) || item.Price <= 0f)
+                return 0;
+            return Math.Max(1, (int)MathF.Round(item.Price * multiplier));
+        }
+    }
+}
