@@ -23,6 +23,7 @@ namespace _Project.Scripts.Const
         // Состояние из файлов старых версий фиксировано и независимо от новой игры.
         public const string SaveFixtures = "_Project/Classes/Editor/Fixtures";
         public const int LegacyStationStock = 42;
+        public const int LegacyDockedStock = 7;
         public const int LegacyTurn = 19;
     }
 }

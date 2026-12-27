@@ -565,7 +565,6 @@ namespace _Project.Scripts.Editor
             inbound.Work.Mission.Step = 2;
             inbound.Cargo.Add(Goods, 40);
             Dock(start, 0, 1).DockedShips.Add(inbound);
-            Dock(start, 0, 1).Occupied.Add(inbound.Uid);
             var market = (TradeModuleState)start.Systems[0].Stations[1].Modules[1].State;
             market.OrdersBuy[Goods] = new OrderBy { Key = Goods, Amount = inbound.Cargo.Used, Price = SalePrice };
             foreach (int local in new[] { -1, 0, 1 })

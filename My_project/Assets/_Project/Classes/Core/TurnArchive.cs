@@ -371,7 +371,8 @@ namespace _Project.Scripts.Core
                 {
                     case EStationModuleType.Dock:
                         var dock = source?.Data as DockModuleData;
-                        definition = new DockModuleData { Slots = I(dock?.Slots ?? 0), DockingRange = F(dock?.DockingRange ?? 0),
+                        if (_version < ThinkerConsts.SingleDockFormat) I(0); // Прежний лимит мест.
+                        definition = new DockModuleData { DockingRange = F(dock?.DockingRange ?? 0),
                             Anchors = Sequence(dock?.Anchors, Point) };
                         break;
                     case EStationModuleType.Storage:
@@ -408,11 +409,14 @@ namespace _Project.Scripts.Core
             {
                 case EStationModuleType.Dock:
                     var berth = source?.State as DockModuleState ?? new DockModuleState();
-                    List(berth.Occupied, Id);
-                    int n = Count(berth.Waiting.Count);
-                    if (Reading)
-                        for (int i = 0; i < n; i++) berth.Waiting.Enqueue(Id(default));
-                    else foreach (var uid in berth.Waiting) Id(uid);
+                    if (_version < ThinkerConsts.SingleDockFormat)
+                    {
+                        // Фактический состав дока всегда хранится в DockedShips.
+                        int occupied = Count(0);
+                        for (int i = 0; i < occupied; i++) Id(default);
+                        int waiting = Count(0);
+                        for (int i = 0; i < waiting; i++) Id(default);
+                    }
                     List(berth.DockedShips, Vessel);
                     value = berth;
                     break;
@@ -554,11 +558,13 @@ namespace _Project.Scripts.Core
                 if (Reading) step = RouteProgram.Resolve(Text(null));
                 else Text(RouteProgram.Name(frame.Step));
             }
-            return new TaskFrame { Order = order, Step = step, Command = new ShipCommand
+            var command = new ShipCommand
             {
                 Type = (ECommandType)I((int)c.Type), Status = (ECommandStatus)I((int)c.Status), Target = I(c.Target),
-                Point = Point(c.Point), Reason = Text(c.Reason), Available = I(c.Available), BuyAfterDock = B(c.BuyAfterDock)
-            }};
+                Point = Point(c.Point), Reason = Text(c.Reason), Available = I(c.Available)
+            };
+            if (_version < ThinkerConsts.SingleDockFormat) B(false); // Прежний признак покупки после стыковки.
+            return new TaskFrame { Order = order, Step = step, Command = command };
         }
 
         private ShipOrder Order(ShipOrder o) => new()

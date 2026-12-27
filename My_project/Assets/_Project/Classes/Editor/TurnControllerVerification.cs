@@ -5,6 +5,7 @@ using System.Threading;
 using _Project.Scripts.Core;
 using _Project.Scripts.Const;
 using _Project.Scripts.Simulation.Jump;
+using _Project.Scripts.Stations;
 using _Project.Scripts.Core.GameState;
 using _Project.Scripts.Galaxy.Data;
 using _Project.Scripts.Simulation;
@@ -43,6 +44,7 @@ namespace _Project.Scripts.Editor
             VerifyLegacySave("StationV2.bytes");
             VerifyLegacySave("StationV3.bytes", playerStation: true);
             VerifyLegacySave("StationV4.bytes", playerStation: true);
+            VerifyLegacySave("StationV5.bytes", playerStation: true, docked: true);
             VerifyPlayerTransit();
             VerifyOrders(1);
             VerifyOrders(2);
@@ -115,7 +117,7 @@ namespace _Project.Scripts.Editor
         }
 
         // Версии 1 и 2 хранят груз в модуле. Версии 3 и 4 используют общий склад без настройки целевого запаса.
-        private static void VerifyLegacySave(string fixture, bool playerStation = false)
+        private static void VerifyLegacySave(string fixture, bool playerStation = false, bool docked = false)
         {
             var state = new GameStateService();
             using var calc = new TurnCalculation();
@@ -126,6 +128,12 @@ namespace _Project.Scripts.Editor
                 state.CurrentTurnNumber == VerificationConsts.LegacyTurn, $"Неверная граница ходов в {fixture}");
             var station = state.Current.Systems[0].Stations[0];
             Check(station.Cargo.Used == VerificationConsts.LegacyStationStock, $"Потерян груз станции из {fixture}");
+            if (docked)
+            {
+                var dock = (DockModuleState)Array.Find(station.Modules, m => m.Type == EStationModuleType.Dock).State;
+                Check(dock.DockedShips.Count == 1 && dock.DockedShips[0].Uid.Id == VerificationConsts.PlayerShipId &&
+                    dock.DockedShips[0].Cargo.Used == VerificationConsts.LegacyDockedStock, "Потерян транспорт из старого дока");
+            }
             if (playerStation)
                 Check(station.Owner?.FractionType == EFractionTypes.Player &&
                     station.Owner.MiningThreshold == StationConsts.InitialMiningThreshold,

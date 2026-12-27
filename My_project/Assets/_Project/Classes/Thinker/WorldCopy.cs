@@ -232,7 +232,7 @@ namespace _Project.Scripts.Thinker
             to.Data = from.Data switch
             {
                 null => null,
-                DockModuleData d => new DockModuleData { Slots = d.Slots, DockingRange = d.DockingRange,
+                DockModuleData d => new DockModuleData { DockingRange = d.DockingRange,
                     Anchors = Values(d.Anchors, (to.Data as DockModuleData)?.Anchors) },
                 IndustryModuleData i => new IndustryModuleData { Recipe = i.Recipe, MiningCategory = i.MiningCategory },
                 TradeModuleData t => new TradeModuleData { PriceBuyMultiplier = t.PriceBuyMultiplier, PriceSellMultiplier = t.PriceSellMultiplier,
@@ -246,10 +246,6 @@ namespace _Project.Scripts.Thinker
                 case null: to.State = null; break;
                 case DockModuleState dock:
                     var berth = to.State as DockModuleState ?? new DockModuleState();
-                    berth.Occupied.Clear();
-                    berth.Occupied.AddRange(dock.Occupied);
-                    berth.Waiting.Clear();
-                    foreach (var id in dock.Waiting) berth.Waiting.Enqueue(id);
                     berth.DockedShips.Clear();
                     foreach (var ship in dock.DockedShips) berth.DockedShips.Add(CopyShip(ship));
                     to.State = berth;

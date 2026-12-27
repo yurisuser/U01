@@ -11,6 +11,5 @@ namespace _Project.Scripts.Thinker
         public Vector3 Point;
         public string Reason;
         public int Available;
-        public bool BuyAfterDock;
     }
 }

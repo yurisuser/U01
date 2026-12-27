@@ -34,6 +34,7 @@ namespace _Project.Scripts.Editor
         {
             CatalogPreloader.PreloadAll(forceReload: true);
             VerifyFrame();
+            VerifyDockRefit();
             VerifyStorage();
             foreach (bool player in new[] { false, true })
             {
@@ -93,6 +94,33 @@ namespace _Project.Scripts.Editor
             Check(TryRefit(ref sys, 0, parts.ToArray()), "Последнее место каркаса");
             parts.Add(Module(Storage));
             Check(!TryRefit(ref sys, 0, parts.ToArray()), "Переполнение каркаса");
+        }
+
+        // Отклонённая сборка не меняет ни один модуль. Замена дока переносит транспорт ровно один раз.
+        private static void VerifyDockRefit()
+        {
+            var station = Port(1, true, Module(EStationModuleType.Trade));
+            var system = new StarSys { Stations = new[] { station } };
+            var dock = (DockModuleState)station.Modules[0].State;
+            var ship = ThinkerVerification.Transport(VerificationConsts.PlayerShipId, station.Owner);
+            ship.Cargo.Add(Ore, VerificationConsts.DeliveryQuantity);
+            dock.DockedShips.Add(ship);
+            foreach (var type in new[] { Dock, EStationModuleType.Trade })
+            {
+                var parts = new List<StationModule>(station.Modules);
+                parts.Insert(0, Module(type));
+                Check(!TryRefit(ref system, 0, parts.ToArray()) && system.Stations[0].Modules == station.Modules &&
+                    dock.DockedShips.Single() == ship, $"Повторный модуль {type} изменил станцию");
+            }
+
+            var replacement = (StationModule[])station.Modules.Clone();
+            replacement[0] = Module(Dock);
+            Check(TryRefit(ref system, 0, replacement), "Замена занятого дока");
+            var next = ThinkerVerification.Step(new WorldSnapshot { Systems = new[] { system } }, local: 0);
+            var saved = Reload(next.Systems[0], next.Turn);
+            var copy = saved.Stations[0].Modules.Select(m => m.State).OfType<DockModuleState>().Single().DockedShips.Single();
+            Check(copy != ship && copy.Uid.Id == ship.Uid.Id && copy.Cargo.GetAmount(Ore) == VerificationConsts.DeliveryQuantity,
+                "Замена дока или загрузка изменила корабль и его груз");
         }
 
         private static void VerifyStorage()

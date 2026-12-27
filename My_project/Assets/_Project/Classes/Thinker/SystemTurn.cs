@@ -82,16 +82,11 @@ namespace _Project.Scripts.Thinker
                 }
                 state.Ships.RemoveAt(i);
                 dock.DockedShips.Add(ship);
-                dock.Occupied.Add(ship.Uid);
                 ship.CurrentSpeed = 0;
                 ship.Position = station.Position;
                 command.Status = ECommandStatus.Success;
                 Events.Add(new TurnEvent { Command = ECommandType.Dock, ShipId = ship.Uid.Id, TargetId = id, Time = 1 });
-                if (command.BuyAfterDock)
-                {
-                    task.Step++;
-                    command = new ShipCommand { Type = ECommandType.Buy, Target = id, Status = ECommandStatus.Running };
-                }
+                RouteProgram.ContinueAfterDock(ref task);
             }
 
             foreach (var station in stations)
@@ -104,7 +99,6 @@ namespace _Project.Scripts.Thinker
                     ref var task = ref (ship.Work.Escaping ? ref ship.Work.Escape : ref ship.Work.Mission);
                     if (task.Command.Type == ECommandType.Undock)
                     {
-                        dock.Occupied.Remove(ship.Uid);
                         dock.DockedShips.RemoveAt(i);
                         state.Ships.Add(ship);
                         task.Command.Status = ECommandStatus.Success;

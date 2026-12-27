@@ -79,7 +79,8 @@ namespace _Project.Scripts.Stations
         {
             if (modules == null || modules.Length > station.SlotCount) return false;
             long supply = 0, demand = 0, capacity = 0;
-            bool dock = false;
+            // Одна служба приёма и один рынок на станцию. Проверяем до изменения склада.
+            bool dock = false, trade = false;
             for (int i = 0; i < modules.Length; i++)
             {
                 var module = modules[i];
@@ -96,7 +97,7 @@ namespace _Project.Scripts.Stations
                 switch (module.Type)
                 {
                     case EStationModuleType.Dock:
-                        if (module.State is not DockModuleState) return false;
+                        if (dock || module.State is not DockModuleState || module.Data is not DockModuleData) return false;
                         dock = true;
                         break;
                     case EStationModuleType.Storage:
@@ -109,7 +110,8 @@ namespace _Project.Scripts.Stations
                         if (line.MiningCategory.HasValue && !Enum.IsDefined(typeof(ECargoType), line.MiningCategory.Value)) return false;
                         break;
                     case EStationModuleType.Trade:
-                        if (module.State is not TradeModuleState) return false;
+                        if (trade || module.State is not TradeModuleState || module.Data is not TradeModuleData) return false;
+                        trade = true;
                         break;
                     case EStationModuleType.Administration: break;
                     default: return false;

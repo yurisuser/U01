@@ -240,9 +240,7 @@ namespace _Project.Scripts.Thinker
                     task.Step++;
                     continue;
                 }
-                var cmd = Running(ECommandType.Dock, target);
-                cmd.BuyAfterDock = delivery && RouteProgram.At(task.Step + 1) == ECommandType.Buy;
-                return cmd;
+                return Running(ECommandType.Dock, target);
             }
         }
 
