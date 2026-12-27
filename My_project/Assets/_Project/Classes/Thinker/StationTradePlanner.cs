@@ -63,6 +63,27 @@ namespace _Project.Scripts.Thinker
             return true;
         }
 
+        // Потребность на время одной выдачи. Без рынка собственное сырьё всё равно можно вернуть на склад.
+        internal static Dictionary<ItemKey, int> SupplyNeeds(in Station station, TradeModuleState market)
+        {
+            Dictionary<ItemKey, int> need = null;
+            if (market != null)
+            {
+                foreach (var pair in market.OrdersBuy)
+                    if (pair.Value.Amount > 0) (need ??= new()).Add(pair.Key, pair.Value.Amount);
+            }
+            else
+            {
+                foreach (var key in station.Storage.AssignedGoods)
+                {
+                    if (!RecipeUse(station, key).Consumed) continue;
+                    int amount = Decide(station.Storage, null, key, true).Buy;
+                    if (amount > 0) (need ??= new()).Add(key, amount);
+                }
+            }
+            return need;
+        }
+
         // Проверка при сделке только читает текущие данные, без публикации новых заявок.
         internal static int AvailableForSale(in Station station, ItemKey key) =>
             Decide(station.Storage, station.Module<TradeModuleData>(), key, RecipeUse(station, key).Consumed).Sell;

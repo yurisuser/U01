@@ -20,8 +20,14 @@ namespace _Project.Scripts.Thinker
             public Node(params Node[] children) => Children = children;
         }
 
-        private static readonly Node[] Delivery = CompileDelivery();
-        private static readonly int ReturnStart = Array.FindIndex(Delivery, step => step.Operation == ECommandType.Buy) + 1;
+        private static readonly Node[] Delivery;
+        private static readonly int ReturnStart;
+
+        // У поручения на возврат уже погруженной партии нет станции-продавца.
+        internal static TaskFrame StartSupply(ShipOrder order) => new()
+        {
+            Order = order, Step = order.TargetId == 0 ? ReturnStart : 0
+        };
 
         // Имя этапа в сохранении не зависит от индекса развёрнутой инструкции.
         internal static string Name(int step)
@@ -37,13 +43,17 @@ namespace _Project.Scripts.Thinker
             throw new System.IO.InvalidDataException($"Неизвестный шаг рейса {name}");
         }
 
-        private static Node[] CompileDelivery()
+        // Компилируем обе части один раз. Точка входа на обратный путь не зависит от длины закупки.
+        static RouteProgram()
         {
             var visit = new Node(new Node(ECommandType.Move), new Node(ECommandType.Dock));
-            var root = new Node(visit, new Node(ECommandType.Buy, immediate: true), visit, new Node(ECommandType.Unload));
+            var purchase = new Node(visit, new Node(ECommandType.Buy, immediate: true));
+            var delivery = new Node(visit, new Node(ECommandType.Unload));
             var code = new List<Node>();
-            Emit(root, code);
-            return code.ToArray();
+            Emit(purchase, code);
+            ReturnStart = code.Count;
+            Emit(delivery, code);
+            Delivery = code.ToArray();
         }
 
         private static void Emit(Node node, List<Node> code)

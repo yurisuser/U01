@@ -51,6 +51,10 @@ namespace _Project.Scripts.Editor
             VerifySaleBoundary();
             VerifyTradeModuleRemoval();
             VerifyFullSupplyLoad();
+            VerifyRemainingCargo(trading: true);
+            VerifyRemainingCargo(trading: false);
+            VerifyCargoFirst();
+            VerifyReturnAfterCancellation();
             VerifyCapacity();
             VerifyOutputLimit();
             VerifyParallelExtraction();
@@ -402,6 +406,82 @@ namespace _Project.Scripts.Editor
             Check(home.Cargo.GetAmount(Other) == LowerBoundary - 1 + FullSupplyLoad - (world.Turn - start) &&
                 !market.OrdersBuy.ContainsKey(Other) && !market.OrdersSell.ContainsKey(Other),
                 "Загрузка, расход производством или снятие спроса после полного рейса");
+        }
+
+        // Транспорт привёз больше, чем вмещает склад. Производство постепенно освобождает место.
+        private static void VerifyRemainingCargo(bool trading)
+        {
+            // Покупка проходит по обычному маршруту. К возвращению транспорта меняем ёмкость завода.
+            var world = ThinkerVerification.World(ReturnLoad);
+            var transport = world.Systems[0].State.Ships.Single();
+            transport.Work.SupervisorId = world.Systems[0].Stations[1].Uid.Id;
+            transport.Work.Behavior = EShipBehavior.Supply;
+            world.Systems[0].links = Array.Empty<int>();
+            world = ThinkerVerification.Step(world, local: 0);
+            ref var system = ref world.Systems[0];
+            var parts = system.Stations[1].Modules.Where(m => trading || m.Type != EStationModuleType.Trade).ToList();
+            parts[parts.FindIndex(m => m.Type == Storage)] = Store(ECargoType.Solid, ReturnCapacity);
+            parts.Add(Module(EStationModuleType.Industry));
+            Check(TryRefit(ref system, 1, parts.ToArray()), "Изменение комплектации до разгрузки");
+            var home = system.Stations[1];
+            var recipe = new Recipe { Type = ERecipeType.Manufacturing, CycleTurns = ShortCycle,
+                Inputs = new[] { new ItemStack(Other, ReturnInput) }, Outputs = new[] { new ItemStack(Ceramic, 1) } };
+            Check(StationIndustry.TryAssignRecipe(home, LineSlot(home), recipe), "Настройка расхода сырья");
+            while (world.Turn < VerificationConsts.DeliveryTurn - 1) world = ThinkerVerification.Step(world, local: 0);
+            long money = home.Owner.Money;
+            for (int i = 0; i < ReturnObservationTurns; i++)
+            {
+                world = ThinkerVerification.Step(world, local: trading ? 0 : -1);
+                var factory = world.Systems[0].Stations[1];
+                var cargo = factory.Modules.Select(m => m.State).OfType<DockModuleState>().Single().DockedShips.Single().Cargo;
+                var products = factory.Cargo.GetAmount(Ceramic);
+                Check((i != 0 || cargo.Used == ReturnRemainder) && factory.Owner.Money == money &&
+                    cargo.GetAmount(Other) + factory.Cargo.GetAmount(Other) + products * ReturnInput == ReturnLoad,
+                    $"Повторная разгрузка изменила количество сырья или деньги на ходу {world.Turn}");
+            }
+            Check(world.Systems[0].Stations[1].Cargo.GetAmount(Ceramic) == ExpectedReturnOutput,
+                $"Фабрика не использовала остаток в трюме, торговый модуль {trading}");
+        }
+
+        // Заявка меньше партии на борту. У пустого транспорта меньший ID, но рейс ему не нужен.
+        private static void VerifyCargoFirst()
+        {
+            var world = ThinkerVerification.World();
+            var system = world.Systems[0];
+            var home = system.Stations[1];
+            var ready = system.State.Ships.Single();
+            ready.Work = new ShipWork { SupervisorId = home.Uid.Id, Behavior = EShipBehavior.Supply };
+            var loaded = ThinkerVerification.Transport(ready.Uid.Id + 1, ready.Owner);
+            loaded.Work = ready.Work;
+            loaded.Cargo.Add(Other, ReturnRemainder);
+            home.Modules.Select(m => m.State).OfType<DockModuleState>().Single().DockedShips.Add(loaded);
+            home.Modules.Select(m => m.State).OfType<TradeModuleState>().Single().OrdersBuy[Other] = new OrderBy
+                { Key = Other, Amount = ReturnInput, Price = VerificationConsts.SalePrice };
+            var next = ThinkerVerification.Step(world, local: 0).Systems[0];
+            Check(next.Stations[1].Cargo.GetAmount(Other) == ReturnRemainder &&
+                next.Stations[1].Modules.Select(m => m.State).OfType<DockModuleState>().Single().DockedShips.Single().Cargo.Used == 0 &&
+                next.State.Ships.Single().Work.Mission.Order.Type == EOrderType.None &&
+                next.OwnerFrac.Money == system.OwnerFrac.Money, "Лишняя закупка при наличии своего груза в доке");
+        }
+
+        // Приказ отменён после покупки. После загрузки на пути домой транспорт не должен покупать повторно.
+        private static void VerifyReturnAfterCancellation()
+        {
+            var world = ThinkerVerification.Step(ThinkerVerification.World(), local: 0);
+            var ports = world.Systems[0].Stations;
+            var ship = ports[0].Modules.Select(m => m.State).OfType<DockModuleState>().Single().DockedShips.Single();
+            ship.Work = new ShipWork { SupervisorId = ports[1].Uid.Id, Behavior = EShipBehavior.Supply };
+            var market = ports[1].Modules.Select(m => m.State).OfType<TradeModuleState>().Single();
+            market.OrdersBuy[Other] = new OrderBy { Key = Other, Amount = ReturnInput, Price = VerificationConsts.SalePrice };
+            long money = ports[1].Owner.Money;
+            world = ThinkerVerification.Step(world, local: 0);
+            Check(world.Systems[0].State.Ships.Single().Work.Mission.Command.Type == ECommandType.Undock,
+                "Транспорт с купленной партией не вылетел со станции продавца");
+            world.Systems[0] = Reload(world.Systems[0], world.Turn);
+            while (world.Turn < VerificationConsts.DeliveryTurn) world = ThinkerVerification.Step(world, local: 0);
+            var home = world.Systems[0].Stations[1];
+            Check(home.Cargo.GetAmount(Other) == VerificationConsts.DeliveryQuantity && home.Owner.Money == money,
+                "После загрузки возврат партии не завершился или прошла повторная покупка");
         }
 
         private static void VerifyShortage(bool player)

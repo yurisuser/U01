@@ -33,6 +33,14 @@ namespace _Project.Scripts.Const
         public const int FullSupplyLoad = 200;
         public const int ExpectedSurplus = 300;
         public const float NewPriceMultiplier = 2f;
+
+        // Повторная разгрузка своего сырья после заполнения склада.
+        public const int ReturnCapacity = 80;
+        public const int ReturnLoad = 100;
+        public const int ReturnInput = 10;
+        public const int ReturnRemainder = 60;
+        public const int ExpectedReturnOutput = 10;
+        public const int ReturnObservationTurns = 105;
         public const int CustomStockPercent = 65;
         public const int ExpectedCustomSurplus = 150;
 

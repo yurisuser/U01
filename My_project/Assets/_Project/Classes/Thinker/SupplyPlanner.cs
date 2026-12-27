@@ -15,30 +15,49 @@ namespace _Project.Scripts.Thinker
             foreach (var group in groups)
             {
                 if (!index.Find(group.Key, out var home)) continue;
-                var requests = home.station.Module<TradeModuleState>()?.OrdersBuy;
-                if (requests == null || requests.Count == 0) continue;
-                var need = new Dictionary<ItemKey, int>();
-                foreach (var pair in requests) need[pair.Key] = pair.Value.Amount;
-                // Распределяем только текущую потребность. Груз прошлых рейсов учтётся при разгрузке.
-                group.Value.Sort((a,b) => a.Uid.Id.CompareTo(b.Uid.Id));
+                var station = home.station;
+                var market = station.Module<TradeModuleState>();
+                var need = StationTradePlanner.SupplyNeeds(station, market);
+                if (need == null || need.Count == 0) continue;
+
+                // Сначала распределяем уже имеющийся груз. В каждой группе порядок задаёт ID.
+                group.Value.Sort(CompareTransports);
                 foreach (var ship in group.Value)
                 {
-                    var work = ship.Work;
-                    if (work.Behavior != EShipBehavior.Supply || work.Escaping || work.RetryAt > index.Source.Turn + 1 ||
-                        (work.Mission.Order.Type != EOrderType.None && !Delivered(work.Mission)) ||
-                        ship.Cargo.Used > 0 || index.IsPlayerShip(ship)) continue;
-                    var order = Select(index, home.station, ship, need);
+                    if (!ShipDecisions.RequestsSupply(ship, index)) continue;
+                    ShipOrder order;
+                    if (ship.Cargo.Stock.Count > 0) order = ReturnCargo(station, ship, need);
+                    else if (market != null) order = Select(index, home.system, station, ship, need);
+                    else continue;
+
                     if (order.Type == EOrderType.None) continue;
                     result.Add(ship.Uid.Id, order);
-                    need[order.Goods] = System.Math.Max(0, need[order.Goods] - order.Amount);
+                    int left = need[order.Goods] - order.Amount;
+                    if (left > 0) need[order.Goods] = left;
+                    else need.Remove(order.Goods);
+                    if (need.Count == 0) break;
                 }
             }
             return result;
         }
 
-        // Разгрузка уже изменила остаток N. В следующем расчёте транспорт свободен.
-        private static bool Delivered(TaskFrame task) => task.Command.Type == ECommandType.Unload &&
-            task.Command.Status == ECommandStatus.Success;
+        private static int CompareTransports(Ship a, Ship b)
+        {
+            int byLoad = (a.Cargo.Stock.Count == 0).CompareTo(b.Cargo.Stock.Count == 0);
+            return byLoad != 0 ? byLoad : a.Uid.Id.CompareTo(b.Uid.Id);
+        }
+
+        // Если нужна часть партии, возвращаем всю. Фактическое место повторно проверяется при разгрузке.
+        private static ShipOrder ReturnCargo(in Station home, Ship ship, Dictionary<ItemKey, int> need)
+        {
+            foreach (var pair in need)
+            {
+                int amount = ship.Cargo.GetAmount(pair.Key);
+                if (amount > 0 && home.Storage.FreeFor(pair.Key) > 0)
+                    return ShipOrder.DeliverFromHold(home.Uid.Id, pair.Key, amount);
+            }
+            return default;
+        }
 
         // Размер рейса ограничен трюмом и предложением. Сравнение без округления защищает порог для малых трюмов.
         private static int SupplyLoad(int capacity, int available, int minimumPercent)
@@ -47,18 +66,17 @@ namespace _Project.Scripts.Thinker
             return (long)amount * IndustryTradeConstants.FullPercent >= (long)capacity * minimumPercent ? amount : 0;
         }
 
-        private static ShipOrder Select(TurnIndex index, Station home, Ship ship, Dictionary<ItemKey,int> need)
+        private static ShipOrder Select(TurnIndex index, int homeSystem, in Station home, Ship ship, Dictionary<ItemKey, int> need)
         {
-            if (!index.Find(home.Uid.Id, out var port)) return default;
             // На закупку отправляем только пустой транспорт.
             int capacity = ship.Cargo.Capacity;
             if (capacity <= 0) return default;
             var galaxy = index.Source.Systems;
             // Ищем сначала у себя и только затем в соседних системах с воротами.
-            var links = galaxy[port.system].links ?? System.Array.Empty<int>();
+            var links = galaxy[homeSystem].links ?? System.Array.Empty<int>();
             for (int i = -1; i < links.Length; i++)
             {
-                int number = i < 0 ? port.system : links[i];
+                int number = i < 0 ? homeSystem : links[i];
                 if ((uint)number >= galaxy.Length) continue;
                 var system = galaxy[number];
                 if (system.Stations == null) continue;

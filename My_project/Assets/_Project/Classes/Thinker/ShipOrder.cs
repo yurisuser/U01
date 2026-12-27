@@ -15,6 +15,12 @@ namespace _Project.Scripts.Thinker
         public int Amount;
 
         public static ShipOrder Move(Vector3 point) => new() { Type = EOrderType.Move, Point = point };
+        // Для партии в трюме задан только получатель. Продавец и покупка не нужны.
+        internal static ShipOrder DeliverFromHold(int receiver, ItemKey goods, int amount) => new()
+        {
+            Type = EOrderType.Deliver, DestinationId = receiver, Goods = goods, Amount = amount
+        };
+
         public static ShipOrder Deliver(int seller, int receiver, ItemKey goods, int amount) => new()
         {
             Type = EOrderType.Deliver, TargetId = seller, DestinationId = receiver, Goods = goods, Amount = amount

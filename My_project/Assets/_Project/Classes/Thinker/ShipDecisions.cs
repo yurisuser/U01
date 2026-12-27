@@ -11,6 +11,17 @@ namespace _Project.Scripts.Thinker
 {
     internal static class ShipDecisions
     {
+        // Запрос работы формируется до применения ручного приказа. Завершившаяся разгрузка уже учтена в N.
+        internal static bool RequestsSupply(Ship ship, TurnIndex index)
+        {
+            ref var work = ref ship.Work;
+            if (!ship.IsActive || work.Behavior != EShipBehavior.Supply || work.Escaping ||
+                work.RetryAt > index.Source.Turn + 1 || index.IsPlayerShip(ship)) return false;
+            var task = work.Mission;
+            return task.Order.Type == EOrderType.None || (task.Command.Type == ECommandType.Unload &&
+                task.Command.Status == ECommandStatus.Success);
+        }
+
         public static void Plan(Ship ship, int system, TurnIndex index, Dictionary<int, ShipOrder> assigned,
             IReadOnlyDictionary<int, ShipOrder> manual)
         {
@@ -42,7 +53,7 @@ namespace _Project.Scripts.Thinker
             }
             else Consume(ref work, turn);
 
-            if (assigned.TryGetValue(id, out var job)) work.Mission = new TaskFrame { Order = job };
+            if (assigned.TryGetValue(id, out var job)) work.Mission = RouteProgram.StartSupply(job);
             ShipOrder requested = default;
             bool hasManualOrder = manual != null && manual.TryGetValue(id, out requested);
             if (hasManualOrder)
