@@ -91,7 +91,7 @@ namespace _Project.Scripts.UI
 
             if (_tabsController == null)
                 _tabsController = GetComponent<ObjectInfoTabsController>();
-            _tabsController?.SetScope(ObjectInfoTabsController.ObjectInfoTabScope.GalaxyStar);
+            _tabsController?.SetScope(EObjectInfoTabScope.GalaxyStar);
 
             ApplyObjectDataTemplate(galaxyObjectData);
 
@@ -263,22 +263,22 @@ namespace _Project.Scripts.UI
             }
         }
 
-        private static ObjectInfoTabsController.ObjectInfoTabScope GetScopeForType(ESelectedObjectType type)
+        private static EObjectInfoTabScope GetScopeForType(ESelectedObjectType type)
         {
             switch (type)
             {
                 case ESelectedObjectType.Star:
-                    return ObjectInfoTabsController.ObjectInfoTabScope.SysStar;
+                    return EObjectInfoTabScope.SysStar;
                 case ESelectedObjectType.Planet:
-                    return ObjectInfoTabsController.ObjectInfoTabScope.SysPlanet;
+                    return EObjectInfoTabScope.SysPlanet;
                 case ESelectedObjectType.Moon:
-                    return ObjectInfoTabsController.ObjectInfoTabScope.SysMoon;
+                    return EObjectInfoTabScope.SysMoon;
                 case ESelectedObjectType.Ship:
-                    return ObjectInfoTabsController.ObjectInfoTabScope.SysShip;
+                    return EObjectInfoTabScope.SysShip;
                 case ESelectedObjectType.Station:
-                    return ObjectInfoTabsController.ObjectInfoTabScope.SysStation;
+                    return EObjectInfoTabScope.SysStation;
                 default:
-                    return ObjectInfoTabsController.ObjectInfoTabScope.SysStar;
+                    return EObjectInfoTabScope.SysStar;
             }
         }
 

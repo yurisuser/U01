@@ -12,7 +12,7 @@ namespace _Project.Scripts.Ships
     {
         public readonly Core.UID Uid;     // уникальный ID корабля
         public Core.UID PilotUid;         // ID пилота. При свободном месте действует штатный автопилот.
-        public bool HasPilot => PilotUid.Type == Core.EntityType.Individ && PilotUid.Id > 0;
+        public bool HasPilot => PilotUid.Type == Core.EEntityType.Individ && PilotUid.Id > 0;
         public Fraction MakerFraction { get; internal set; } // фракция завода кораблей
         public readonly EShipType Type;   // тип корабля (Fighter, Trader и т.п.)
         public Vector3 Position;          // мировая позиция центра масс

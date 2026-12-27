@@ -25,7 +25,7 @@ namespace _Project.Scripts.Stations
             int outerIndex = Mathf.Min(maxOrbitIndex, StarSysemConstants.StationSpawnMaxOrbitIndex);
             float outerRadius = OrbitMath.PlanetOrbitIndexToUnits(outerIndex);
             if (outerRadius <= 0f)
-                outerRadius = OrbitMath.PlanetOrbitIndexToUnits(4); // запасной вариант
+                outerRadius = OrbitMath.PlanetOrbitIndexToUnits(StationConsts.FallbackOrbit); // запасной вариант
 
             if (outerRadius <= 0f || outerRadius <= innerRadius)
                 return Vector3.zero;
@@ -39,7 +39,7 @@ namespace _Project.Scripts.Stations
             float bestScore = -1f;
             float bestAngle = 0f;
 
-            float angle = SeedAngle(sys.Uid.Id);
+            float angle = OrbitMath.SeedAngle(sys.Uid.Id);
             for (int i = 0; i < StarSysemConstants.MaxAngleAttempts; i++)
             {
                 Vector3 candidate = AngleToPos(angle, targetRadius);
@@ -88,7 +88,7 @@ namespace _Project.Scripts.Stations
             }
 
             if (maxIndex <= 0)
-                maxIndex = 4; // если планет нет, ставим на 4-й орбите
+                maxIndex = StationConsts.FallbackOrbit;
 
             return maxIndex;
         }
@@ -105,9 +105,9 @@ namespace _Project.Scripts.Stations
                 }
             }
 
-            const int preferred = 5;
-            const int minOrbit = 3;
-            const int maxOrbit = 20;
+            int preferred = StationConsts.PreferredOrbit;
+            int minOrbit = StationConsts.MinimumOrbit;
+            int maxOrbit = StarSysemConstants.OrbitSlots;
 
             if (!occupied.Contains(preferred))
                 return preferred;
@@ -146,16 +146,6 @@ namespace _Project.Scripts.Stations
         private static Vector3 AngleToPos(float angle, float radius)
         {
             return new Vector3(Mathf.Cos(angle) * radius, Mathf.Sin(angle) * radius, 0f);
-        }
-
-        private static float SeedAngle(int seed)
-        {
-            uint x = (uint)seed;
-            x ^= x >> 17; x *= 0xED5AD4BBu;
-            x ^= x >> 11; x *= 0xAC4C1B51u;
-            x ^= x >> 15; x *= 0x31848BABu;
-            x ^= x >> 14;
-            return (x & 0xFFFFFFu) / 16777216f * Mathf.PI * 2f;
         }
     }
 }

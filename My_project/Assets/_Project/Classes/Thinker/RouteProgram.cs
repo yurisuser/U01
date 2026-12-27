@@ -9,13 +9,13 @@ namespace _Project.Scripts.Thinker
     {
         private sealed class Node
         {
-            public readonly CommandType Operation;
+            public readonly ECommandType Operation;
             public readonly Node[] Children;
-            public Node(CommandType operation) => Operation = operation;
+            public Node(ECommandType operation) => Operation = operation;
             public Node(params Node[] children) => Children = children;
         }
 
-        private static readonly CommandType[] Delivery = CompileDelivery();
+        private static readonly ECommandType[] Delivery = CompileDelivery();
 
         // Имя этапа в сохранении не зависит от индекса развёрнутой инструкции.
         internal static string Name(int step)
@@ -31,16 +31,16 @@ namespace _Project.Scripts.Thinker
             throw new System.IO.InvalidDataException($"Неизвестный шаг рейса {name}");
         }
 
-        private static CommandType[] CompileDelivery()
+        private static ECommandType[] CompileDelivery()
         {
-            var visit = new Node(new Node(CommandType.Move), new Node(CommandType.Dock));
-            var root = new Node(visit, new Node(CommandType.Buy), visit, new Node(CommandType.Unload));
-            var code = new List<CommandType>();
+            var visit = new Node(new Node(ECommandType.Move), new Node(ECommandType.Dock));
+            var root = new Node(visit, new Node(ECommandType.Buy), visit, new Node(ECommandType.Unload));
+            var code = new List<ECommandType>();
             Emit(root, code);
             return code.ToArray();
         }
 
-        private static void Emit(Node node, List<CommandType> code)
+        private static void Emit(Node node, List<ECommandType> code)
         {
             if (node.Children == null) code.Add(node.Operation);
             else foreach (var child in node.Children) Emit(child, code);
@@ -52,7 +52,7 @@ namespace _Project.Scripts.Thinker
                 throw new InvalidOperationException($"Ход {turn}, корабль {shipId}, превышен лимит блоков {ThinkerConsts.BlockLimit}");
         }
 
-        internal static CommandType At(int step) => step == Delivery.Length ? CommandType.None : Delivery[step];
-        internal static bool Returning(int step) => step > Array.IndexOf(Delivery, CommandType.Buy);
+        internal static ECommandType At(int step) => step == Delivery.Length ? ECommandType.None : Delivery[step];
+        internal static bool Returning(int step) => step > Array.IndexOf(Delivery, ECommandType.Buy);
     }
 }

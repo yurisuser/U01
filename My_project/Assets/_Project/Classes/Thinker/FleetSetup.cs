@@ -23,11 +23,11 @@ namespace _Project.Scripts.Thinker
                 // Для проверки патруля состав флота не зависит от портов, фракции и вооружения.
                 for (int i = 0; i < SimulationConsts.ShipsPerSystem; i++)
                 {
-                    var pilot = UIDService.Create(EntityType.Individ);
+                    var pilot = UIDService.Create(EEntityType.Individ);
                     var ship = ShipCreator.CreateShip(system.OwnerFrac, pilot);
                     ship.Position = Random.insideUnitCircle * OrbitMath.PlanetOrbitIndexToUnits(ThinkerConsts.PatrolOrbit);
                     ship.Rotation = Quaternion.Euler(0, 0, Random.value * 360f);
-                    ship.Work.Behavior = ShipBehavior.Patrol;
+                    ship.Work.Behavior = EShipBehavior.Patrol;
                     ships.Add(ship);
                 }
             }

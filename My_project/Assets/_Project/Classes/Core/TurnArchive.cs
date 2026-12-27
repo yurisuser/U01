@@ -26,6 +26,8 @@ namespace _Project.Scripts.Core
         private readonly Dictionary<int, Fraction> _owners = new();
         private readonly Dictionary<int, Ship> _ships = new();
         private bool Reading => _reader != null;
+        private int _version;
+        private bool LegacyStation => _version < ThinkerConsts.ModularStationFormat;
 
         public TurnArchive(Stream stream, bool read)
         {
@@ -40,6 +42,7 @@ namespace _Project.Scripts.Core
         }
 
         private int I(int v) { if (Reading) return _reader.ReadInt32(); _writer.Write(v); return v; }
+        private double D(double v) { if (Reading) return _reader.ReadDouble(); _writer.Write(v); return v; }
         private float F(float v) { if (Reading) return _reader.ReadSingle(); _writer.Write(v); return v; }
         private bool B(bool v) { if (Reading) return _reader.ReadBoolean(); _writer.Write(v); return v; }
         private string Text(string v)
@@ -78,16 +81,16 @@ namespace _Project.Scripts.Core
                 else element(data[i]);
         }
 
-        private UID Id(UID v) => new((EntityType)I((int)v.Type), I(v.Id));
+        private UID Id(UID v) => new((EEntityType)I((int)v.Type), I(v.Id));
         private Vector3 Point(Vector3 v) => new(F(v.x), F(v.y), F(v.z));
         private Quaternion Rotation(Quaternion v) => new(F(v.x), F(v.y), F(v.z), F(v.w));
-        private ItemKey Key(ItemKey v) => new((ItemType)I((int)v.Type), I(v.Id));
+        private ItemKey Key(ItemKey v) => new((EItemType)I((int)v.Type), I(v.Id));
         private ItemStack Stack(ItemStack v) => new(Key(v.Key), I(v.Quantity));
 
         public void Transfer(TurnSave save)
         {
-            int version = I(ThinkerConsts.SaveFormat);
-            if (version != ThinkerConsts.SaveFormat && version != ThinkerConsts.LegacySaveFormat)
+            _version = I(ThinkerConsts.SaveFormat);
+            if (_version > ThinkerConsts.SaveFormat || _version < ThinkerConsts.LegacySaveFormat)
                 throw new InvalidDataException("Версия сохранения");
             save.Paused = B(save.Paused);
             save.Selected = I(save.Selected);
@@ -103,7 +106,7 @@ namespace _Project.Scripts.Core
             save.Next = World(save.Next);
             save.Playback ??= new ShipTurnPlayback();
             save.Playback.Transfer(this);
-            save.ActiveLocal = version == ThinkerConsts.LegacySaveFormat ? save.Local : I(save.ActiveLocal);
+            save.ActiveLocal = _version == ThinkerConsts.LegacySaveFormat ? save.Local : I(save.ActiveLocal);
             if (save.Current.Systems == null || save.Next.Systems == null ||
                 save.Current.Systems.Length != save.Next.Systems.Length || save.Next.Turn != save.Current.Turn + 1 ||
                 save.Local < -1 || save.Local >= save.Next.Systems.Length ||
@@ -111,11 +114,11 @@ namespace _Project.Scripts.Core
                 save.Selected < -1 || save.Selected >= save.Current.Systems.Length)
                 throw new InvalidDataException("Неверная граница ходов");
 
-            if (version == ThinkerConsts.LegacySaveFormat) return;
+            if (_version == ThinkerConsts.LegacySaveFormat) return;
             if (!Reading && (save.Current.Player == null) != (save.Next.Player == null))
                 throw new InvalidDataException("Пилот отсутствует в одном из снимков");
             var pilot = Id(save.Current.Player?.PilotUid ?? default);
-            if (pilot.Type == EntityType.None && pilot.Id == 0) return; // Патруль без игрока.
+            if (pilot.Type == EEntityType.None && pilot.Id == 0) return; // Патруль без игрока.
             TransferPlayer(save.Current, pilot);
             TransferPlayer(save.Next, pilot);
             int local = save.Current.Player.SystemIndex;
@@ -129,7 +132,7 @@ namespace _Project.Scripts.Core
         {
             int shipId = I(world.Player?.ShipId ?? 0);
             int system = I(world.Player?.SystemIndex ?? -1);
-            if (pilot.Type != EntityType.Individ || pilot.Id <= 0 || shipId < 0 || system < -1 ||
+            if (pilot.Type != EEntityType.Individ || pilot.Id <= 0 || shipId < 0 || system < -1 ||
                 system >= world.Systems.Length || (shipId == 0 && system != -1) ||
                 (!Reading && (world.Player.PilotUid.Type != pilot.Type || world.Player.PilotUid.Id != pilot.Id)))
                 throw new InvalidDataException("Неверное положение пилота");
@@ -155,7 +158,7 @@ namespace _Project.Scripts.Core
             if (Reading) { world.Turn = turn; world.Systems = systems; }
             List(world.Transit, t => ContinuumTransit.Create(Vessel(t.Ship), I(t.FromSystemIndex),
                 I(t.ToSystemIndex), I(t.RemainingTurns)));
-            List(world.Events, e => new TurnEvent { Command = (CommandType)I((int)e.Command), ShipId = I(e.ShipId),
+            List(world.Events, e => new TurnEvent { Command = (ECommandType)I((int)e.Command), ShipId = I(e.ShipId),
                 TargetId = I(e.TargetId), Position = Point(e.Position), Value = I(e.Value), Time = F(e.Time) });
             return world;
         }
@@ -190,6 +193,8 @@ namespace _Project.Scripts.Core
             s.IndividArr = Sequence(s.IndividArr, p => new Individ(Id(p.Id), Text(p.Name), I(p.FractionId),
                 (ECurrentRole)I((int)p.CurrentRole), F(p.Intellect), F(p.Perception), F(p.Willpower), F(p.Physique)));
             s.Stations = Sequence(s.Stations, Port);
+            if (!LegacyStation)
+                s.Containers = Sequence(s.Containers, c => new CargoContainer { Position = Point(c.Position), Cargo = Hold(c.Cargo) });
             s.isHome = B(s.isHome);
             s.SecurityLevel = F(s.SecurityLevel);
             s.PlanetOrbits = Sequence(s.PlanetOrbits, I);
@@ -248,20 +253,90 @@ namespace _Project.Scripts.Core
             s.TypeKey = Text(s.TypeKey);
             s.PrefabKey = Text(s.PrefabKey);
             s.Hull = F(s.Hull);
-            s.PowerCapacity = F(s.PowerCapacity);
-            s.PowerStored = F(s.PowerStored);
-            s.Modules = Sequence(s.Modules, Module);
+            if (LegacyStation)
+            {
+                F(0); // Мощность и запас прежде принадлежали каркасу.
+                F(0);
+            }
+            else
+            {
+                s.Frame = (EStationFrame)I((int)s.Frame);
+                int planet = I(s.PlanetIndex ?? -1), moon = I(s.MoonIndex ?? -1);
+                s.PlanetIndex = planet < 0 ? null : planet;
+                s.MoonIndex = moon < 0 ? null : moon;
+            }
+            s.Modules = Sequence(s.Modules, m => Module(m, ref s));
+            if (Reading) s.Storage = new StationStorage();
+            if (LegacyStation) UpgradeStation(ref s);
+            else Hold(s.Storage);
+            if (Reading && !StationFactory.TryConfigure(ref s, s.Modules))
+                throw new InvalidDataException("Недопустимая комплектация станции");
+            if (!LegacyStation)
+            {
+                int count = Count(s.Storage.Shares.Count);
+                if (Reading)
+                {
+                    var shares = new Dictionary<ECargoType, Dictionary<ItemKey, double>>();
+                    for (int i = 0; i < count; i++)
+                    {
+                        var key = Key(default);
+                        var category = StationStorage.Category(key);
+                        if (!shares.TryGetValue(category, out var group)) shares.Add(category, group = new());
+                        group.Add(key, D(0));
+                    }
+                    foreach (var group in shares)
+                        if (!s.Storage.SetShares(group.Key, group.Value)) throw new InvalidDataException("Доли склада");
+                }
+                else foreach (var pair in s.Storage.Shares) { Key(pair.Key); D(pair.Value); }
+            }
             return s;
         }
 
+        // В форматах 1 и 2 запасы находились непосредственно в модулях.
+        private static void UpgradeStation(ref Station station)
+        {
+            var categories = new HashSet<ECargoType>();
+            foreach (var module in station.Modules)
+            {
+                if (module.State is StorageModuleState old)
+                {
+                    foreach (var item in old.Cargo.Stock)
+                    {
+                        station.Storage.SetAmount(item.Key, checked(station.Storage.GetAmount(item.Key) + item.Value));
+                        categories.Add(StationStorage.Category(item.Key));
+                    }
+                    module.State = null;
+                }
+                if (module.Data is IndustryModuleData line && line.Recipe?.Type == ERecipeType.Extraction)
+                {
+                    line.MiningCategory = StationStorage.Category(line.Recipe.Outputs[0].Key);
+                    categories.Add(line.MiningCategory.Value);
+                }
+            }
+            var modules = new List<StationModule>(station.Modules);
+            foreach (var module in station.Modules)
+            {
+                if (module.Type != EStationModuleType.Storage) continue;
+                var category = categories.Count > 0 ? categories.First() : ECargoType.Solid;
+                categories.Remove(category);
+                int capacity = (module.Data as StorageModuleData)?.Capacity ?? 0;
+                module.Data = new StorageModuleData { Category = category,
+                    Capacity = Math.Max(station.Storage.UsedFor(category), capacity > 0 ? capacity : StationConsts.StorageCapacity) };
+            }
+            foreach (var category in categories)
+                modules.Add(StationFactory.Store(category, Math.Max(StationConsts.StorageCapacity, station.Storage.UsedFor(category))));
+            modules.Add(StationFactory.Module(EStationModuleType.Reactor));
+            station.Modules = modules.ToArray();
+        }
 
-        private StationModule Module(StationModule source)
+        private StationModule Module(StationModule source, ref Station station)
         {
             if (!B(source != null)) return null;
             var type = (EStationModuleType)I((int)(source?.Type ?? default));
             var level = I(source?.Level ?? 0);
+            int power = LegacyStation ? StationConsts.ModulePower : I(source?.Power ?? 0);
             bool data = B(source?.Data != null), state = B(source?.State != null);
-            var result = Reading ? new StationModule { Type = type, Level = level } : source;
+            var result = Reading ? new StationModule { Type = type, Level = level, Power = power } : source;
             if (data)
             {
                 IStationModuleData definition;
@@ -273,16 +348,22 @@ namespace _Project.Scripts.Core
                             Anchors = Sequence(dock?.Anchors, Point) };
                         break;
                     case EStationModuleType.Storage:
-                        definition = new StorageModuleData { Capacity = I((source?.Data as StorageModuleData)?.Capacity ?? 0) };
+                        var store = source?.Data as StorageModuleData;
+                        definition = new StorageModuleData { Capacity = I(store?.Capacity ?? 0),
+                            Category = LegacyStation ? ECargoType.Solid : (ECargoType)I((int)(store?.Category ?? default)) };
                         break;
                     case EStationModuleType.Trade:
                         var trade = source?.Data as TradeModuleData;
                         definition = new TradeModuleData { PriceBuyMultiplier = F(trade?.PriceBuyMultiplier ?? 0),
-                            PriceSellMultiplier = F(trade?.PriceSellMultiplier ?? 0) };
+                            PriceSellMultiplier = F(trade?.PriceSellMultiplier ?? 0),
+                            Resale = LegacyStation ? null : Sequence(trade?.Resale, Key) };
                         break;
                     case EStationModuleType.Industry:
                         var r = (source?.Data as IndustryModuleData)?.Recipe;
-                        definition = new IndustryModuleData { Recipe = !B(r != null) ? null : new Recipe
+                        var line = source?.Data as IndustryModuleData;
+                        definition = new IndustryModuleData {
+                            MiningCategory = !LegacyStation && B(line?.MiningCategory != null) ? (ECargoType)I((int)(line?.MiningCategory ?? default)) : null,
+                            Recipe = !B(r != null) ? null : new Recipe
                         {
                             Key = Text(r?.Key), FactionId = I(r?.FactionId ?? 0), Id = I(r?.Id ?? 0),
                             Name = Text(r?.Name), Description = Text(r?.Description), Type = (ERecipeType)I((int)(r?.Type ?? default)),
@@ -332,10 +413,18 @@ namespace _Project.Scripts.Core
                     break;
                 case EStationModuleType.Industry:
                     var industry = source?.State as IndustryModuleState;
+                    var resourceId = I(industry?.ResourceId ?? 0);
+                    var depositId = I(industry?.DepositId ?? 0);
+                    if (LegacyStation)
+                    {
+                        int planet = I(0), moon = I(0);
+                        if (planet >= 0) station.PlanetIndex = planet;
+                        if (moon >= 0) station.MoonIndex = moon;
+                    }
                     value = new IndustryModuleState
                     {
-                        ResourceId = I(industry?.ResourceId ?? 0), DepositId = I(industry?.DepositId ?? 0),
-                        SourcePlanetIndex = I(industry?.SourcePlanetIndex ?? 0), SourceMoonIndex = I(industry?.SourceMoonIndex ?? 0),
+                        ResourceId = resourceId, DepositId = depositId,
+                        Remainder = LegacyStation ? 0 : D(industry?.Remainder ?? 0),
                         LastProductionTurn = I(industry?.LastProductionTurn ?? 0), ProductionProgressTurns = I(industry?.ProductionProgressTurns ?? 0)
                     };
                     break;
@@ -351,7 +440,7 @@ namespace _Project.Scripts.Core
             int n = Count(cargo?.Stock.Count ?? 0);
             if (Reading)
             {
-                cargo = new Cargo(capacity);
+                cargo ??= new Cargo(capacity);
                 for (int i = 0; i < n; i++) cargo.SetAmount(Key(default), I(0));
             }
             else foreach (var pair in cargo.Stock) { Key(pair.Key); I(pair.Value); }
@@ -413,7 +502,7 @@ namespace _Project.Scripts.Core
 
         private EquipSlot Slot(EquipSlot slot) => new()
         {
-            Type = (ItemType)I((int)slot.Type), Id = I(slot.Id),
+            Type = (EItemType)I((int)slot.Type), Id = I(slot.Id),
             Weapon = new WeaponEntity { Damage = F(slot.Weapon.Damage), Range = F(slot.Weapon.Range), Rate = I(slot.Weapon.Rate) },
             Engine = new EngineEntity { MaxSpeed = F(slot.Engine.MaxSpeed), Acceleration = F(slot.Engine.Acceleration), Agility = F(slot.Engine.Agility) },
             Shield = new ShieldEntity { Radius = F(slot.Shield.Radius), Volume = F(slot.Shield.Volume), Regen = F(slot.Shield.Regen) },
@@ -422,7 +511,7 @@ namespace _Project.Scripts.Core
 
         private ShipWork Work(ShipWork w) => new()
         {
-            Behavior = (ShipBehavior)I((int)w.Behavior), SupervisorId = I(w.SupervisorId), Mission = Frame(w.Mission),
+            Behavior = (EShipBehavior)I((int)w.Behavior), SupervisorId = I(w.SupervisorId), Mission = Frame(w.Mission),
             Escape = Frame(w.Escape), RetryAt = I(w.RetryAt), AttackedOn = I(w.AttackedOn), AttackerId = I(w.AttackerId),
             CompletedOn = I(w.CompletedOn), EscapedOn = I(w.EscapedOn), OutlawUntil = I(w.OutlawUntil), Failure = Text(w.Failure)
         };
@@ -432,21 +521,21 @@ namespace _Project.Scripts.Core
             var c = frame.Command;
             var order = Order(frame.Order);
             int step = 0;
-            if (order.Type == OrderType.Deliver)
+            if (order.Type == EOrderType.Deliver)
             {
                 if (Reading) step = RouteProgram.Resolve(Text(null));
                 else Text(RouteProgram.Name(frame.Step));
             }
             return new TaskFrame { Order = order, Step = step, Command = new ShipCommand
             {
-                Type = (CommandType)I((int)c.Type), Status = (CommandStatus)I((int)c.Status), Target = I(c.Target),
+                Type = (ECommandType)I((int)c.Type), Status = (ECommandStatus)I((int)c.Status), Target = I(c.Target),
                 Point = Point(c.Point), Reason = Text(c.Reason), Available = I(c.Available), BuyAfterDock = B(c.BuyAfterDock)
             }};
         }
 
         private ShipOrder Order(ShipOrder o) => new()
         {
-            Type = (OrderType)I((int)o.Type), TargetId = I(o.TargetId), DestinationId = I(o.DestinationId),
+            Type = (EOrderType)I((int)o.Type), TargetId = I(o.TargetId), DestinationId = I(o.DestinationId),
             TargetSystem = I(o.TargetSystem), Point = Point(o.Point), Goods = Key(o.Goods), Amount = I(o.Amount)
         };
 

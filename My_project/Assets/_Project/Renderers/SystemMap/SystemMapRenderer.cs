@@ -86,7 +86,7 @@ namespace _Project.Scripts.SystemMap
         private void OnEscPressed()
         {
             if (_core.Scenes.IsLoading) return;
-            _core.Scenes.RequestMap(SceneId.GalaxyMap);
+            _core.Scenes.RequestMap(ESceneId.GalaxyMap);
             _state.SetRequestedRunMode(ERunMode.Paused);
         }
 

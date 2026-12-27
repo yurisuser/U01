@@ -10,19 +10,10 @@ using UnityEngine.SceneManagement;
 
 namespace _Project.Scripts.Core.Scene
 {
-    public enum SceneId
-    {
-        Boot,
-        MainMenu,
-        GalaxyMap,
-        SystemMap,
-        MetricMap
-    }
-
     public class SceneController
     {
         // Запрос живёт до границы хода. Между сценами переносим только координаты или ID.
-        private (SceneId map, Vector2 point, int? ship)? _requested;
+        private (ESceneId map, Vector2 point, int? ship)? _requested;
         private GameObject _galaxyView;
         private GameObject _systemView;
         private GameObject _metricView;
@@ -34,15 +25,15 @@ namespace _Project.Scripts.Core.Scene
         internal IEnumerator OpenGalaxy()
         {
             IsLoading = true;
-            yield return SceneManager.LoadSceneAsync(nameof(SceneId.GalaxyMap), LoadSceneMode.Single);
-            _galaxyView = ViewRoot(SceneId.GalaxyMap);
+            yield return SceneManager.LoadSceneAsync(nameof(ESceneId.GalaxyMap), LoadSceneMode.Single);
+            _galaxyView = ViewRoot(ESceneId.GalaxyMap);
             _galaxyView.SetActive(true);
-            yield return SceneManager.LoadSceneAsync(nameof(SceneId.SystemMap), LoadSceneMode.Additive);
-            _systemView = ViewRoot(SceneId.SystemMap);
+            yield return SceneManager.LoadSceneAsync(nameof(ESceneId.SystemMap), LoadSceneMode.Additive);
+            _systemView = ViewRoot(ESceneId.SystemMap);
             IsLoading = false;
         }
 
-        private static GameObject ViewRoot(SceneId map)
+        private static GameObject ViewRoot(ESceneId map)
         {
             var scene = SceneManager.GetSceneByName(NameOf(map));
             foreach (var root in scene.GetRootGameObjects())
@@ -56,8 +47,8 @@ namespace _Project.Scripts.Core.Scene
             IsLoading = true;
             yield return SceneManager.UnloadSceneAsync(_metricView.scene);
             _metricView = null;
-            yield return SceneManager.LoadSceneAsync(nameof(SceneId.GalaxyMap), LoadSceneMode.Additive);
-            _galaxyView = ViewRoot(SceneId.GalaxyMap);
+            yield return SceneManager.LoadSceneAsync(nameof(ESceneId.GalaxyMap), LoadSceneMode.Additive);
+            _galaxyView = ViewRoot(ESceneId.GalaxyMap);
             Show(_systemView, _galaxyView);
             IsLoading = false;
         }
@@ -68,8 +59,8 @@ namespace _Project.Scripts.Core.Scene
             Show(_galaxyView, _systemView);
             yield return SceneManager.UnloadSceneAsync(_galaxyView.scene);
             _galaxyView = null;
-            yield return SceneManager.LoadSceneAsync(nameof(SceneId.MetricMap), LoadSceneMode.Additive);
-            _metricView = ViewRoot(SceneId.MetricMap);
+            yield return SceneManager.LoadSceneAsync(nameof(ESceneId.MetricMap), LoadSceneMode.Additive);
+            _metricView = ViewRoot(ESceneId.MetricMap);
             _metricView.GetComponent<MetricMapRenderer>().Prepare();
             IsLoading = false;
         }
@@ -85,9 +76,9 @@ namespace _Project.Scripts.Core.Scene
             if (TrackedShipId.HasValue) to.GetComponentInChildren<StarSystemCamera>().AlignToShip();
         }
 
-        public void RequestMap(SceneId map, Vector2 point = default, int? ship = null)
+        public void RequestMap(ESceneId map, Vector2 point = default, int? ship = null)
         {
-            if (IsLoading || (map == SceneId.MetricMap && !_metricView)) return;
+            if (IsLoading || (map == ESceneId.MetricMap && !_metricView)) return;
             _requested = (map, point, ship);
         }
 
@@ -104,7 +95,7 @@ namespace _Project.Scripts.Core.Scene
         {
             if (IsLoading) return false;
             int systemIndex = state.SelectedSystemIndex;
-            SceneId? destination = null;
+            ESceneId? destination = null;
             if (_requested is { } request)
             {
                 _requested = null;
@@ -121,7 +112,7 @@ namespace _Project.Scripts.Core.Scene
                 {
                     if (ship.Uid.Id != id) continue;
                     TrackedShipId = id;
-                    destination = ship.Warp.Phase == EShipWarpPhase.Warp ? SceneId.SystemMap : SceneId.MetricMap;
+                    destination = ship.Warp.Phase == EShipWarpPhase.Warp ? ESceneId.SystemMap : ESceneId.MetricMap;
                     break;
                 }
                 // Если корабль исчез, сохраняем последний кадр камеры.
@@ -131,7 +122,7 @@ namespace _Project.Scripts.Core.Scene
             if (!destination.HasValue || SceneManager.GetActiveScene().name == NameOf(destination.Value))
                 return true;
 
-            if (destination == SceneId.GalaxyMap)
+            if (destination == ESceneId.GalaxyMap)
             {
                 state.SelectedService.ClearSelected();
                 state.DeactivateLocalSystem(); // При наличии пилота ручной выбор не действует.
@@ -159,18 +150,18 @@ namespace _Project.Scripts.Core.Scene
             }
 
             // Переход между двумя локальными масштабами не требует загрузки.
-            if (destination == SceneId.MetricMap) Show(_systemView, _metricView);
+            if (destination == ESceneId.MetricMap) Show(_systemView, _metricView);
             else Show(_metricView, _systemView);
             return true;
         }
 
         /// Синхронная загрузка сцены (блокирующая).
-        public static void Load(SceneId id)
+        public static void Load(ESceneId id)
         {
             SceneManager.LoadScene(NameOf(id));
         }
         /// Асинхронная загрузка сцены (через async/await).
-        public static async Task LoadAsync(SceneId id)
+        public static async Task LoadAsync(ESceneId id)
         {
             var op = SceneManager.LoadSceneAsync(NameOf(id));
             while (op != null && !op.isDone)
@@ -179,7 +170,7 @@ namespace _Project.Scripts.Core.Scene
             }
         }
         /// Загрузить сцену через заданное время (секунды).
-        public static async Task LoadWithDelay(SceneId id, float delaySeconds, bool async = true)
+        public static async Task LoadWithDelay(ESceneId id, float delaySeconds, bool async = true)
         {
             var safeSeconds = System.Math.Max(0f, delaySeconds);
             var delay = System.TimeSpan.FromSeconds(safeSeconds);
@@ -191,15 +182,15 @@ namespace _Project.Scripts.Core.Scene
                 Load(id);
         }
         /// Маппинг enum → имя сцены в билде.
-        private static string NameOf(SceneId id)
+        private static string NameOf(ESceneId id)
         {
             switch (id)
             {
-                case SceneId.Boot: return "Boot";
-                case SceneId.MainMenu: return "MainMenu";
-                case SceneId.GalaxyMap: return "GalaxyMap";
-                case SceneId.SystemMap: return "SystemMap";
-                case SceneId.MetricMap: return "MetricMap";
+                case ESceneId.Boot: return "Boot";
+                case ESceneId.MainMenu: return "MainMenu";
+                case ESceneId.GalaxyMap: return "GalaxyMap";
+                case ESceneId.SystemMap: return "SystemMap";
+                case ESceneId.MetricMap: return "MetricMap";
                 default: return "MainMenu";
             }
         }

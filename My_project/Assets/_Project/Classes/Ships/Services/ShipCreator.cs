@@ -15,7 +15,7 @@ namespace _Project.Scripts.Ships
             var shipType = ResolveShipType(in catalog);
 
             var ship = new Ship(
-                UIDService.Create(EntityType.Ship),
+                UIDService.Create(EEntityType.Ship),
                 pilotUid,
                 frac,
                 shipType,

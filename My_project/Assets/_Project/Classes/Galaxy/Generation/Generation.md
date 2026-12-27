@@ -67,7 +67,7 @@
   - Red 20, Orange 20, Yellow 10, White 7, Blue 3, Neutron 2, Black 1
 - Размер звезды по типу (`*SizeWeights`).
 - Температура, масса, радиус, светимость, возраст, металличность, стабильность — случайно в заданных диапазонах.
-- UID создаётся через `UIDService.Create(EntityType.Star)`.
+- UID создаётся через `UIDService.Create(EEntityType.Star)`.
 
 ## Орбиты планет (PlanetOrbitCreator)
 Файл: `Assets/_Project/Classes/Galaxy/Generation/PlanetOrbitCreator.cs`

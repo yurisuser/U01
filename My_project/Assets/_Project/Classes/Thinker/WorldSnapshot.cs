@@ -32,7 +32,7 @@ namespace _Project.Scripts.Thinker
             }
             if (Player != null && previous == null)
                 throw new InvalidOperationException("Не найден прежний корабль пилота");
-            if (next == null || !next.IsActive || (next.PilotUid.Type != EntityType.None &&
+            if (next == null || !next.IsActive || (next.PilotUid.Type != EEntityType.None &&
                 (next.PilotUid.Type != pilot.Type || next.PilotUid.Id != pilot.Id)))
                 throw new InvalidOperationException("Корабль отсутствует или уже занят");
 

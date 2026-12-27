@@ -275,7 +275,7 @@ namespace _Project.Scripts.NPC.Fraction.Create
                     var pDto = sysDto.planets[i];
                     var planet = new Planet
                     {
-                        Uid = Core.UIDService.Create(Core.EntityType.Planet),
+                        Uid = Core.UIDService.Create(Core.EEntityType.Planet),
                         Type = Enum.TryParse<EPlanetType>(pDto.type, true, out var pt) ? pt : EPlanetType.Stone,
                         isHome = pDto.isHome
                     };
@@ -346,7 +346,7 @@ namespace _Project.Scripts.NPC.Fraction.Create
                 var mDto = pDto.moons[i];
                 var moon = new Moon
                 {
-                    Uid = Core.UIDService.Create(Core.EntityType.Moon),
+                    Uid = Core.UIDService.Create(Core.EEntityType.Moon),
                     Type = Enum.TryParse<EMoonType>(mDto.type, true, out var mt) ? mt : EMoonType.Stone,
                     Size = Enum.TryParse<EMoonSize>(mDto.size, true, out var ms) ? ms : EMoonSize.Small,
                     OrbitIndex = mDto.orbit,
@@ -438,9 +438,8 @@ namespace _Project.Scripts.NPC.Fraction.Create
             {
                 Key = "station_default",
                 PrefabKey = "station_default",
-                DefaultModules = new[] { EStationModuleType.Storage, EStationModuleType.Dock, EStationModuleType.Trade },
-                BaseHull = 100f,
-                BasePower = 50f
+                DefaultModules = new[] { EStationModuleType.Storage, EStationModuleType.Dock, EStationModuleType.Trade, EStationModuleType.Reactor },
+                BaseHull = StationConsts.BaseHull
             };
         }
     }

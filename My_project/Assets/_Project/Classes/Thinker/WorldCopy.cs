@@ -125,6 +125,19 @@ namespace _Project.Scripts.Thinker
                 destination.State.Signals.AddRange(source.State.Signals);
             }
 
+            if (source.Containers != null)
+            {
+                Array.Resize(ref old.Containers, source.Containers.Length);
+                destination.Containers = old.Containers;
+                for (int i = 0; i < source.Containers.Length; i++)
+                {
+                    ref var container = ref destination.Containers[i];
+                    container.Position = source.Containers[i].Position;
+                    container.Cargo ??= new _Project.Items.Cargo();
+                    container.Cargo.CopyFrom(source.Containers[i].Cargo);
+                }
+            }
+
             if (source.Stations == null) return;
             Array.Resize(ref old.Stations, source.Stations.Length);
             destination.Stations = old.Stations;
@@ -132,6 +145,12 @@ namespace _Project.Scripts.Thinker
             {
                 var station = source.Stations[i];
                 station.Owner = Owner(station.Owner);
+                if (station.Storage != null)
+                {
+                    var storage = destination.Stations[i].Storage ?? new StationStorage();
+                    storage.CopyFrom(station.Storage);
+                    station.Storage = storage;
+                }
                 var modules = destination.Stations[i].Modules;
                 if (station.Modules != null)
                 {
@@ -169,11 +188,12 @@ namespace _Project.Scripts.Thinker
                 if (stations == null) continue;
                 for (int j = 0; j < stations.Length; j++)
                 {
+                    target.Systems[i].Stations[j].Storage?.CopyFrom(stations[j].Storage);
                     var from = stations[j].Modules;
                     if (from == null) continue;
                     var to = target.Systems[i].Stations[j].Modules;
                     for (int k = 0; k < from.Length; k++)
-                        if (from[k]?.State is StorageModuleState or TradeModuleState or IndustryModuleState)
+                        if (from[k]?.State is TradeModuleState or IndustryModuleState)
                             to[k] = CopyModule(from[k], to[k]);
                 }
             }
@@ -207,25 +227,22 @@ namespace _Project.Scripts.Thinker
             to ??= new StationModule();
             to.Type = from.Type;
             to.Level = from.Level;
+            to.Power = from.Power;
             // Параметры модуля копируются, рецепты каталога только читаются.
             to.Data = from.Data switch
             {
                 null => null,
                 DockModuleData d => new DockModuleData { Slots = d.Slots, DockingRange = d.DockingRange,
                     Anchors = Values(d.Anchors, (to.Data as DockModuleData)?.Anchors) },
-                IndustryModuleData i => new IndustryModuleData { Recipe = i.Recipe },
-                TradeModuleData t => new TradeModuleData { PriceBuyMultiplier = t.PriceBuyMultiplier, PriceSellMultiplier = t.PriceSellMultiplier },
-                StorageModuleData s => new StorageModuleData { Capacity = s.Capacity },
+                IndustryModuleData i => new IndustryModuleData { Recipe = i.Recipe, MiningCategory = i.MiningCategory },
+                TradeModuleData t => new TradeModuleData { PriceBuyMultiplier = t.PriceBuyMultiplier, PriceSellMultiplier = t.PriceSellMultiplier,
+                    Resale = Values(t.Resale, (to.Data as TradeModuleData)?.Resale) },
+                StorageModuleData s => new StorageModuleData { Capacity = s.Capacity, Category = s.Category },
                 _ => throw new NotSupportedException(from.Data.GetType().FullName)
             };
             switch (from.State)
             {
                 case null: to.State = null; break;
-                case StorageModuleState storage:
-                    var hold = to.State as StorageModuleState ?? new StorageModuleState();
-                    hold.Cargo.CopyFrom(storage.Cargo);
-                    to.State = hold;
-                    break;
                 case DockModuleState dock:
                     var berth = to.State as DockModuleState ?? new DockModuleState();
                     berth.Occupied.Clear();

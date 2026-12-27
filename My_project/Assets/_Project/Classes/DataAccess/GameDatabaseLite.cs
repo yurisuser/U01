@@ -7,6 +7,7 @@ using Mono.Data.Sqlite;
 using UnityEngine;
 using _Project.Scripts.NPC.Fraction;
 using _Project.Industry.Recipes;
+using _Project.Items;
 
 namespace _Project.DataAccess
 {
@@ -76,11 +77,12 @@ FROM recipes ORDER BY id";
             if (!forceReload && _items != null) return _items;
             using var conn = OpenConnection();
             using var cmd = conn.CreateCommand();
-            cmd.CommandText = "SELECT id, key, name, description, img, price, isMineable, isIndustrial, isConsumable, isLootOnly, peak_orbit, orbit_spread, metallicity_factor, peak_orbit_norm, orbit_spread_norm, weight, stackable, max_stack FROM items ORDER BY id";
+            cmd.CommandText = "SELECT id, key, name, description, img, price, isMineable, isIndustrial, isConsumable, isLootOnly, peak_orbit, orbit_spread, metallicity_factor, peak_orbit_norm, orbit_spread_norm, weight, stackable, max_stack, cargo_type FROM items ORDER BY id";
 
             var list = new List<CatalogItem>();
             using (var reader = cmd.ExecuteReader())
             {
+                int cargoTypeColumn = reader.GetOrdinal("cargo_type");
                 while (reader.Read())
                 {
                     var id = reader.GetInt32(0);
@@ -107,7 +109,7 @@ FROM recipes ORDER BY id";
                         id, key, name, description, img, price,
                         isMineable, isIndustrial, isConsumable, isLootOnly,
                         peakOrbit, orbitSpread, metallicityFactor, peakOrbitNorm, orbitSpreadNorm,
-                        weight, stackable, maxStack));
+                        weight, stackable, maxStack, (ECargoType)reader.GetInt32(cargoTypeColumn)));
                 }
             }
 
@@ -427,6 +429,7 @@ FROM recipes ORDER BY id";
             EnsureEquipmentColumns(connection);
             EnsureItemColumns(connection);
             EnsureItemKeys(connection);
+            EnsureCargoTypes(connection);
             EnsureRecipesSchema(connection);
             SeedDefaults(connection);
         }
@@ -460,7 +463,7 @@ FROM recipes ORDER BY id";
                     throw new InvalidOperationException($"Рецепт '{recipeKey}' ссылается на неизвестный предмет '{itemKey}'.");
 
                 stacks.Add(new _Project.Items.ItemStack(
-                    new _Project.Items.ItemKey(_Project.Items.ItemType.Item, item.Id), amount));
+                    new _Project.Items.ItemKey(_Project.Items.EItemType.Item, item.Id), amount));
             }
 
             return stacks.ToArray();
@@ -975,6 +978,23 @@ FROM f_fractions;";
                 ("stackable", "BOOLEAN NOT NULL DEFAULT 1 CHECK (stackable IN (0,1))"),
                 ("max_stack", "INTEGER NOT NULL DEFAULT 1")
             });
+        }
+
+        // Старые базы дополняем один раз. В дальнейшем категорию задаёт каталог.
+        private static void EnsureCargoTypes(IDbConnection connection)
+        {
+            using var cmd = connection.CreateCommand();
+            cmd.CommandText = "SELECT COUNT(*) FROM pragma_table_info('items') WHERE name = 'cargo_type'";
+            if (Convert.ToInt32(cmd.ExecuteScalar()) != 0) return;
+            using var tx = connection.BeginTransaction();
+            cmd.Transaction = tx;
+            cmd.CommandText = $@"
+ALTER TABLE items ADD COLUMN cargo_type INTEGER NOT NULL DEFAULT {(int)ECargoType.Solid}
+CHECK(cargo_type IN ({(int)ECargoType.Solid}, {(int)ECargoType.Liquid}, {(int)ECargoType.Gas}));
+UPDATE items SET cargo_type={(int)ECargoType.Liquid} WHERE key IN ('hydrocarbons','industrial_chemicals');
+UPDATE items SET cargo_type={(int)ECargoType.Gas} WHERE key IN ('reactive_gases','atmospheric_gases','noble_gases');";
+            cmd.ExecuteNonQuery();
+            tx.Commit();
         }
 
         private static void EnsureItemKeys(IDbConnection connection)

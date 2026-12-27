@@ -1,7 +1,7 @@
 ﻿namespace _Project.Scripts.Core
 {
     /// <summary>Тип сущности в игре.</summary>
-    public enum EntityType
+    public enum EEntityType
     {
         None = 0,     // отсутствует или не определён
         Individ,      // индивидуум (пилот, член экипажа и т.п.)

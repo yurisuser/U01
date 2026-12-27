@@ -12,9 +12,9 @@ namespace _Project.Scripts.Thinker
         {
             var cmd = ship.Work.Current.Command;
             if (ship.Warp.Phase == EShipWarpPhase.Metric && ship.Warp.HasWarpDestination &&
-                (cmd.Type != CommandType.Move || cmd.Point != ship.Warp.WarpDestination))
+                (cmd.Type != ECommandType.Move || cmd.Point != ship.Warp.WarpDestination))
                 ship.Warp = default;
-            if (cmd.Type == CommandType.Move && !ship.Warp.HasWarpDestination &&
+            if (cmd.Type == ECommandType.Move && !ship.Warp.HasWarpDestination &&
                 ship.Warp.Phase == EShipWarpPhase.Metric && ShipSpeed.GetWarpSpeed(ship) > 0 &&
                 Vector3.Distance(ship.Position, cmd.Point) > ShipSpeed.GetMetricMaxSpeed(ship) *
                     SimulationConsts.GlobalStepSeconds * SimulationConsts.WarpChargeTurns)
@@ -38,10 +38,10 @@ namespace _Project.Scripts.Thinker
             if (ShipWarpProcessor.Process(ref ship, SimulationConsts.LocalStepSeconds, left)) return;
             ref var task = ref (ship.Work.Escaping ? ref ship.Work.Escape : ref ship.Work.Mission);
             ref var cmd = ref task.Command;
-            if (cmd.Type != CommandType.Move && cmd.Type != CommandType.Fire) return;
+            if (cmd.Type != ECommandType.Move && cmd.Type != ECommandType.Fire) return;
             var delta = cmd.Point - ship.Position;
             float distance = delta.magnitude;
-            bool approach = cmd.Type == CommandType.Fire;
+            bool approach = cmd.Type == ECommandType.Fire;
             if (approach && distance <= ship.Equipment.W0.Weapon.Range) return;
             var move = new MoveToPointParams { Destination = cmd.Point, KeepSpeed = ship.Warp.HasWarpDestination || ship.Work.Patrolling };
             var start = ship.Position;
@@ -58,8 +58,8 @@ namespace _Project.Scripts.Thinker
             ship.Position = cmd.Point;
             ship.CurrentSpeed = 0;
             ship.Warp = default;
-            if (task.Order.Type != OrderType.Jump && (task.Order.Type != OrderType.Deliver || cmd.Target != 0))
-                cmd.Status = CommandStatus.Success;
+            if (task.Order.Type != EOrderType.Jump && (task.Order.Type != EOrderType.Deliver || cmd.Target != 0))
+                cmd.Status = ECommandStatus.Success;
         }
     }
 }

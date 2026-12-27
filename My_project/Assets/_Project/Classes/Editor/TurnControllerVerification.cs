@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Threading;
 using _Project.Scripts.Core;
 using _Project.Scripts.Const;
@@ -38,6 +39,8 @@ namespace _Project.Scripts.Editor
         {
             VerifyBoundary();
             VerifyFile();
+            VerifyLegacySave("StationV1.bytes");
+            VerifyLegacySave("StationV2.bytes");
             VerifyPlayerTransit();
             VerifyOrders(1);
             VerifyOrders(2);
@@ -82,9 +85,11 @@ namespace _Project.Scripts.Editor
             {
                 var state = new GameStateService();
                 using var calc = new TurnCalculation();
-                var controller = new TurnController(state, calc, 1, ThinkerVerification.World());
+                var initial = ThinkerVerification.World();
+                int firstTurn = initial.Turn + 1;
+                var controller = new TurnController(state, calc, 1, initial);
                 state.SetRequestedRunMode(ERunMode.Step);
-                Wait(controller, () => state.CurrentTurnNumber == 18);
+                Wait(controller, () => state.CurrentTurnNumber == firstTurn);
                 controller.RequestSave(path);
                 controller.Tick(0.5);
                 Check(!System.IO.File.Exists(path), "Файл записан до границы хода");
@@ -97,17 +102,8 @@ namespace _Project.Scripts.Editor
                 controller.Tick(1);
                 Wait(controller, () => controller.CanSave);
                 using (var stream = System.IO.File.OpenRead(path)) controller.Load(stream);
-                Check(state.CurrentTurnNumber == 19 && state.SelectedSystemIndex < 0 && state.AtBoundary,
+                Check(state.CurrentTurnNumber == firstTurn + 1 && state.SelectedSystemIndex < 0 && state.AtBoundary,
                     "Повторная запись или восстановление карты");
-
-                // В первой версии файл заканчивался сразу после записи движения.
-                var legacy = System.IO.File.ReadAllBytes(path);
-                BitConverter.GetBytes(ThinkerConsts.LegacySaveFormat).CopyTo(legacy, 0);
-                Array.Resize(ref legacy, legacy.Length - 3 * sizeof(int)); // Активная система и UID пилота.
-                using var old = new System.IO.MemoryStream(legacy);
-                controller.Load(old);
-                Check(old.Position == old.Length && state.Current.Player == null && state.CurrentTurnNumber == 19,
-                    "Несовместимость с границей старого прототипа");
             }
             finally
             {
@@ -116,13 +112,27 @@ namespace _Project.Scripts.Editor
             }
         }
 
+        // В обоих форматах груз хранился в модуле. Версия 1 заканчивалась сразу после записи движения.
+        private static void VerifyLegacySave(string fixture)
+        {
+            var state = new GameStateService();
+            using var calc = new TurnCalculation();
+            var controller = new TurnController(state, calc);
+            using var file = File.OpenRead(Path.Combine(Application.dataPath, VerificationConsts.SaveFixtures, fixture));
+            controller.Load(file);
+            Check(file.Position == file.Length && state.Current.Player == null &&
+                state.CurrentTurnNumber == VerificationConsts.LegacyTurn, $"Неверная граница ходов в {fixture}");
+            Check(state.Current.Systems[0].Stations[0].Cargo.Used == VerificationConsts.LegacyStationStock,
+                $"Потерян груз станции из {fixture}");
+        }
+
         // Выбор системы, присутствие пилота и запись следующего хода могут различаться.
         private static void VerifyPlayerTransit()
         {
             var state = new GameStateService();
             var start = ThinkerVerification.World();
             start.Turn = 20;
-            var hold = new ShipOrder { Type = OrderType.Hold };
+            var hold = new ShipOrder { Type = EOrderType.Hold };
             var remote = ThinkerVerification.Transport(43, start.Systems[0].OwnerFrac);
             remote.PilotUid = default; // Автопилот не даёт права управлять кораблём из другой системы.
             remote.Work.Mission.Order = hold;
@@ -130,8 +140,8 @@ namespace _Project.Scripts.Editor
             var ship = start.Systems[0].State.Ships[0];
             Check(JumpPoint.TryCreate(start.Systems, 0, 1, out var from), "Нет входа");
             ship.Position = from.Center;
-            ship.Work.Mission.Order = new ShipOrder { Type = OrderType.Jump, TargetSystem = 1 };
-            start.SeatPlayer(new UID(EntityType.Individ, 7), 0, 42);
+            ship.Work.Mission.Order = new ShipOrder { Type = EOrderType.Jump, TargetSystem = 1 };
+            start.SeatPlayer(new UID(EEntityType.Individ, VerificationConsts.PilotId), 0, VerificationConsts.PlayerShipId);
             using var calc = new TurnCalculation();
             var turns = new TurnController(state, calc, 1, start);
 
@@ -160,7 +170,7 @@ namespace _Project.Scripts.Editor
                 !state.TryOrder(43, hold), "Сохранение подменило присутствие выбором карты");
             Advance();
             Check(state.ActiveLocalSystemIndex == 0 && state.Current.Player.InTransit &&
-                !state.TryOrder(42, hold), "Отправление из A");
+                !state.TryOrder(VerificationConsts.PlayerShipId, hold), "Отправление из A");
             state.ClearSelectedSystem();
             Restore();
             Check(state.ActiveLocalSystemIndex == 0 && state.PlayerSystemIndex < 0, "Потерян ход отправления");
@@ -173,7 +183,7 @@ namespace _Project.Scripts.Editor
             state.SetRequestedRunMode(ERunMode.Step);
             turns.Tick(0);
             Check(state.CurrentTurnNumber == 24 && state.ActiveLocalSystemIndex == 1 &&
-                state.PlayerSystemIndex == 1 && state.Current.Player.ShipId == 42 &&
+                state.PlayerSystemIndex == 1 && state.Current.Player.ShipId == VerificationConsts.PlayerShipId &&
                 state.SelectedSystemIndex < 0, "Запись прибытия не открылась независимо от карты");
             var visible = state.Galaxy[1].State.CurrShipSnapshots;
             Check(visible.Count == 1 && visible[0].Uid.Id == 43, "Корабль появился в начале хода");
@@ -189,31 +199,31 @@ namespace _Project.Scripts.Editor
             var state = new GameStateService();
             var world = ThinkerVerification.World();
             world.Turn = 0;
-            world.SeatPlayer(new UID(EntityType.Individ, 7), 0, 42);
+            world.SeatPlayer(new UID(EEntityType.Individ, VerificationConsts.PilotId), 0, VerificationConsts.PlayerShipId);
             using var calc = new TurnCalculation();
             var controller = new TurnController(state, calc, seconds, world);
             state.SelectSystemByIndex(0);
-            state.TryOrder(42, new ShipOrder { Type = OrderType.Hold });
+            state.TryOrder(VerificationConsts.PlayerShipId, new ShipOrder { Type = EOrderType.Hold });
             state.SetRequestedRunMode(ERunMode.Auto);
             Wait(controller, () => state.CurrentTurnNumber == 1);
             controller.Tick(seconds / 2);
             for (int i = 1; i <= 5; i++)
-                Check(state.TryOrder(42, ShipOrder.Move(Vector3.up * i)), "Приказ игрока отклонён");
+                Check(state.TryOrder(VerificationConsts.PlayerShipId, ShipOrder.Move(Vector3.up * i)), "Приказ игрока отклонён");
             state.SetRequestedRunMode(ERunMode.Paused);
             controller.Tick(seconds / 2);
             Wait(controller, () => state.AtBoundary);
             Check(state.Galaxy[0].State.Ships[0].Position == Vector3.zero, "Изменено положение в N");
-            Check(state.Orders.TryGet(42, out var order) && order.Point.y == 5, "Потерян последний клик");
+            Check(state.Orders.TryGet(VerificationConsts.PlayerShipId, out var order) && order.Point.y == 5, "Потерян последний клик");
             // Разрешено исправить приказ и после восстановления уже подготовленного хода.
             using (var buffer = new System.IO.MemoryStream())
             {
                 controller.Save(buffer);
                 buffer.Position = 0;
                 controller.Load(buffer);
-                Check(state.AtBoundary && state.Orders.TryGet(42, out var saved) && saved.Point.y == 5,
+                Check(state.AtBoundary && state.Orders.TryGet(VerificationConsts.PlayerShipId, out var saved) && saved.Point.y == 5,
                     "После восстановления потерян отложенный приказ");
             }
-            state.TryOrder(42, ShipOrder.Move(Vector3.up));
+            state.TryOrder(VerificationConsts.PlayerShipId, ShipOrder.Move(Vector3.up));
             Check(!state.AtBoundary, "Старый снимок доступен после правки");
             Wait(controller, () => state.AtBoundary);
             bool seen = false;
@@ -222,7 +232,7 @@ namespace _Project.Scripts.Editor
                 if (state.CurrentTurnNumber != 2 || seen) return;
                 seen = true;
                 Check(state.Previous.Turn == 1 && state.Current.Turn == 2 && state.TurnProgress == 0 &&
-                    !state.Orders.TryGet(42, out _) && state.Galaxy[0].State.CurrShipSnapshots.Count == 1, "Публикация частями");
+                    !state.Orders.TryGet(VerificationConsts.PlayerShipId, out _) && state.Galaxy[0].State.CurrShipSnapshots.Count == 1, "Публикация частями");
             };
             state.SetRequestedRunMode(ERunMode.Step);
             controller.Tick(0);
@@ -231,7 +241,7 @@ namespace _Project.Scripts.Editor
 
         private static void Wait(TurnController controller, Func<bool> ready)
         {
-            Check(SpinWait.SpinUntil(() => { controller.Tick(0); return ready(); }, TimeSpan.FromSeconds(10)),
+            Check(SpinWait.SpinUntil(() => { controller.Tick(0); return ready(); }, TimeSpan.FromSeconds(VerificationConsts.TimeoutSeconds)),
                 "Превышено время ожидания хода");
         }
 

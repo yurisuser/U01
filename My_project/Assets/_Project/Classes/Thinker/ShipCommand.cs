@@ -5,8 +5,8 @@ namespace _Project.Scripts.Thinker
     // Результат живёт в выданной команде до следующего обхода.
     public struct ShipCommand
     {
-        public CommandType Type;
-        public CommandStatus Status;
+        public ECommandType Type;
+        public ECommandStatus Status;
         public int Target;
         public Vector3 Point;
         public string Reason;

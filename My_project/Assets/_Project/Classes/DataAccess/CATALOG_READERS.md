@@ -6,7 +6,7 @@
 - Общая таблица `items` есть и используется для всех торговых предметов.
 - Остальные типы хранятся в своих таблицах (eq-weapons/quest/eq-engines/eq-scanners/eq-shields).
 - Ридеры используются только CATALOG, наружу не торчат.
-- Оркестратор даёт базовую карточку предмета по `ItemType + Id`.
+- Оркестратор даёт базовую карточку предмета по `EItemType + Id`.
 - Источник истины: SQLite через `GameDatabaseLite` + ридеры. Других кешей/фасадов не плодим.
 - CatalogTypes — DTO под таблицы БД. Игровые модели (например, NPC.Fraction) живут отдельно, чтобы не смешивать уровни.
 - Каталоги прогреваются один раз на старте игры и живут весь рантайм без пересозданий, чтобы не плодить GC.
@@ -29,7 +29,7 @@
 
 ## Оркестратор
 `ItemCatalogService`:
-- Метод: `TryGetInfo(ItemType type, int id, out CatalogItemInfo info)`.
+- Метод: `TryGetInfo(EItemType type, int id, out CatalogItemInfo info)`.
 - Возвращает базовые поля: `id/key/name/description/price/weight/stackable/max_stack`.
 - Не возвращает спец‑поля (урон, радиус и т.д.) — они берутся из профильных ридеров.
 
@@ -57,4 +57,4 @@
 4) Добавить `XxxCatalogReader`.
 5) Добавить маппер из `CatalogXxx` в игровую модель, если нужна отдельная runtime-структура.
 6) Добавить кейс в `ItemCatalogService`.
-7) Обновить `ItemType` и `ITEMS_ARCHITECTURE.md`.
+7) Обновить `EItemType` и `ITEMS_ARCHITECTURE.md`.

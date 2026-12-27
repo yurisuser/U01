@@ -61,22 +61,22 @@ namespace _Project.Scripts.Thinker
                 }
                 ref var task = ref (ship.Work.Escaping ? ref ship.Work.Escape : ref ship.Work.Mission);
                 ref var command = ref task.Command;
-                if (task.Order.Type == OrderType.Investigate && command.Type == CommandType.Move)
+                if (task.Order.Type == EOrderType.Investigate && command.Type == ECommandType.Move)
                     CheckDistressPoint(ship, state);
-                if (command.Type == CommandType.Jump)
+                if (command.Type == ECommandType.Jump)
                 {
                     if (player?.Aboard(ship) == true) player = player.MoveTo(-1);
                     Departures.Add(ContinuumTransit.Create(ship, number, command.Target, ContinuumConsts.JumpDurationTurns));
                     state.Ships.RemoveAt(i);
                     continue;
                 }
-                if (command.Type != CommandType.Dock) continue;
+                if (command.Type != ECommandType.Dock) continue;
                 int id = command.Target;
                 var station = Array.Find(stations, s => s.Uid.Id == id);
                 var dock = station.Module<DockModuleState>();
                 if (dock == null)
                 {
-                    command.Status = CommandStatus.Failed;
+                    command.Status = ECommandStatus.Failed;
                     command.Reason = "Нет дока";
                     continue;
                 }
@@ -85,12 +85,12 @@ namespace _Project.Scripts.Thinker
                 dock.Occupied.Add(ship.Uid);
                 ship.CurrentSpeed = 0;
                 ship.Position = station.Position;
-                command.Status = CommandStatus.Success;
-                Events.Add(new TurnEvent { Command = CommandType.Dock, ShipId = ship.Uid.Id, TargetId = id, Time = 1 });
+                command.Status = ECommandStatus.Success;
+                Events.Add(new TurnEvent { Command = ECommandType.Dock, ShipId = ship.Uid.Id, TargetId = id, Time = 1 });
                 if (command.BuyAfterDock)
                 {
                     task.Step++;
-                    command = new ShipCommand { Type = CommandType.Buy, Target = id, Status = CommandStatus.Running };
+                    command = new ShipCommand { Type = ECommandType.Buy, Target = id, Status = ECommandStatus.Running };
                 }
             }
 
@@ -102,14 +102,14 @@ namespace _Project.Scripts.Thinker
                 {
                     var ship = dock.DockedShips[i];
                     ref var task = ref (ship.Work.Escaping ? ref ship.Work.Escape : ref ship.Work.Mission);
-                    if (task.Command.Type == CommandType.Undock)
+                    if (task.Command.Type == ECommandType.Undock)
                     {
                         dock.Occupied.Remove(ship.Uid);
                         dock.DockedShips.RemoveAt(i);
                         state.Ships.Add(ship);
-                        task.Command.Status = CommandStatus.Success;
+                        task.Command.Status = ECommandStatus.Success;
                     }
-                    else if (task.Command.Type == CommandType.Buy || task.Command.Type == CommandType.Unload)
+                    else if (task.Command.Type == ECommandType.Buy || task.Command.Type == ECommandType.Unload)
                         Trades.Add(new TradeRequest(ship, turn));
                 }
             }
@@ -121,9 +121,9 @@ namespace _Project.Scripts.Thinker
         private static void CheckDistressPoint(Ship ship, LocalSysRuntimeContext state)
         {
             ref var task = ref ship.Work.Mission;
-            float radius = ThinkerConsts.DetectionRadius * 0.5f;
+            float radius = ThinkerConsts.DistressVisitRadius;
             if ((ship.Position - task.Order.Point).sqrMagnitude > radius * radius) return;
-            task.Command.Status = CommandStatus.Success;
+            task.Command.Status = ECommandStatus.Success;
             for (int i = 0; i < state.Signals.Count; i++)
             {
                 var signal = state.Signals[i];
@@ -133,7 +133,7 @@ namespace _Project.Scripts.Thinker
                 else
                 {
                     task.Order.Point = signal.Point; // Сначала проверили исходную точку вызова.
-                    task.Command.Status = CommandStatus.Running;
+                    task.Command.Status = ECommandStatus.Running;
                 }
                 return;
             }

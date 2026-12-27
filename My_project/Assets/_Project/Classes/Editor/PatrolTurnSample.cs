@@ -31,10 +31,10 @@ namespace _Project.Scripts.Editor
                 var ship = ships[i];
                 if (ship.Uid.Id == state.Current.Player.ShipId)
                 {
-                    if (ship.Work.Current.Command.Type != CommandType.Hold || ship.Position != Vector3.zero)
+                    if (ship.Work.Current.Command.Type != ECommandType.Hold || ship.Position != Vector3.zero)
                         throw new InvalidOperationException($"Ход {_turn}. Личный корабль не удерживает позицию");
                 }
-                else if (ship.Work.Patrolling && ship.Work.Current.Command.Type == CommandType.Move) patrol++;
+                else if (ship.Work.Patrolling && ship.Work.Current.Command.Type == ECommandType.Move) patrol++;
                 else throw new InvalidOperationException($"Ход {_turn}. Корабль №{ship.Uid.Id} не патрулирует");
                 _ships[i] = (ship.Uid.Id, ship.Position, ship.Rotation, ship.CurrentSpeed, ship.Warp, ship.Work);
             }

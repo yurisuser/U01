@@ -1,6 +1,6 @@
 namespace _Project.Items
 {
-    public enum ItemType
+    public enum EItemType
     {
         None = 0,
         Item = 1,

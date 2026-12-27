@@ -5,11 +5,11 @@ namespace _Project.Scripts.Core
     /// <summary>Генерирует уникальные UID по типам сущностей.</summary>
     public static class UIDService
     {
-        private static readonly Dictionary<EntityType, int> _counters = new(); // счётчики по типам
+        private static readonly Dictionary<EEntityType, int> _counters = new(); // счётчики по типам
         private static readonly object _sync = new object(); // lock для потокобезопасной выдачи UID
 
         /// <summary>Создаёт новый UID для указанного типа сущности.</summary>
-        public static UID Create(EntityType type)
+        public static UID Create(EEntityType type)
         {
             lock (_sync)
             {

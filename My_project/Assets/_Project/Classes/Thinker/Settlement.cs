@@ -19,6 +19,10 @@ namespace _Project.Scripts.Thinker
                     foreach (var item in plan.Trades)
                         if (item.Command.Target == station.Uid.Id) Execute(target, i, station, item);
             }
+        }
+
+        public static void Produce(WorldSnapshot target)
+        {
             foreach (var system in target.Systems)
             {
                 StationTickService.TickTurn(system, target.Turn);
@@ -33,13 +37,14 @@ namespace _Project.Scripts.Thinker
             var order = task.Order;
             ref var command = ref task.Command;
             command = request.Command;
-            command.Status = CommandStatus.Failed;
+            command.Status = ECommandStatus.Failed;
             if (station.Cargo == null || order.Amount <= 0 || order.Goods.IsEmpty)
             {
                 command.Reason = "Некорректная партия или нет склада";
                 return;
             }
-            if (command.Type == CommandType.Buy)
+            int transferred = order.Amount;
+            if (command.Type == ECommandType.Buy)
             {
                 var market = station.Module<TradeModuleState>();
                 if (market == null || !market.OrdersSell.TryGetValue(order.Goods, out var offer))
@@ -64,23 +69,24 @@ namespace _Project.Scripts.Thinker
             }
             else
             {
-                if (ship.Cargo.GetAmount(order.Goods) < order.Amount || !station.Cargo.CanAdd(order.Goods, order.Amount))
+                transferred = Math.Min(order.Amount, Math.Min(ship.Cargo.GetAmount(order.Goods), station.Storage.FreeFor(order.Goods)));
+                if (transferred == 0)
                 {
                     command.Reason = "Невозможно разгрузить партию";
                     return;
                 }
-                ship.Cargo.Remove(order.Goods, order.Amount);
-                station.Cargo.Add(order.Goods, order.Amount);
+                ship.Cargo.Remove(order.Goods, transferred);
+                station.Cargo.Add(order.Goods, transferred);
                 var market = station.Module<TradeModuleState>();
                 if (market != null && market.OrdersBuy.TryGetValue(order.Goods, out var demand))
                 {
-                    demand.Amount = Math.Max(0, demand.Amount - order.Amount);
+                    demand.Amount = Math.Max(0, demand.Amount - transferred);
                     market.OrdersBuy[order.Goods] = demand;
                 }
             }
-            command.Status = CommandStatus.Success;
+            command.Status = ECommandStatus.Success;
             target.Events.Add(new TurnEvent { Command = command.Type, ShipId = ship.Uid.Id, TargetId = command.Target,
-                Value = order.Amount, Time = 1 });
+                Value = transferred, Time = 1 });
         }
     }
 }

@@ -108,7 +108,7 @@ namespace _Project.Scripts.SystemMap.Debug
 
         private static bool TryResolveTarget(in Ship ship, out Vector3 target)
         {
-            if (ship.Work.Current.Command.Type == CommandType.Move)
+            if (ship.Work.Current.Command.Type == ECommandType.Move)
             {
                 target = ship.Work.Current.Command.Point;
                 return true;

@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using _Project.Prefabs;
 using _Project.Scripts.Const;
+using _Project.Scripts.Galaxy.Config;
 using _Project.Scripts.Core;
 using _Project.Scripts.Core.GameState.GameStateMembers.SelectedObj;
 using _Project.Scripts.Galaxy.Data;
@@ -215,9 +216,7 @@ namespace _Project.Scripts.SystemMap
                 if (showOrbits)
                     _allOrbitLines.Add(CreateCircle(orbitRoot, Vector3.zero, orbitRadius, moonOrbitColor));
 
-                float angle = Hash01((planetIndex + 1) * 73856093 ^
-                                     (k + 1) * 19349663 ^
-                                     orbitIndex * 83492791) * Mathf.PI * 2f;
+                float angle = OrbitMath.MoonAngle(planetIndex, k, orbitIndex);
 
                 Vector3 localPos = new(Mathf.Cos(angle) * orbitRadius, Mathf.Sin(angle) * orbitRadius, 0f);
 
@@ -393,19 +392,6 @@ namespace _Project.Scripts.SystemMap
                 var line = CreateCircle(_jumpPointsRoot, jumpPoint.Center, jumpPoint.Radius, color);
                 _jumpPointLines.Add(line);
                 _allOrbitLines.Add(line); // ширина линий обновляется вместе с орбитами
-            }
-        }
-
-        private static float Hash01(int seed)
-        {
-            unchecked
-            {
-                uint x = (uint)seed;
-                x ^= x >> 17; x *= 0xED5AD4BBu;
-                x ^= x >> 11; x *= 0xAC4C1B51u;
-                x ^= x >> 15; x *= 0x31848BABu;
-                x ^= x >> 14;
-                return (x & 0xFFFFFFu) / 16777216f;
             }
         }
 

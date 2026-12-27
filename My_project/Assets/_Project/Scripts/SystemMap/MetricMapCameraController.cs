@@ -16,7 +16,7 @@ namespace _Project.Scripts.MetricMap
 
         protected override void OnDoubleClick(Vector2 point, int? ship)
         {
-            if (ship.HasValue) Maps.RequestMap(SceneId.MetricMap, point, ship);
+            if (ship.HasValue) Maps.RequestMap(ESceneId.MetricMap, point, ship);
         }
     }
 }

@@ -2,9 +2,10 @@ using System.Collections.Generic;
 namespace _Project.Items
 {
     /// <summary>Единое хранилище грузов для кораблей, станций и т.д.</summary>
-    public sealed class Cargo
+    public class Cargo
     {
         private readonly Dictionary<ItemKey, int> _stock = new();
+        protected Dictionary<ItemKey, int>.Enumerator StockEntries() => _stock.GetEnumerator();
 
         public Cargo(int capacity = 0)
         {
@@ -31,14 +32,14 @@ namespace _Project.Items
             return _stock.TryGetValue(key, out var amount) ? amount : 0;
         }
 
-        public bool CanAdd(ItemKey key, int amount)
+        public virtual bool CanAdd(ItemKey key, int amount)
         {
             if (amount <= 0)
                 return true;
             if (Capacity <= 0)
                 return true;
 
-            return Used + amount <= Capacity;
+            return amount <= Capacity - Used;
         }
 
         public void Add(ItemKey key, int amount)

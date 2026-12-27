@@ -1,4 +1,5 @@
 using _Project.Scripts.Ships;
+using _Project.Scripts.Const;
 
 namespace _Project.Scripts.Thinker
 {
@@ -16,7 +17,7 @@ namespace _Project.Scripts.Thinker
             OriginalCargo.CopyFrom(ship.Cargo);
             Command = ship.Work.Mission.Command;
             // Жребий для равных заявок повторяется при замене локального приказа.
-            Priority = new System.Random(unchecked(turn * 397 ^ ship.Uid.Id)).Next();
+            Priority = new System.Random(unchecked(turn * ThinkerConsts.SeedMultiplier ^ ship.Uid.Id)).Next();
         }
     }
 }

@@ -4,11 +4,11 @@ namespace _Project.DataAccess
 {
     public static class ItemCatalogService
     {
-        public static bool TryGetInfo(ItemType type, int id, out CatalogItemInfo info)
+        public static bool TryGetInfo(EItemType type, int id, out CatalogItemInfo info)
         {
             switch (type)
             {
-                case ItemType.Weapon:
+                case EItemType.Weapon:
                     if (CATALOG.WeaponsById != null && CATALOG.WeaponsById.TryGetValue(id, out var weapon))
                     {
                         info = new CatalogItemInfo(
@@ -17,7 +17,7 @@ namespace _Project.DataAccess
                         return true;
                     }
                     break;
-                case ItemType.Item:
+                case EItemType.Item:
                     if (CATALOG.ItemsById != null && CATALOG.ItemsById.TryGetValue(id, out var item))
                     {
                         var key = string.IsNullOrWhiteSpace(item.Name) ? $"item_{item.Id}" : item.Name;
@@ -34,7 +34,7 @@ namespace _Project.DataAccess
                         return true;
                     }
                     break;
-                case ItemType.Quest:
+                case EItemType.Quest:
                     if (CATALOG.QuestItemsById != null && CATALOG.QuestItemsById.TryGetValue(id, out var quest))
                     {
                         info = new CatalogItemInfo(
@@ -43,7 +43,7 @@ namespace _Project.DataAccess
                         return true;
                     }
                     break;
-                case ItemType.Engine:
+                case EItemType.Engine:
                     if (CATALOG.EnginesById != null && CATALOG.EnginesById.TryGetValue(id, out var engine))
                     {
                         info = new CatalogItemInfo(
@@ -52,7 +52,7 @@ namespace _Project.DataAccess
                         return true;
                     }
                     break;
-                case ItemType.Scanner:
+                case EItemType.Scanner:
                     if (CATALOG.ScannersById != null && CATALOG.ScannersById.TryGetValue(id, out var scanner))
                     {
                         info = new CatalogItemInfo(
@@ -61,7 +61,7 @@ namespace _Project.DataAccess
                         return true;
                     }
                     break;
-                case ItemType.Shield:
+                case EItemType.Shield:
                     if (CATALOG.ShieldsById != null && CATALOG.ShieldsById.TryGetValue(id, out var shield))
                     {
                         info = new CatalogItemInfo(

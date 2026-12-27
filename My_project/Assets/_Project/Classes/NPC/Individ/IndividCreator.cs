@@ -7,7 +7,7 @@ namespace _Project.Scripts.NPC.Individ
     {
         public static Individ Create(int fractionId, ECurrentRole role = ECurrentRole.Free)
         {
-            UID uid = UIDService.Create(EntityType.Individ);                                      // уникальный идентификатор
+            UID uid = UIDService.Create(EEntityType.Individ);                                      // уникальный идентификатор
             string name = IndividNameCreator.Create(uid, fractionId);  // имя на основе UID и фракции
             var s = GenerateInnateSkills();                           // базовые характеристики
 

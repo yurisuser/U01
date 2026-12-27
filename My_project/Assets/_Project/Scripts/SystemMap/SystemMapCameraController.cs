@@ -35,6 +35,6 @@ namespace _Project.Scripts.SystemMap
 
         // Для диска планеты и пустого пространства сохраняем точку под курсором.
         protected override void OnDoubleClick(Vector2 point, int? ship) =>
-            Maps.RequestMap(SceneId.MetricMap, point, ship);
+            Maps.RequestMap(ESceneId.MetricMap, point, ship);
     }
 }

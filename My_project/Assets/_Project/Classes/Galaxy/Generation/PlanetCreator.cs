@@ -136,7 +136,7 @@ namespace _Project.Scripts.Galaxy.Generation
             // Если у твоего Planet другие названия — подправь ниже 2 строки.
             return new Planet
             {
-                Uid = UIDService.Create(EntityType.Planet),
+                Uid = UIDService.Create(EEntityType.Planet),
                 Name = string.Empty,
                 Type = pType,
                 Radius = r,

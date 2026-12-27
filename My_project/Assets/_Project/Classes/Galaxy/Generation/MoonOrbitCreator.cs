@@ -1,6 +1,7 @@
 ﻿using System;
 using System.Collections.Generic;
 using _Project.Scripts.Galaxy.Data;
+using _Project.Scripts.Const;
 using UnityEngine;
 
 namespace _Project.Scripts.Galaxy.Generation
@@ -14,24 +15,23 @@ namespace _Project.Scripts.Galaxy.Generation
         // ===================== ТЮНИНГ (всё сверху) =====================
 
         // Классификация размера планеты по радиусу (в земных радиусах)
-        private enum SizeClass { Small, Medium, Large }
-        private static SizeClass Classify(float radiusRe)
+        internal static EMoonHostSize ClassifyHost(float radiusRe)
         {
-            if (radiusRe >= 4f) return SizeClass.Large;   // газ/ледяные гиганты и супер-земли
-            if (radiusRe >= 1.5f) return SizeClass.Medium;
-            return SizeClass.Small;
+            if (radiusRe >= StarSysemConstants.LargeMoonHostRadius) return EMoonHostSize.Large;   // газ/ледяные гиганты и супер-земли
+            if (radiusRe >= StarSysemConstants.MediumMoonHostRadius) return EMoonHostSize.Medium;
+            return EMoonHostSize.Small;
         }
 
         // Внутренняя запретная зона (inner cutoff) для лун — ближе «жарко/приливно», чаще кольца
-        private static int InnerCutoff(EPlanetType type, SizeClass sc) => type switch
+        private static int InnerCutoff(EPlanetType type, EMoonHostSize sc) => type switch
         {
             EPlanetType.GasGiant => 2,    // гиганты — первая «надёжная» орбита дальше
             EPlanetType.IceGiant => 2,
-            _ => sc == SizeClass.Small ? 1 : 2 // крупные супер-земли/средние — немного дальше
+            _ => sc == EMoonHostSize.Small ? 1 : 2 // крупные супер-земли/средние — немного дальше
         };
 
         // Внешняя граница лун — зависит от типа планеты и её размера (как суррогат Хилловой сферы)
-        private static int OuterLimit(EPlanetType type, SizeClass sc)
+        private static int OuterLimit(EPlanetType type, EMoonHostSize sc)
         {
             int baseLimit = type switch
             {
@@ -46,23 +46,23 @@ namespace _Project.Scripts.Galaxy.Generation
                 _ => 6
             };
             // крупнее планета — чуть дальше тянется «зона удержания»
-            int bonus = sc switch { SizeClass.Large => 2, SizeClass.Medium => 1, _ => 0 };
+            int bonus = sc switch { EMoonHostSize.Large => 2, EMoonHostSize.Medium => 1, _ => 0 };
             return Mathf.Max(InnerCutoff(type, sc) + 1, baseLimit + bonus);
         }
 
         // Минимальный разрыв между орбитами лун (в «ячейках»)
-        private static int MinGap(EPlanetType type, SizeClass sc) => type switch
+        private static int MinGap(EPlanetType type, EMoonHostSize sc) => type switch
         {
             EPlanetType.GasGiant => 1, // много лун — разрешаем плотнее
             EPlanetType.IceGiant => 1,
-            _ => sc == SizeClass.Small ? 2 : 1
+            _ => sc == EMoonHostSize.Small ? 2 : 1
         };
 
         // ===== ВЕСА ДЛЯ КОЛИЧЕСТВА ЛУН (0–100) =====
         // Берём один из «коридоров» численности с указанным весом: low / mid / high
         private struct CountProfile { public Vector2Int Low; public int WLow; public Vector2Int Mid; public int WMid; public Vector2Int High; public int WHigh; }
 
-        private static CountProfile CountByType(EPlanetType t, SizeClass sc)
+        private static CountProfile CountByType(EPlanetType t, EMoonHostSize sc)
         {
             // дефолт для каменных/океанических/пустынных/токсичных/замёрзших
             var common = new CountProfile
@@ -79,14 +79,14 @@ namespace _Project.Scripts.Galaxy.Generation
                 case EPlanetType.Toxic:
                 case EPlanetType.Blasted:
                     // у малых чаще 0–1, у средних иногда 2–3
-                    if (sc == SizeClass.Small)  return new CountProfile { Low=new Vector2Int(0,1), WLow=70, Mid=new Vector2Int(2,2), WMid=25, High=new Vector2Int(3,3), WHigh=5 };
-                    if (sc == SizeClass.Medium) return new CountProfile { Low=new Vector2Int(0,1), WLow=45, Mid=new Vector2Int(2,3), WMid=45, High=new Vector2Int(4,4), WHigh=10 };
+                    if (sc == EMoonHostSize.Small)  return new CountProfile { Low=new Vector2Int(0,1), WLow=70, Mid=new Vector2Int(2,2), WMid=25, High=new Vector2Int(3,3), WHigh=5 };
+                    if (sc == EMoonHostSize.Medium) return new CountProfile { Low=new Vector2Int(0,1), WLow=45, Mid=new Vector2Int(2,3), WMid=45, High=new Vector2Int(4,4), WHigh=10 };
                     return new CountProfile { Low=new Vector2Int(1,2), WLow=40, Mid=new Vector2Int(2,3), WMid=45, High=new Vector2Int(4,5), WHigh=15 };
 
                 case EPlanetType.Ocean:
                 case EPlanetType.Frozen:
-                    if (sc == SizeClass.Small)  return new CountProfile { Low=new Vector2Int(0,1), WLow=60, Mid=new Vector2Int(2,3), WMid=35, High=new Vector2Int(4,4), WHigh=5 };
-                    if (sc == SizeClass.Medium) return new CountProfile { Low=new Vector2Int(1,2), WLow=45, Mid=new Vector2Int(2,3), WMid=45, High=new Vector2Int(4,5), WHigh=10 };
+                    if (sc == EMoonHostSize.Small)  return new CountProfile { Low=new Vector2Int(0,1), WLow=60, Mid=new Vector2Int(2,3), WMid=35, High=new Vector2Int(4,4), WHigh=5 };
+                    if (sc == EMoonHostSize.Medium) return new CountProfile { Low=new Vector2Int(1,2), WLow=45, Mid=new Vector2Int(2,3), WMid=45, High=new Vector2Int(4,5), WHigh=10 };
                     return new CountProfile { Low=new Vector2Int(1,2), WLow=35, Mid=new Vector2Int(2,4), WMid=50, High=new Vector2Int(5,6), WHigh=15 };
 
                 case EPlanetType.GasGiant:
@@ -148,7 +148,7 @@ namespace _Project.Scripts.Galaxy.Generation
         public static int[] Create(Planet planet)
         {
             // Определяем класс размера планеты по радиусу (земные радиусы)
-            var sc = Classify(Mathf.Max(planet.Radius, 0.1f)); // защита от нуля
+            var sc = ClassifyHost(planet.Radius);
 
             int inner = InnerCutoff(planet.Type, sc);
             int outer = OuterLimit(planet.Type, sc);

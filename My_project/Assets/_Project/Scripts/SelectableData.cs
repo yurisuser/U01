@@ -8,7 +8,7 @@ namespace _Project.Scripts.Selection
     public sealed class SelectableData : MonoBehaviour
     {
         [SerializeField] private int systemIndex = -1;
-        [SerializeField] private EntityType entityType = EntityType.None;
+        [SerializeField] private EEntityType entityType = EEntityType.None;
         [SerializeField] private int uidId = -1;
         [SerializeField] private ESelectedObjectType selectedType = ESelectedObjectType.None;
         [SerializeField] private bool hasData;

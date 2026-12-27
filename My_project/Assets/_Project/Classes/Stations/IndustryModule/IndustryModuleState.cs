@@ -5,10 +5,9 @@ namespace _Project.Scripts.Stations
     {
         internal IndustryModuleState Copy() => (IndustryModuleState)MemberwiseClone(); // Только числовые поля.
 
-        public int ResourceId; // ресурс, закреплённый за станцией
-        public int DepositId; // депозит, закреплённый за станцией
-        public int SourcePlanetIndex = -1; // индекс планеты в системе
-        public int SourceMoonIndex = -1; // индекс луны на планете
+        public double Remainder; // дробная часть добычи, переносимая между циклами
+        public int ResourceId; // ресурс линии
+        public int DepositId; // месторождение линии
         public int LastProductionTurn; // последний ход, учтённый производством
         public int ProductionProgressTurns; // накопленный прогресс текущего цикла в ходах
     }

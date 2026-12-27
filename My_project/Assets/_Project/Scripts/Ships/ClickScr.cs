@@ -1,5 +1,5 @@
 using System.Text; // для StringBuilder
-using _Project.Items; // для ItemType
+using _Project.Items; // для EItemType
 using _Project.Scripts.Core;
 using _Project.Scripts.Core.GameState.GameStateMembers.SelectedObj;
 using _Project.Scripts.Selection;
@@ -165,13 +165,13 @@ namespace _Project.Scripts.Ships
 
             switch (slot.Type)
             {
-                case ItemType.Weapon:
+                case EItemType.Weapon:
                     return $"Weapon id={slot.Id} dmg={slot.Weapon.Damage} rng={slot.Weapon.Range} rate={slot.Weapon.Rate}";
-                case ItemType.Engine:
+                case EItemType.Engine:
                     return $"Engine id={slot.Id} maxSpeed={slot.Engine.MaxSpeed} accel={slot.Engine.Acceleration} agility={slot.Engine.Agility}";
-                case ItemType.Shield:
+                case EItemType.Shield:
                     return $"Shield id={slot.Id} radius={slot.Shield.Radius} volume={slot.Shield.Volume} regen={slot.Shield.Regen}";
-                case ItemType.Scanner:
+                case EItemType.Scanner:
                     return $"Scanner id={slot.Id} radius={slot.Scanner.Radius}";
                 default:
                     return $"тип={slot.Type} id={slot.Id}";

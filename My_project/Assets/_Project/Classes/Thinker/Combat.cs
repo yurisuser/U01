@@ -16,11 +16,11 @@ namespace _Project.Scripts.Thinker
             foreach (var ship in state.Ships)
             {
                 var command = ship.Work.Current.Command;
-                int target = command.Type == CommandType.Fire ? command.Target :
+                int target = command.Type == ECommandType.Fire ? command.Target :
                     ship.Work.Escaping ? ship.Work.AttackerId : 0;
                 if (target == 0) continue; // Без боевого приказа и противника оружие не используется.
                 var victim = state.Ships.Find(other => other.Uid.Id == target);
-                if (victim == null || victim == ship || victim.Work.Current.Command.Type == CommandType.Dock)
+                if (victim == null || victim == ship || victim.Work.Current.Command.Type == ECommandType.Dock)
                     continue; // С началом стыковки корабль уже под защитой дока.
                 float distance = Vector3.Distance(ship.Position, victim.Position);
                 int guns = ship.Equipment.WeaponSlotsCount;
@@ -49,9 +49,9 @@ namespace _Project.Scripts.Thinker
                     victim.Threats[attacker.Uid.Id] = turn + ThinkerConsts.ThreatTurns;
                     victim.Work.AttackedOn = turn;
                     victim.Work.AttackerId = attacker.Uid.Id;
-                    events.Add(new TurnEvent { Command = CommandType.Fire, ShipId = attacker.Uid.Id,
+                    events.Add(new TurnEvent { Command = ECommandType.Fire, ShipId = attacker.Uid.Id,
                         TargetId = victim.Uid.Id, Time = shot.time, Position = victim.Position, Value = shot.damage });
-                    if (attacker.Work.Behavior != ShipBehavior.Pirate) continue;
+                    if (attacker.Work.Behavior != EShipBehavior.Pirate) continue;
                     attacker.Work.OutlawUntil = turn + ThinkerConsts.OutlawTurns;
                     state.Signals.RemoveAll(s => s.VictimId == victim.Uid.Id);
                     state.Signals.Add(new DistressSignal { VictimId = victim.Uid.Id,
@@ -64,9 +64,9 @@ namespace _Project.Scripts.Thinker
                 }
             }
             foreach (var shot in shots)
-                if (!shot.target.IsActive && shot.source.Work.Mission.Command.Type == CommandType.Fire &&
+                if (!shot.target.IsActive && shot.source.Work.Mission.Command.Type == ECommandType.Fire &&
                     shot.source.Work.Mission.Command.Target == shot.target.Uid.Id)
-                    shot.source.Work.Mission.Command.Status = CommandStatus.Success;
+                    shot.source.Work.Mission.Command.Status = ECommandStatus.Success;
         }
     }
 }

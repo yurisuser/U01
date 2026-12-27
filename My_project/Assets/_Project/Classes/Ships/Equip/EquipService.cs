@@ -1,6 +1,6 @@
 using System;
 using _Project.DataAccess; // для каталогов
-using _Project.Items; // для ItemType
+using _Project.Items; // для EItemType
 
 namespace _Project.Scripts.Ships
 {
@@ -37,7 +37,7 @@ namespace _Project.Scripts.Ships
             var catalog = list[0];
             return new EquipSlot
             {
-                Type = ItemType.Weapon,
+                Type = EItemType.Weapon,
                 Id = catalog.Id,
                 Weapon = new WeaponEntity
                 {
@@ -57,7 +57,7 @@ namespace _Project.Scripts.Ships
             var catalog = list[0];
             return new EquipSlot
             {
-                Type = ItemType.Engine,
+                Type = EItemType.Engine,
                 Id = catalog.Id,
                 Engine = new EngineEntity
                 {
@@ -77,7 +77,7 @@ namespace _Project.Scripts.Ships
             var catalog = list[0];
             return new EquipSlot
             {
-                Type = ItemType.Shield,
+                Type = EItemType.Shield,
                 Id = catalog.Id,
                 Shield = new ShieldEntity
                 {
@@ -97,7 +97,7 @@ namespace _Project.Scripts.Ships
             var catalog = list[0];
             return new EquipSlot
             {
-                Type = ItemType.Scanner,
+                Type = EItemType.Scanner,
                 Id = catalog.Id,
                 Scanner = new ScannerEntity
                 {

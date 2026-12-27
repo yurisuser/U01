@@ -7,16 +7,16 @@ namespace _Project.Items
     [Serializable]
     public struct ItemKey : IEquatable<ItemKey>
     {
-        [field: SerializeField] public ItemType Type { get; private set; }
+        [field: SerializeField] public EItemType Type { get; private set; }
         [field: SerializeField] public int Id { get; private set; }
 
-        public ItemKey(ItemType type, int id)
+        public ItemKey(EItemType type, int id)
         {
             Type = type;
             Id = id;
         }
 
-        public bool IsEmpty => Type == ItemType.None || Id <= 0;
+        public bool IsEmpty => Type == EItemType.None || Id <= 0;
 
         public bool Equals(ItemKey other)
         {

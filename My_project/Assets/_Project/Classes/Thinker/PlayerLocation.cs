@@ -14,7 +14,7 @@ namespace _Project.Scripts.Thinker
 
         internal PlayerLocation(UID pilot, int shipId, int systemIndex)
         {
-            if (pilot.Type != EntityType.Individ || pilot.Id <= 0 || shipId < 0 ||
+            if (pilot.Type != EEntityType.Individ || pilot.Id <= 0 || shipId < 0 ||
                 systemIndex < -1 || (shipId == 0 && systemIndex != -1))
                 throw new ArgumentException("Недопустимое положение пилота игрока");
             PilotUid = pilot;

@@ -47,7 +47,7 @@ namespace _Project.Scripts.MetricMap
             _core.Input.Unsubscribe(Key.Escape, OnEscPressed);
         }
 
-        private void OnEscPressed() => _core.Scenes.RequestMap(SceneId.SystemMap);
+        private void OnEscPressed() => _core.Scenes.RequestMap(ESceneId.SystemMap);
 
         private void OnValidate() => _refreshGeometry = true;
 

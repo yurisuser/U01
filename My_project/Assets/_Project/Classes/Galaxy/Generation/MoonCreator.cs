@@ -7,15 +7,6 @@ namespace _Project.Scripts.Galaxy.Generation
 {
     public static class MoonCreator
     {
-        // Классификация размера планеты по радиусу (в земных радиусах)
-        private enum PSize { Small, Medium, Large }
-        private static PSize ClassifyPlanet(float rRe)
-        {
-            if (rRe >= 4f) return PSize.Large;
-            if (rRe >= 1.5f) return PSize.Medium;
-            return PSize.Small;
-        }
-
         // Базовые веса типов лун по ТИПУ ПЛАНЕТЫ
         // (Stone/Desert/Toxic/Frozen/Ocean/GasGiant/IceGiant/Blasted/Lava в твоём EPlanetType наборе — лунные типы здесь)
         private static (EMoonType t, int w)[] WeightsByPlanetType(EPlanetType p) => p switch
@@ -127,14 +118,14 @@ namespace _Project.Scripts.Galaxy.Generation
         }
 
         // Веса размеров лун по КЛАССУ РАЗМЕРА ПЛАНЕТЫ
-        private static int[] SizeWeights(PSize host)
+        private static int[] SizeWeights(EMoonHostSize host)
         {
             // порядок: Tiny, Small, Medium, Large (см. EMoonSize):contentReference[oaicite:4]{index=4}
             return host switch
             {
-                PSize.Small  => new[] { 50, 35, 15, 0 },  // маленькие планеты — мелкие луны
-                PSize.Medium => new[] { 25, 40, 30, 5 },
-                PSize.Large  => new[] { 10, 30, 40, 20 }, // гиганты — крупные луны чаще
+                EMoonHostSize.Small  => new[] { 50, 35, 15, 0 },  // маленькие планеты — мелкие луны
+                EMoonHostSize.Medium => new[] { 25, 40, 30, 5 },
+                EMoonHostSize.Large  => new[] { 10, 30, 40, 20 }, // гиганты — крупные луны чаще
                 _ => new[] { 30, 40, 25, 5 }
             };
         }
@@ -151,13 +142,13 @@ namespace _Project.Scripts.Galaxy.Generation
             EMoonType mType = PickWeighted(w);
 
             // 2) Размер
-            var hostClass = ClassifyPlanet(Mathf.Max(planet.Radius, 0.1f));
+            var hostClass = MoonOrbitCreator.ClassifyHost(planet.Radius);
             EMoonSize mSize = PickSizeWeighted(SizeWeights(hostClass));
 
             // 3) Сборка Moon (минимально необходимое; остальное ты уже сам довесишь при надобности)
             return new Moon
             {
-                Uid = UIDService.Create(EntityType.Moon),
+                Uid = UIDService.Create(EEntityType.Moon),
                 Name = string.Empty,
                 Type = mType,              // из твоего enum EMoonType :contentReference[oaicite:5]{index=5}
                 Size = mSize,              // из твоего enum EMoonSize :contentReference[oaicite:6]{index=6}

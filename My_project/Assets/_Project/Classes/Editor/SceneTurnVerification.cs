@@ -59,9 +59,9 @@ namespace _Project.Scripts.Editor
         {
             if (!Application.isBatchMode) throw new InvalidOperationException("Запускайте проверку в пакетном режиме");
             // Сначала открываем карты по отдельности, как в редакторе до нажатия Play.
-            CheckEditorCamera(SceneId.GalaxyMap);
-            CheckEditorCamera(SceneId.SystemMap);
-            CheckEditorCamera(SceneId.MetricMap);
+            CheckEditorCamera(ESceneId.GalaxyMap);
+            CheckEditorCamera(ESceneId.SystemMap);
+            CheckEditorCamera(ESceneId.MetricMap);
             SessionState.SetBool(nameof(SceneTurnVerification), true);
             SessionState.SetBool(nameof(RunOverview), withPilot);
             EditorSceneManager.OpenScene("Assets/_Project/Scenes/Boot.unity");
@@ -69,7 +69,7 @@ namespace _Project.Scripts.Editor
             EditorApplication.delayCall += StartWhenReady;
         }
 
-        private static void CheckEditorCamera(SceneId map)
+        private static void CheckEditorCamera(ESceneId map)
         {
             var scene = EditorSceneManager.OpenScene($"Assets/_Project/Scenes/{map}.unity");
             var camera = Camera.main;
@@ -110,8 +110,8 @@ namespace _Project.Scripts.Editor
             var owner = FractionService.GetAll().Single(f => f.FractionType == EFractionTypes.Player);
             var ship = ShipCreator.CreateShip(owner, default);
             state.Current.Systems[0].State.Ships.Add(ship);
-            state.Current.SeatPlayer(UIDService.Create(EntityType.Individ), 0, ship.Uid.Id);
-            if (!state.TryOrder(ship.Uid.Id, new ShipOrder { Type = OrderType.Hold }))
+            state.Current.SeatPlayer(UIDService.Create(EEntityType.Individ), 0, ship.Uid.Id);
+            if (!state.TryOrder(ship.Uid.Id, new ShipOrder { Type = EOrderType.Hold }))
                 throw new InvalidOperationException("Личный корабль не принял первый приказ");
         }
 
@@ -275,7 +275,7 @@ namespace _Project.Scripts.Editor
                         _visits++;
                         _system = (_firstSystem + _visits % 3) % state.Galaxy.Length;
                         state.SelectSystemByIndex(_system);
-                        maps.RequestMap(SceneId.SystemMap);
+                        maps.RequestMap(ESceneId.SystemMap);
                         _stage++;
                         break;
                     case 12 when scene == "SystemMap" && state.AtBoundary:
@@ -551,7 +551,7 @@ namespace _Project.Scripts.Editor
             if (state.ActiveLocalSystemIndex != _system || snapshots == null || snapshots.Count != SimulationConsts.ShipsPerSystem)
                 throw new InvalidOperationException("Неверная система или число кораблей");
             foreach (var ship in snapshots)
-                if (ship.Work.Behavior != ShipBehavior.Patrol || ship.Work.Current.Command.Type != CommandType.Move)
+                if (ship.Work.Behavior != EShipBehavior.Patrol || ship.Work.Current.Command.Type != ECommandType.Move)
                     throw new InvalidOperationException($"Корабль №{ship.Uid.Id} не патрулирует");
         }
 

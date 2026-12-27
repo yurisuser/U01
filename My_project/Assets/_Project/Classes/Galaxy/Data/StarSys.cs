@@ -27,6 +27,7 @@ namespace _Project.Scripts.Galaxy.Data
         public Individ[] IndividArr;
         public LocalSysRuntimeContext State;
         public Station[] Stations; // станции в системе
+        public CargoContainer[] Containers; // сброшенный груз
 
         public bool isHome;
         public float SecurityLevel; // уровень безопасности/контроля фракции (0..1)

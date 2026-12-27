@@ -14,16 +14,6 @@ namespace _Project.Scripts.UI
     /// <summary>Переключатели вкладок в блоке ObjectInfo.</summary>
     public sealed class ObjectInfoTabsController : MonoBehaviour
     {
-        public enum ObjectInfoTabScope
-        {
-            GalaxyStar,
-            SysStar,
-            SysPlanet,
-            SysMoon,
-            SysShip,
-            SysStation
-        }
-
         [SerializeField] private string tabsContainerName = "buttons";
         [SerializeField] private string defaultTabLabel = "star";
         [SerializeField] private Color activeColor = new Color(0.1f, 0.85f, 0.3f, 1f);
@@ -50,10 +40,10 @@ namespace _Project.Scripts.UI
         private string _taskParamText = string.Empty;
         private string _taskValueText = string.Empty;
         private string _activeTabText = string.Empty;
-        private ObjectInfoTabScope _currentScope = ObjectInfoTabScope.GalaxyStar;
+        private EObjectInfoTabScope _currentScope = EObjectInfoTabScope.GalaxyStar;
         private readonly List<VisualElement> _tabs = new List<VisualElement>();
         private readonly Dictionary<Label, Color> _inactiveColors = new Dictionary<Label, Color>();
-        private readonly Dictionary<ObjectInfoTabScope, string> _lastTabByScope = new Dictionary<ObjectInfoTabScope, string>();
+        private readonly Dictionary<EObjectInfoTabScope, string> _lastTabByScope = new Dictionary<EObjectInfoTabScope, string>();
 
         private void OnEnable()
         {
@@ -182,7 +172,7 @@ namespace _Project.Scripts.UI
             UpdateParamPanels(_activeTabText);
         }
 
-        public void SetScope(ObjectInfoTabScope scope)
+        public void SetScope(EObjectInfoTabScope scope)
         {
             _currentScope = scope;
         }
@@ -435,17 +425,17 @@ namespace _Project.Scripts.UI
             paramList.Append("hull:").Append('\n');
             valueList.Append(FormatFloat2(station.Hull, treatZeroAsMissing: false)).Append('\n');
 
-            paramList.Append("power:").Append('\n');
-            valueList.Append($"{FormatFloat2(station.PowerStored, treatZeroAsMissing: false)}/{FormatFloat2(station.PowerCapacity, treatZeroAsMissing: false)}").Append('\n');
+            paramList.Append("power used:").Append('\n');
+            valueList.Append($"{FormatFloat2(station.PowerDemand, treatZeroAsMissing: false)}/{FormatFloat2(station.PowerCapacity, treatZeroAsMissing: false)}").Append('\n');
 
             int modulesCount = station.Modules != null ? station.Modules.Length : 0;
             paramList.Append("modules:").Append('\n');
-            valueList.Append(modulesCount).Append('\n');
+            valueList.Append($"{station.Frame}  {modulesCount}/{station.SlotCount}").Append('\n');
 
             _starParamText = paramList.ToString();
             _starValueText = valueList.ToString();
-            BuildStationModulesInfo(station.Modules);
-            BuildStationOrdersInfo(station.Modules);
+            BuildStationModulesInfo(station.Modules, station.Storage);
+            BuildStationOrdersInfo(station.Modules, station.Cargo);
 
             UpdateParamPanels(GetActiveTabTextOrDefault());
         }
@@ -520,7 +510,7 @@ namespace _Project.Scripts.UI
             }
         }
 
-        private void BuildStationModulesInfo(_Project.Scripts.Stations.StationModule[] modules)
+        private void BuildStationModulesInfo(_Project.Scripts.Stations.StationModule[] modules, StationStorage storage)
         {
             if (modules == null || modules.Length == 0)
             {
@@ -542,7 +532,12 @@ namespace _Project.Scripts.UI
                 valueList.Append($"lvl {module.Level}").Append('\n');
 
                 if (module.Type == _Project.Scripts.Stations.EStationModuleType.Industry)
-                    AppendIndustryModuleInfo(module, paramList, valueList);
+                    AppendIndustryModuleInfo(module, storage, paramList, valueList);
+                if (module.Data is StorageModuleData store)
+                {
+                    paramList.Append(store.Category).Append(" total\n");
+                    valueList.Append($"{storage.UsedFor(store.Category)}/{storage.CapacityFor(store.Category)}\n");
+                }
 
                 if (i < modules.Length - 1)
                 {
@@ -556,7 +551,7 @@ namespace _Project.Scripts.UI
         }
 
         private static void AppendIndustryModuleInfo(
-            _Project.Scripts.Stations.StationModule module,
+            _Project.Scripts.Stations.StationModule module, StationStorage storage,
             StringBuilder paramList,
             StringBuilder valueList)
         {
@@ -566,12 +561,22 @@ namespace _Project.Scripts.UI
             valueList.Append(recipe == null
                 ? "none"
                 : string.IsNullOrWhiteSpace(recipe.Name) ? recipe.Key : recipe.Name).Append('\n');
+            if (recipe == null || module.State is not IndustryModuleState line) return;
+            paramList.Append("progress\n");
+            valueList.Append($"{line.ProductionProgressTurns}/{recipe.CycleTurns}\n");
+            if (recipe.Type == _Project.Industry.Recipes.ERecipeType.Extraction) return;
+            foreach (var output in recipe.Outputs)
+            {
+                int limit = storage.Limit(output.Key);
+                if (limit >= output.Quantity) continue;
+                paramList.Append($"! {output.Key} limit / batch\n");
+                valueList.Append($"{limit}/{output.Quantity}\n");
+            }
         }
 
-        private void BuildStationOrdersInfo(_Project.Scripts.Stations.StationModule[] modules)
+        private void BuildStationOrdersInfo(_Project.Scripts.Stations.StationModule[] modules, Cargo cargoState)
         {
             var tradeState = FindTradeState(modules);
-            var cargoState = FindCargoState(modules);
             if (tradeState == null || cargoState == null)
             {
                 _buyParamText = "buy:";
@@ -602,26 +607,9 @@ namespace _Project.Scripts.UI
             return null;
         }
 
-        private static StorageModuleState FindCargoState(_Project.Scripts.Stations.StationModule[] modules)
-        {
-            if (modules == null)
-                return null;
-
-            for (int i = 0; i < modules.Length; i++)
-            {
-                var module = modules[i];
-                if (module == null || module.Type != _Project.Scripts.Stations.EStationModuleType.Storage)
-                    continue;
-
-                return module.State as StorageModuleState;
-            }
-
-            return null;
-        }
-
         private static void BuildBuyOrdersList(
             System.Collections.Generic.Dictionary<ItemKey, OrderBy> orders,
-            StorageModuleState cargoState,
+            Cargo cargoState,
             out string paramText,
             out string valueText)
         {
@@ -651,7 +639,7 @@ namespace _Project.Scripts.UI
 
         private static void BuildSellOrdersList(
             System.Collections.Generic.Dictionary<ItemKey, OrderSell> orders,
-            StorageModuleState cargoState,
+            Cargo cargoState,
             out string paramText,
             out string valueText)
         {
@@ -687,12 +675,12 @@ namespace _Project.Scripts.UI
             return key.ToString();
         }
 
-        private static int GetStock(StorageModuleState cargoState, ItemKey key)
+        private static int GetStock(Cargo cargoState, ItemKey key)
         {
-            if (cargoState?.Cargo == null)
+            if (cargoState == null)
                 return 0;
 
-            return cargoState.Cargo.GetAmount(key);
+            return cargoState.GetAmount(key);
         }
 
         private static string FormatCompactInt(int value)

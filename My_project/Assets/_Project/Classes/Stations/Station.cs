@@ -1,46 +1,42 @@
+using System.Collections.Generic;
 using UnityEngine;
 using _Project.Scripts.Core;
 using _Project.Items;
 using _Project.Scripts.NPC.Fraction;
 using _Project.Trade;
+using _Project.Scripts.Const;
 
 namespace _Project.Scripts.Stations
 {
-    /// <summary>Данные станции внутри StarSys.</summary>
-    public struct Station
-        : ITradeActor
+    // Комплектация и запас относятся к одному снимку мира.
+    public struct Station : ITradeActor
     {
-        public UID Uid;                   // уникальный идентификатор станции
-        public Fraction Owner;            // владелец/фракция
-        public Vector3 Position;          // локально в системе
-        public string TypeKey;            // ключ типа станции
-        public string PrefabKey;          // ключ префаба в каталоге
-        public StationModule[] Modules;   // набор модулей
-        public float Hull;                // прочность корпуса
-        public float PowerCapacity;       // ёмкость энергии
-        public float PowerStored;         // текущий запас энергии
+        public UID Uid;
+        public Fraction Owner;
+        public Vector3 Position;
+        public string TypeKey;
+        public string PrefabKey;
+        public StationModule[] Modules;
+        public float Hull;
+        public EStationFrame Frame;
+        public int? PlanetIndex; // null для станции без привязки
+        public int? MoonIndex;   // null для орбиты самой планеты
+        public int PowerCapacity;
+        public int PowerDemand;
+        public StationStorage Storage;
+        public Cargo Cargo => Storage;
+        public int SlotCount => Frame switch
+        {
+            EStationFrame.S => StationConsts.SmallSlots,
+            EStationFrame.M => StationConsts.MediumSlots,
+            EStationFrame.L => StationConsts.LargeSlots,
+            _ => throw new System.ArgumentOutOfRangeException(nameof(Frame))
+        };
 
-        public Cargo Cargo => TryGetStorage()?.Cargo;
+        public bool SetShares(ECargoType category, IReadOnlyDictionary<ItemKey, double> shares) =>
+            Owner?.FractionType == EFractionTypes.Player && Storage != null && Storage.SetShares(category, shares);
 
         Fraction ITradeActor.Owner => Owner;
-
         long ITradeActor.Money => Owner.Money;
-
-        private StorageModuleState TryGetStorage()
-        {
-            if (Modules == null)
-                return null;
-
-            for (int i = 0; i < Modules.Length; i++)
-            {
-                var module = Modules[i];
-                if (module == null || module.Type != EStationModuleType.Storage)
-                    continue;
-
-                return module.State as StorageModuleState;
-            }
-
-            return null;
-        }
     }
 }

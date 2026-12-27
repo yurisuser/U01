@@ -20,6 +20,10 @@
         public const float PlanetPrefabScale = 3f;
         public const float MoonPrefabScale = 1f;
 
+        // Пороги радиуса планеты в земных радиусах при генерации лун.
+        public const float MediumMoonHostRadius = 1.5f;
+        public const float LargeMoonHostRadius = 4f;
+
         // Базовые масштабы орбит на системной карте.
         public const float PlanetOrbitScale = 1f;
         public const float MoonOrbitScale = 1f;

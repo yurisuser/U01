@@ -112,6 +112,8 @@ namespace _Project.Scripts.Thinker
                 }
                 if (_local >= 0) _playback.ReplaceLast(_target.Systems[_local].State.Ships);
             }
+            // Патруль отключает выдачу поручений, производство работает в обоих режимах.
+            Settlement.Produce(_target);
             _complete = true;
             return true;
         }
@@ -132,8 +134,8 @@ namespace _Project.Scripts.Thinker
                 }
                 entry.Ship.Position = exit.Center;
                 entry.Ship.CurrentSpeed = 0;
-                if (entry.Ship.Work.Escaping) entry.Ship.Work.Escape.Command.Status = CommandStatus.Success;
-                else entry.Ship.Work.Mission.Command.Status = CommandStatus.Success;
+                if (entry.Ship.Work.Escaping) entry.Ship.Work.Escape.Command.Status = ECommandStatus.Success;
+                else entry.Ship.Work.Mission.Command.Status = ECommandStatus.Success;
                 // Только подтверждённый выход меняет запись движения до запуска обоих проходов.
                 if (_target.Player?.Aboard(entry.Ship) == true) _local = entry.ToSystemIndex;
                 _arrivals.Add(entry);

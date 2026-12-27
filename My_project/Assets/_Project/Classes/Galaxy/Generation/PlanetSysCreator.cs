@@ -1,6 +1,7 @@
 ﻿using System;
 using System.Collections.Generic;
 using _Project.Scripts.Const;
+using _Project.Scripts.Galaxy.Config;
 using _Project.Scripts.Galaxy.Data;
 using _Project.Scripts.Core;
 using UnityEngine;
@@ -63,7 +64,7 @@ namespace _Project.Scripts.Galaxy.Generation
         private static float PickAngleDeterministicAndSafe(UID starId, int orbitIndex, float orbitR, float envelope)
         {
             // Базовый угол — детерминированный: хэш(UID, orbit) → [0..2π)
-            float baseAngle = Hash01(starId.Id * 73856093 ^ orbitIndex * 19349663) * Mathf.PI * 2f;
+            float baseAngle = OrbitMath.SeedAngle(starId.Id, orbitIndex);
 
             // Пытаемся ставить базовый угол; если конфликт — добавляем GOLDEN_ANGLE_RAD и пробуем снова.
             // Требуемая минимальная угловая дистанция от уже размещённых = базовая + вклад от габаритов систем.
@@ -125,20 +126,6 @@ namespace _Project.Scripts.Galaxy.Generation
             a %= twoPi;
             if (a < 0f) a += twoPi;
             return a;
-        }
-
-        private static float Hash01(int seed)
-        {
-            unchecked
-            {
-                uint x = (uint)seed;
-                x ^= x >> 17; x *= 0xED5AD4BBu;
-                x ^= x >> 11; x *= 0xAC4C1B51u;
-                x ^= x >> 15; x *= 0x31848BABu;
-                x ^= x >> 14;
-                // масштабируем к [0,1)
-                return (x & 0xFFFFFFu) / 16777216f; // 2^24
-            }
         }
     }
 }

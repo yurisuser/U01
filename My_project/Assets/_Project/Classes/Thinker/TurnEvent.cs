@@ -5,7 +5,7 @@ namespace _Project.Scripts.Thinker
     // Координаты и ID события сохраняются даже после удаления участника.
     public struct TurnEvent
     {
-        public CommandType Command;
+        public ECommandType Command;
         public int ShipId;
         public int TargetId;
         public Vector3 Position;

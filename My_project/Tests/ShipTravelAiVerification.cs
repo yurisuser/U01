@@ -15,7 +15,7 @@ public static class ShipTravelAiVerification
     {
         _Project.Scripts.Editor.TurnControllerVerification.Run();
         var owner = new Fraction(1, "pilot", 0, 0, null, EFractionTypes.Player, 300);
-        var ship = new Ship(new UID(EntityType.Ship, 42), new UID(EntityType.Individ, 7), owner, EShipType.Transport,
+        var ship = new Ship(new UID(EEntityType.Ship, 42), new UID(EEntityType.Individ, 7), owner, EShipType.Transport,
             Vector3.zero, Quaternion.identity, 100, 50, 50, 5, true, 8, 1, "cargo", 100);
         ship.Work.Mission.Order = ShipOrder.Move(Vector3.up * 10);
         var source = new WorldSnapshot { Systems = new[] { new StarSys { State = new LocalSysRuntimeContext() } } };
@@ -32,7 +32,7 @@ public static class ShipTravelAiVerification
                 throw new TimeoutException("Переход между системами");
             var result = next.Systems[0].State.Ships[0];
             warped |= result.Warp.Phase == EShipWarpPhase.Warp;
-            if (warped && result.Work.Mission.Command.Status == CommandStatus.Success &&
+            if (warped && result.Work.Mission.Command.Status == ECommandStatus.Success &&
                 result.Position == Vector3.up * 10 && result.CurrentSpeed == 0)
             {
                 Debug.Log("TRAVEL_AI_CHECK_PASS");

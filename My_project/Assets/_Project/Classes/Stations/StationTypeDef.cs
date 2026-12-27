@@ -7,6 +7,6 @@ namespace _Project.Scripts.Stations
         public EStationModuleType[] DefaultModules; // список модулей по умолчанию
         public string PrefabKey;              // ключ префаба в каталоге
         public float BaseHull;                // базовая прочность
-        public float BasePower;               // базовая ёмкость/запас энергии
+        public EStationFrame Frame;            // размер каркаса
     }
 }

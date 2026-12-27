@@ -105,7 +105,7 @@ namespace _Project.Scripts.Galaxy.Generation
 
             return new Star
             {
-                Uid = UIDService.Create(EntityType.Star),
+                Uid = UIDService.Create(EEntityType.Star),
                 Name = string.Empty,
                 OldX = float.NaN,
                 OldY = float.NaN,

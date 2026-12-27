@@ -120,7 +120,7 @@ namespace _Project.Scripts.SystemMap
             Physics.SyncTransforms();
             if (!Physics.Raycast(View.ScreenPointToRay(cursor), out var hit)) return null;
             var data = hit.collider.GetComponentInParent<SelectableData>();
-            if (data && data.HasData && data.Uid.Type == EntityType.Ship) return data.Uid.Id;
+            if (data && data.HasData && data.Uid.Type == EEntityType.Ship) return data.Uid.Id;
             return null;
         }
 

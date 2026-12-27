@@ -19,9 +19,9 @@
 - Отличия типов предметов задаются флагами в `items`:
   - `isMineable`, `isIndustrial`, `isConsumable`, `isLootOnly`.
 
-## ItemType
-- MVP-экономика пока создаёт ордера в основном для `ItemType.Item`.
-- Универсальный ключ товара в торговле — `ItemKey = ItemType + Id`.
+## EItemType
+- MVP-экономика пока создаёт ордера в основном для `EItemType.Item`.
+- Универсальный ключ товара в торговле — `ItemKey = EItemType + Id`.
 - Отдельных типов `Goods/Sku` нет.
 
 ## Владелец и деньги

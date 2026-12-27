@@ -1,71 +1,141 @@
+using System;
+using _Project.Items;
+using _Project.Scripts.Const;
 using _Project.Scripts.Core;
+using _Project.Scripts.Galaxy.Data;
 using _Project.Scripts.NPC.Fraction;
 
 namespace _Project.Scripts.Stations
 {
-    /// <summary>Создаёт станции из дефов.</summary>
     public static class StationFactory
     {
         public static Station Create(StationTypeDef def, UID uid, Fraction owner)
         {
+            var modules = Array.ConvertAll(def.DefaultModules, type => Module(type));
+            return Create(def, uid, owner, modules);
+        }
+
+        public static Station Create(StationTypeDef def, UID uid, Fraction owner, StationModule[] modules)
+        {
             var station = new Station
             {
-                Uid = uid,                              // идентификатор
-                Owner = owner,                          // владелец
-                TypeKey = def?.Key,                     // тип станции
-                PrefabKey = def?.PrefabKey,             // ключ префаба
-                Hull = def?.BaseHull ?? 0f,             // стартовая прочность
-                PowerCapacity = def?.BasePower ?? 0f,   // ёмкость энергии
-                PowerStored = def?.BasePower ?? 0f,     // стартовый запас
-                Modules = BuildDefaultModules(def),     // модули по дефолту
+                Uid = uid, Owner = owner, TypeKey = def.Key, PrefabKey = def.PrefabKey,
+                Frame = def.Frame, Hull = def.BaseHull, Storage = new StationStorage()
             };
-
+            if (!TryConfigure(ref station, modules))
+                throw new ArgumentException("Станцию нельзя ввести в строй", nameof(modules));
             return station;
         }
 
-        private static StationModule[] BuildDefaultModules(StationTypeDef def)
+        // Для каждого места создаётся собственное состояние.
+        public static StationModule Module(EStationModuleType type, int? power = null)
         {
-            if (def == null || def.DefaultModules == null || def.DefaultModules.Length == 0)
-                return System.Array.Empty<StationModule>();
-
-            var result = new StationModule[def.DefaultModules.Length];
-            for (int i = 0; i < def.DefaultModules.Length; i++)
+            var module = new StationModule
             {
-                var type = def.DefaultModules[i];
-                result[i] = new StationModule
-                {
-                    Type = type,
-                    Level = 1,
-                    Data = CreateModuleData(type),
-                    State = CreateModuleState(type),
-                };
+                Type = type, Level = StationConsts.InitialModuleLevel,
+                Power = power ?? (type == EStationModuleType.Reactor ? StationConsts.ReactorPower : StationConsts.ModulePower)
+            };
+            switch (type)
+            {
+                case EStationModuleType.Storage:
+                    module.Data = new StorageModuleData { Capacity = StationConsts.StorageCapacity };
+                    break;
+                case EStationModuleType.Dock:
+                    module.Data = new DockModuleData();
+                    module.State = new DockModuleState();
+                    break;
+                case EStationModuleType.Industry:
+                    module.Data = new IndustryModuleData();
+                    module.State = new IndustryModuleState();
+                    break;
+                case EStationModuleType.Trade:
+                    module.Data = new TradeModuleData();
+                    module.State = new TradeModuleState();
+                    break;
+                case EStationModuleType.Reactor:
+                case EStationModuleType.Administration:
+                    break;
+                default: throw new ArgumentOutOfRangeException(nameof(type));
             }
-
-            return result;
+            return module;
         }
 
-        private static IStationModuleData CreateModuleData(EStationModuleType type)
+        public static StationModule Mine(ECargoType category)
         {
-            return type switch
-            {
-                EStationModuleType.Storage => new StorageModuleData(),
-                EStationModuleType.Dock => new DockModuleData(),
-                EStationModuleType.Industry => new IndustryModuleData(),
-                EStationModuleType.Trade => new TradeModuleData(),
-                _ => null
-            };
+            var module = Module(EStationModuleType.Industry);
+            ((IndustryModuleData)module.Data).MiningCategory = category;
+            return module;
         }
 
-        private static IStationModuleState CreateModuleState(EStationModuleType type)
+        public static StationModule Store(ECargoType category, int capacity)
         {
-            return type switch
+            var module = Module(EStationModuleType.Storage);
+            module.Data = new StorageModuleData { Category = category, Capacity = capacity };
+            return module;
+        }
+
+        // Проверяем итоговую конфигурацию целиком до изменения мощности и запасов.
+        internal static bool TryConfigure(ref Station station, StationModule[] modules)
+        {
+            if (modules == null || modules.Length > station.SlotCount) return false;
+            long supply = 0, demand = 0, capacity = 0;
+            bool dock = false;
+            for (int i = 0; i < modules.Length; i++)
             {
-                EStationModuleType.Storage => new StorageModuleState(),
-                EStationModuleType.Dock => new DockModuleState(),
-                EStationModuleType.Industry => new IndustryModuleState(),
-                EStationModuleType.Trade => new TradeModuleState(),
-                _ => null
-            };
+                var module = modules[i];
+                if (module == null || module.Power < 0 || module.Data != null && module.Data.ModuleType != module.Type)
+                    return false;
+                for (int j = 0; j < i; j++)
+                    if (ReferenceEquals(modules[j], module)) return false;
+                if (module.Type == EStationModuleType.Reactor)
+                {
+                    supply += module.Power;
+                    continue;
+                }
+                demand += module.Power;
+                switch (module.Type)
+                {
+                    case EStationModuleType.Dock:
+                        if (module.State is not DockModuleState) return false;
+                        dock = true;
+                        break;
+                    case EStationModuleType.Storage:
+                        if (module.Data is not StorageModuleData data || data.Capacity <= 0 ||
+                            !Enum.IsDefined(typeof(ECargoType), data.Category)) return false;
+                        capacity += data.Capacity;
+                        break;
+                    case EStationModuleType.Industry:
+                        if (module.State is not IndustryModuleState || module.Data is not IndustryModuleData line) return false;
+                        if (line.MiningCategory.HasValue && !Enum.IsDefined(typeof(ECargoType), line.MiningCategory.Value)) return false;
+                        break;
+                    case EStationModuleType.Trade:
+                        if (module.State is not TradeModuleState) return false;
+                        break;
+                    case EStationModuleType.Administration: break;
+                    default: return false;
+                }
+            }
+            if (!dock || supply == 0 || demand > supply || supply > int.MaxValue || capacity > int.MaxValue) return false;
+            station.PowerCapacity = (int)supply;
+            station.PowerDemand = (int)demand;
+            station.Modules = (StationModule[])modules.Clone();
+            station.Storage.Configure(modules);
+            return true;
+        }
+
+        // Применяется в рабочем снимке. Содержимое дока переживает замену его оборудования.
+        public static bool TryRefit(ref StarSys system, int index, StationModule[] modules)
+        {
+            ref var station = ref system.Stations[index];
+            var dock = Array.Find(station.Modules, m => m.Type == EStationModuleType.Dock);
+            if (!TryConfigure(ref station, modules)) return false;
+            Array.Find(station.Modules, m => m.Type == EStationModuleType.Dock).State = dock.State;
+            var overflow = station.Storage.RemoveOverflow();
+            if (overflow == null) return true;
+            int n = system.Containers?.Length ?? 0;
+            Array.Resize(ref system.Containers, n + 1);
+            system.Containers[n] = new CargoContainer { Position = station.Position, Cargo = overflow };
+            return true;
         }
     }
 }

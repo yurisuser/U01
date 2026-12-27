@@ -137,7 +137,7 @@ namespace _Project.Scripts.GalaxyMap.Runtime
                 return;
             }
 
-            GameBootstrap.Instance.Scenes.RequestMap(SceneId.SystemMap);
+            GameBootstrap.Instance.Scenes.RequestMap(ESceneId.SystemMap);
         }
 
 #if UNITY_EDITOR

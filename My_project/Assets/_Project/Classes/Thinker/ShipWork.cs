@@ -3,7 +3,7 @@ namespace _Project.Scripts.Thinker
     // Для рейса достаточно двух уровней стека. Повторное нападение не вкладывает новое спасение.
     public struct ShipWork
     {
-        public ShipBehavior Behavior;
+        public EShipBehavior Behavior;
         public int SupervisorId;
         public TaskFrame Mission;
         public TaskFrame Escape;
@@ -15,8 +15,8 @@ namespace _Project.Scripts.Thinker
         public int OutlawUntil;
         public string Failure;
 
-        public bool Escaping => Escape.Order.Type != OrderType.None;
+        public bool Escaping => Escape.Order.Type != EOrderType.None;
         public TaskFrame Current => Escaping ? Escape : Mission;
-        public bool Patrolling => Behavior == ShipBehavior.Patrol && !Escaping && Mission.Order.Type == OrderType.Move;
+        public bool Patrolling => Behavior == EShipBehavior.Patrol && !Escaping && Mission.Order.Type == EOrderType.Move;
     }
 }

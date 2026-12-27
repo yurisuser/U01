@@ -1,109 +1,97 @@
+using System;
 using _Project.Industry.Recipes;
 using _Project.Items;
 using _Project.Scripts.Galaxy.Data;
 
 namespace _Project.Scripts.Stations
 {
-    /// <summary>Тикает модули станции.</summary>
+    // Линии видят фактический остаток после предыдущей линии. Резервов нет.
     public static class StationTickService
     {
         public static void TickTurn(in StarSys system, int turn)
         {
-            if (system.Stations == null)
-                return;
-
-            for (int i = 0; i < system.Stations.Length; i++)
-                TickIndustry(in system.Stations[i], turn);
-        }
-
-        private static void TickIndustry(in Station station, int turn)
-        {
-            if (station.Modules == null || station.Cargo == null)
-                return;
-
-            for (int i = 0; i < station.Modules.Length; i++)
+            if (system.Stations == null) return;
+            foreach (var station in system.Stations)
             {
-                var module = station.Modules[i];
-                if (module == null ||
-                    module.Type != EStationModuleType.Industry ||
-                    module.Data is not IndustryModuleData data ||
-                    module.State is not IndustryModuleState state ||
-                    data.Recipe == null)
-                    continue;
-
-                TickRecipe(station.Cargo, data.Recipe, state, turn);
+                if (station.Modules == null) continue;
+                foreach (var module in station.Modules)
+                {
+                    if (module?.Data is not IndustryModuleData data || data.Recipe == null) continue;
+                    var state = (IndustryModuleState)module.State;
+                    if (turn <= state.LastProductionTurn) continue;
+                    state.LastProductionTurn = turn;
+                    var recipe = data.Recipe;
+                    if (recipe.Type == ERecipeType.Extraction)
+                    {
+                        var deposit = StationIndustry.Deposit(system, station, state.DepositId, state.ResourceId);
+                        if (deposit.HasValue) Extract(station.Storage, recipe, state, deposit.Value.ResourcePurity);
+                    }
+                    else Produce(station.Storage, recipe, state);
+                }
             }
         }
 
-        private static void TickRecipe(Cargo cargo, Recipe recipe, IndustryModuleState state, int turn)
+        private static bool Ready(Recipe recipe, IndustryModuleState state)
         {
-            if (recipe.CycleTurns <= 0 || turn <= state.LastProductionTurn)
-                return;
+            if (state.ProductionProgressTurns < recipe.CycleTurns) state.ProductionProgressTurns++;
+            return state.ProductionProgressTurns == recipe.CycleTurns;
+        }
 
-            state.ProductionProgressTurns += turn - state.LastProductionTurn;
-            state.LastProductionTurn = turn;
+        private static void Extract(StationStorage storage, Recipe recipe, IndustryModuleState state, float purity)
+        {
+            var output = recipe.Outputs[0];
+            int space = storage.FreeFor(output.Key);
+            if (space == 0 || !Ready(recipe, state)) return;
+            if (AddExtraction(storage, state, output, purity, 1)) state.ProductionProgressTurns = 0;
+        }
 
-            while (state.ProductionProgressTurns >= recipe.CycleTurns)
+        // Для стартового запаса и игрового цикла действуют одинаковые правила округления.
+        internal static bool AddExtraction(StationStorage storage, IndustryModuleState state, ItemStack output,
+            float purity, int cycles)
+        {
+            double extracted = cycles * (double)(output.Quantity * purity) + state.Remainder;
+            int units = checked((int)Math.Floor(extracted));
+            if (!storage.CanAdd(output.Key, units)) return false;
+            storage.Add(output.Key, units);
+            state.Remainder = extracted - units;
+            return true;
+        }
+
+        private static void Produce(StationStorage storage, Recipe recipe, IndustryModuleState state)
+        {
+            var inputs = recipe.Inputs ?? Array.Empty<ItemStack>();
+            foreach (var input in inputs)
+                if (storage.GetAmount(input.Key) < Quantity(inputs, input.Key)) return;
+
+            if (!Ready(recipe, state)) return;
+            // Всё сырьё и вся продукция учитываются до первого изменения склада.
+            foreach (var output in recipe.Outputs)
             {
-                if (!CanCompleteCycle(cargo, recipe))
-                {
-                    state.ProductionProgressTurns = recipe.CycleTurns;
+                var key = output.Key;
+                if (storage.GetAmount(key) - Quantity(inputs, key) + Quantity(recipe.Outputs, key) > storage.Limit(key))
                     return;
-                }
-
-                ApplyStacks(cargo, recipe.Inputs, false);
-                ApplyStacks(cargo, recipe.Outputs, true);
-                state.ProductionProgressTurns -= recipe.CycleTurns;
+                var category = StationStorage.Category(key);
+                if (storage.UsedFor(category) - Volume(inputs, category) + Volume(recipe.Outputs, category)
+                    > storage.CapacityFor(category)) return;
             }
+
+            foreach (var input in inputs) storage.Remove(input.Key, input.Quantity);
+            foreach (var output in recipe.Outputs) storage.Add(output.Key, output.Quantity);
+            state.ProductionProgressTurns = 0;
         }
 
-        private static bool CanCompleteCycle(Cargo cargo, Recipe recipe)
+        private static long Quantity(ItemStack[] stacks, ItemKey key)
         {
-            long inputAmount = 0;
-            if (recipe.Inputs != null)
-            {
-                for (int i = 0; i < recipe.Inputs.Length; i++)
-                {
-                    var input = recipe.Inputs[i];
-                    if (input.Quantity <= 0)
-                        continue;
-                    if (cargo.GetAmount(input.Key) < input.Quantity)
-                        return false;
-
-                    inputAmount += input.Quantity;
-                }
-            }
-
-            if (cargo.Capacity <= 0)
-                return true;
-
-            long outputAmount = 0;
-            if (recipe.Outputs != null)
-            {
-                for (int i = 0; i < recipe.Outputs.Length; i++)
-                    if (recipe.Outputs[i].Quantity > 0)
-                        outputAmount += recipe.Outputs[i].Quantity;
-            }
-
-            return cargo.Used - inputAmount + outputAmount <= cargo.Capacity;
+            long sum = 0;
+            foreach (var item in stacks) if (item.Key == key) sum += item.Quantity;
+            return sum;
         }
 
-        private static void ApplyStacks(Cargo cargo, ItemStack[] stacks, bool add)
+        private static long Volume(ItemStack[] stacks, ECargoType category)
         {
-            if (stacks == null)
-                return;
-
-            for (int i = 0; i < stacks.Length; i++)
-            {
-                var stack = stacks[i];
-                if (stack.Quantity <= 0 || stack.Key.IsEmpty)
-                    continue;
-
-                if (add)
-                    cargo.Add(stack.Key, stack.Quantity);
-                else
-                    cargo.Remove(stack.Key, stack.Quantity);
-            }
+            long sum = 0;
+            foreach (var item in stacks) if (StationStorage.Category(item.Key) == category) sum += item.Quantity;
+            return sum;
         }
     }
 }

@@ -21,7 +21,7 @@ namespace _Project.DataAccess
             float orbitSpreadNorm,
             float weight,
             bool stackable,
-            int maxStack)
+            int maxStack, _Project.Items.ECargoType cargoType = _Project.Items.ECargoType.Solid)
         {
             Id = id;
             Key = key;
@@ -41,6 +41,7 @@ namespace _Project.DataAccess
             Weight = weight;
             Stackable = stackable;
             MaxStack = maxStack;
+            CargoType = cargoType;
         }
 
         public int Id { get; }
@@ -61,5 +62,6 @@ namespace _Project.DataAccess
         public float Weight { get; }
         public bool Stackable { get; }
         public int MaxStack { get; }
+        public _Project.Items.ECargoType CargoType { get; }
     }
 }

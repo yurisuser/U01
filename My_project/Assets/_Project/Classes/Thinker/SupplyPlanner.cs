@@ -22,8 +22,8 @@ namespace _Project.Scripts.Thinker
                 {
                     var mission = ship.Work.Mission;
                     var order = mission.Order;
-                    if (order.Type == OrderType.Deliver && order.DestinationId == group.Key &&
-                        mission.Command.Status != CommandStatus.Failed && !Delivered(mission) &&
+                    if (order.Type == EOrderType.Deliver && order.DestinationId == group.Key &&
+                        mission.Command.Status != ECommandStatus.Failed && !Delivered(mission) &&
                         need.ContainsKey(order.Goods))
                         need[order.Goods] -= order.Amount;
                 }
@@ -31,11 +31,11 @@ namespace _Project.Scripts.Thinker
                 foreach (var ship in group.Value)
                 {
                     var work = ship.Work;
-                    if (work.Behavior != ShipBehavior.Supply || work.Escaping || work.RetryAt > index.Source.Turn + 1 ||
-                        (work.Mission.Order.Type != OrderType.None && !Delivered(work.Mission)) ||
+                    if (work.Behavior != EShipBehavior.Supply || work.Escaping || work.RetryAt > index.Source.Turn + 1 ||
+                        (work.Mission.Order.Type != EOrderType.None && !Delivered(work.Mission)) ||
                         ship.Cargo.Used > 0 || index.IsPlayerShip(ship)) continue;
                     var order = Select(index, home.station, ship, need);
-                    if (order.Type == OrderType.None) continue;
+                    if (order.Type == EOrderType.None) continue;
                     result.Add(ship.Uid.Id, order);
                     need[order.Goods] -= order.Amount;
                 }
@@ -44,8 +44,8 @@ namespace _Project.Scripts.Thinker
         }
 
         // Разгрузка уже изменила остаток N. В следующем расчёте транспорт свободен.
-        private static bool Delivered(TaskFrame task) => task.Command.Type == CommandType.Unload &&
-            task.Command.Status == CommandStatus.Success;
+        private static bool Delivered(TaskFrame task) => task.Command.Type == ECommandType.Unload &&
+            task.Command.Status == ECommandStatus.Success;
 
         private static ShipOrder Select(TurnIndex index, Station home, Ship ship, Dictionary<ItemKey,int> need)
         {

@@ -16,8 +16,8 @@ namespace _Project.Scripts.Editor
     // Проверяем тот же запуск патруля, что и при старте игры.
     public static class GalaxyTurnVerification
     {
-        public static void Run() => Verify(20, requireAllArrivals: false);
-        public static void RunExtended() => Verify(100, requireAllArrivals: true);
+        public static void Run() => Verify(VerificationConsts.ShortRunTurns, requireAllArrivals: false);
+        public static void RunExtended() => Verify(VerificationConsts.ExtendedRunTurns, requireAllArrivals: true);
 
         private static void Verify(int turns, bool requireAllArrivals)
         {
@@ -46,6 +46,7 @@ namespace _Project.Scripts.Editor
             }
             Debug.Log($"GALAXY_START systems={galaxy.Length} unowned={unowned} ships={starts.Count}");
 
+            long initialStock = StationStock(galaxy);
             var state = new GameStateService();
             state.SetGalaxy(galaxy);
             using var calc = new TurnCalculation(patrolOnly: true);
@@ -62,10 +63,13 @@ namespace _Project.Scripts.Editor
                 if (turn == 8) state.DeactivateLocalSystem();
                 controller.Tick(SimulationConsts.DefaultPlaybackSeconds);
                 if (!SpinWait.SpinUntil(() => { controller.Tick(0); return state.CurrentTurnNumber == turn; },
-                    TimeSpan.FromSeconds(120))) throw new TimeoutException($"Не завершён ход {turn}");
+                    TimeSpan.FromSeconds(VerificationConsts.GalaxyStepTimeoutSeconds))) throw new TimeoutException($"Не завершён ход {turn}");
                 VerifyTurn(state, turn, continued, ref maxTarget);
-                if (turn % 20 == 0) Debug.Log($"GALAXY_PROGRESS turn={turn} shipsWithNextPoint={continued.Count}");
+                if (turn % VerificationConsts.LogIntervalTurns == 0) Debug.Log($"GALAXY_PROGRESS turn={turn} shipsWithNextPoint={continued.Count}");
             }
+            long finalStock = StationStock(state.Galaxy);
+            if (finalStock <= initialStock) throw new InvalidOperationException("Станции не добыли сырьё");
+            Debug.Log($"GALAXY_STOCK initial={initialStock} final={finalStock}");
             Debug.Log($"GALAXY_RADII maxStart={maxStart:F2} maxTarget={maxTarget:F2}");
             // За 20 ходов дальний перелёт ещё может продолжаться. Проверяем продвижение каждого корабля.
             foreach (var system in state.Galaxy)
@@ -81,6 +85,23 @@ namespace _Project.Scripts.Editor
             if (continued.Count == 0) throw new InvalidOperationException("Ни один корабль не сменил цель");
             Debug.Log($"GALAXY_PATROL turns={turns} shipsWithNextPoint={continued.Count}");
             Debug.Log("GALAXY_VERIFICATION_PASS");
+        }
+
+        private static long StationStock(_Project.Scripts.Galaxy.Data.StarSys[] galaxy)
+        {
+            long sum = 0;
+            foreach (var system in galaxy)
+            {
+                if (system.Stations == null) continue;
+                var orbits = new HashSet<(int, int?)>();
+                foreach (var station in system.Stations)
+                {
+                    if (station.PlanetIndex.HasValue && !orbits.Add((station.PlanetIndex.Value, station.MoonIndex)))
+                        throw new InvalidOperationException($"Повторное размещение у одного тела в {system.Name}");
+                    sum += station.Cargo.Used;
+                }
+            }
+            return sum;
         }
 
         private static void VerifyTurn(GameStateService state, int turn, HashSet<int> continued, ref float maxTarget)
@@ -100,10 +121,10 @@ namespace _Project.Scripts.Editor
                     var ship = ships[j];
                     var previous = before.State.Ships[j];
                     var task = ship.Work.Current;
-                    if (ship.Uid.Id != previous.Uid.Id || !ship.IsActive || ship.Work.Behavior != ShipBehavior.Patrol ||
-                        ship.Work.SupervisorId != 0 || task.Order.Type != OrderType.Move ||
-                        task.Command.Type != CommandType.Move || task.Command.Point != task.Order.Point ||
-                        task.Command.Status == CommandStatus.Failed || ship.Cargo.Used != 0)
+                    if (ship.Uid.Id != previous.Uid.Id || !ship.IsActive || ship.Work.Behavior != EShipBehavior.Patrol ||
+                        ship.Work.SupervisorId != 0 || task.Order.Type != EOrderType.Move ||
+                        task.Command.Type != ECommandType.Move || task.Command.Point != task.Order.Point ||
+                        task.Command.Status == ECommandStatus.Failed || ship.Cargo.Used != 0)
                         throw new InvalidOperationException($"Нарушен патруль №{ship.Uid.Id}, ход {turn}");
                     maxTarget = Mathf.Max(maxTarget, task.Order.Point.magnitude);
                     if (maxTarget > ThinkerConsts.PatrolOrbit * StarSysemConstants.PlanetOrbitUnit)
@@ -123,13 +144,14 @@ namespace _Project.Scripts.Editor
                         throw new InvalidOperationException($"Потеря скорости у №{ship.Uid.Id}, ход {turn}");
                 }
 
-                // Станции остаются декорацией при проверке патруля.
+                // Станции работают независимо от назначения пяти патрульных.
                 if (system.Stations == null) continue;
                 foreach (var station in system.Stations)
                     if (station.Modules != null)
                         foreach (var module in station.Modules)
-                            if (module?.State is IndustryModuleState industry && industry.LastProductionTurn == turn)
-                                throw new InvalidOperationException($"Запущено производство на ходу {turn}");
+                            if (module?.Data is IndustryModuleData { Recipe: not null } &&
+                                module.State is IndustryModuleState industry && industry.LastProductionTurn != turn)
+                                throw new InvalidOperationException($"Пропущено производство на ходу {turn}");
             }
         }
     }

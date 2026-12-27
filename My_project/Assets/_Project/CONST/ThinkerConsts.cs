@@ -6,12 +6,15 @@ namespace _Project.Scripts.Const
         public const int RetryTurns = 10;
         public const int SignalTurns = 15;
         public const float DetectionRadius = 200f;
+        public const float DistressVisitRadius = DetectionRadius * 0.5f;
+        public const int SeedMultiplier = 397; // связывает ID корабля и номер хода
         public const int PatrolOrbit = 7; // Граница стартовых позиций и точек обхода тестового патруля.
         public const int ThreatTurns = 15;
         public const int OutlawTurns = 15;
         public const float PatrolTolerance = 0.1f;
         public const int LegacySaveFormat = 1; // Прототип до появления личного пилота.
-        public const int SaveFormat = 2;
+        public const int ModularStationFormat = 3;
+        public const int SaveFormat = ModularStationFormat;
         public const int SaveCollectionLimit = 10000000;
     }
 }

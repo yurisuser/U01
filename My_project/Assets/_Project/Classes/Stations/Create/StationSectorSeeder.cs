@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Linq;
 using _Project.CONST;
 using _Project.DataAccess;
 using _Project.Industry.Recipes;
@@ -14,24 +15,19 @@ namespace _Project.Scripts.Stations
     /// <summary>Расставляет по одной станции фракции в каждом её секторе.</summary>
     public static class StationSectorSeeder
     {
-        private const int MiningStationsPerSystem = 3;
-
         private static readonly StationTypeDef DefaultDef = new()
         {
             Key = "station_test",
             PrefabKey = "station_test",
-            DefaultModules = new[] { EStationModuleType.Storage, EStationModuleType.Dock, EStationModuleType.Trade },
-            BaseHull = 100f,
-            BasePower = 50f,
+            DefaultModules = new[] { EStationModuleType.Storage, EStationModuleType.Dock, EStationModuleType.Trade, EStationModuleType.Reactor },
+            BaseHull = StationConsts.BaseHull,
         };
 
         private static readonly StationTypeDef MiningDef = new()
         {
             Key = "station_mining",
             PrefabKey = "station_test",
-            DefaultModules = new[] { EStationModuleType.Storage, EStationModuleType.Dock, EStationModuleType.Industry, EStationModuleType.Trade },
-            BaseHull = 100f,
-            BasePower = 50f,
+            BaseHull = StationConsts.BaseHull,
         };
 
         public static void SpawnFactionStations(StarSys[] galaxy)
@@ -54,15 +50,35 @@ namespace _Project.Scripts.Stations
                 if (sys.OwnerFrac == null || sys.OwnerFrac.Id <= 0)
                     continue;
 
-                var sources = CollectMiningSources(sys);
-                int count = System.Math.Min(MiningStationsPerSystem, sources.Count);
-                for (int i = 0; i < count; i++)
+                foreach (var group in CollectMiningSources(sys).GroupBy(s => (s.PlanetIndex, s.MoonIndex)))
                 {
-                    var source = sources[i];
-                    var position = FindMiningStationPosition(sys, source);
-                    var station = StationCreator.Create(MiningDef, sys.OwnerFrac, position);
-                    ConfigureMiningStation(ref station, source);
-                    AppendStation(ref sys, station);
+                    var first = group.First();
+                    var modules = new List<StationModule>
+                    {
+                        StationFactory.Module(EStationModuleType.Dock),
+                        StationFactory.Module(EStationModuleType.Reactor),
+                        StationFactory.Module(EStationModuleType.Trade)
+                    };
+                    foreach (var category in group.Select(s => StationStorage.Category(s.Recipe.Outputs[0].Key)).Distinct())
+                        modules.Add(StationFactory.Store(category, StationConsts.StorageCapacity));
+
+                    int slot = modules.Count;
+                    foreach (var source in group)
+                        modules.Add(StationFactory.Mine(StationStorage.Category(source.Recipe.Outputs[0].Key)));
+                    var position = FindMiningStationPosition(sys, first);
+                    AppendStation(ref sys, StationCreator.Create(MiningDef, sys.OwnerFrac, position, modules.ToArray()));
+                    int index = sys.Stations.Length - 1;
+                    if (!StationIndustry.TryBind(sys, index, first.PlanetIndex, first.IsMoon ? first.MoonIndex : null))
+                        throw new System.InvalidOperationException("Орбита станции уже занята");
+                    foreach (var source in group)
+                    {
+                        if (!StationIndustry.TryAssignMine(sys, index, slot, source.Recipe, source.DepositId))
+                            throw new System.InvalidOperationException("Недоступное месторождение станции NPC");
+                        var output = source.Recipe.Outputs[0];
+                        int cycles = IndustryTradeConstants.InitialStockTurns / source.Recipe.CycleTurns;
+                        var line = (IndustryModuleState)modules[slot++].State;
+                        StationTickService.AddExtraction(sys.Stations[index].Storage, line, output, source.Purity, cycles);
+                    }
                 }
             }
         }
@@ -79,7 +95,7 @@ namespace _Project.Scripts.Stations
             if (source.IsMoon)
             {
                 var direction = source.Center - source.ParentCenter;
-                if (direction.sqrMagnitude <= 0.0001f)
+                if (direction.sqrMagnitude <= StationConsts.MinimumDirectionSquared)
                     direction = Vector3.right;
                 return source.Center + direction.normalized * StarSysemConstants.MoonOrbitUnit;
             }
@@ -89,24 +105,24 @@ namespace _Project.Scripts.Stations
             if (hasFirstMoon)
             {
                 var plusPosition = source.Center + new Vector3(
-                    Mathf.Cos(moonAngle + Mathf.PI / 3f),
-                    Mathf.Sin(moonAngle + Mathf.PI / 3f),
+                    Mathf.Cos(moonAngle + StationConsts.PlacementStepRadians),
+                    Mathf.Sin(moonAngle + StationConsts.PlacementStepRadians),
                     0f) * source.OrbitRadius;
                 var minusPosition = source.Center + new Vector3(
-                    Mathf.Cos(moonAngle - Mathf.PI / 3f),
-                    Mathf.Sin(moonAngle - Mathf.PI / 3f),
+                    Mathf.Cos(moonAngle - StationConsts.PlacementStepRadians),
+                    Mathf.Sin(moonAngle - StationConsts.PlacementStepRadians),
                     0f) * source.OrbitRadius;
                 return ScorePosition(plusPosition, obstacles) >= ScorePosition(minusPosition, obstacles)
                     ? plusPosition
                     : minusPosition;
             }
 
-            const int attempts = 32;
             float bestScore = float.MinValue;
             Vector3 bestPosition = source.Center + new Vector3(Mathf.Cos(baseAngle), Mathf.Sin(baseAngle), 0f) * source.OrbitRadius;
-            for (int i = 0; i < attempts; i++)
+            for (int i = 0; i < StationConsts.PlacementAttempts; i++)
             {
-                float angle = baseAngle + i * Mathf.PI / 3f;
+                // Порядок умножения и деления влияет на округление при сравнении позиций.
+                float angle = baseAngle + i * Mathf.PI / StationConsts.PlacementStepsPerHalfOrbit;
                 var candidate = source.Center + new Vector3(
                     Mathf.Cos(angle) * source.OrbitRadius,
                     Mathf.Sin(angle) * source.OrbitRadius,
@@ -131,9 +147,7 @@ namespace _Project.Scripts.Stations
                 {
                     if (planetSys.Moons[i].OrbitIndex != 1)
                         continue;
-                    angle = Hash01((planetIndex + 1) * 73856093 ^
-                                   (i + 1) * 19349663 ^
-                                   Mathf.Max(0, planetSys.Moons[i].OrbitIndex) * 83492791) * Mathf.PI * 2f;
+                    angle = OrbitMath.MoonAngle(planetIndex, i, planetSys.Moons[i].OrbitIndex);
                     return true;
                 }
             }
@@ -183,28 +197,13 @@ namespace _Project.Scripts.Stations
         private static Vector3 GetMoonPosition(int planetIndex, int moonIndex, Moon moon)
         {
             float radius = Mathf.Max(0, moon.OrbitIndex) * StarSysemConstants.MoonOrbitUnit;
-            float angle = Hash01((planetIndex + 1) * 73856093 ^
-                                 (moonIndex + 1) * 19349663 ^
-                                 Mathf.Max(0, moon.OrbitIndex) * 83492791) * Mathf.PI * 2f;
+            float angle = OrbitMath.MoonAngle(planetIndex, moonIndex, moon.OrbitIndex);
             return new Vector3(Mathf.Cos(angle) * radius, Mathf.Sin(angle) * radius, 0f);
-        }
-
-        private static float Hash01(int seed)
-        {
-            unchecked
-            {
-                uint x = (uint)seed;
-                x ^= x >> 17; x *= 0xED5AD4BBu;
-                x ^= x >> 11; x *= 0xAC4C1B51u;
-                x ^= x >> 15; x *= 0x31848BABu;
-                x ^= x >> 14;
-                return (x & 0xFFFFFFu) / 16777216f;
-            }
         }
 
         private static List<MiningSource> CollectMiningSources(in StarSys sys)
         {
-            var sources = new List<MiningSource>(MiningStationsPerSystem);
+            var sources = new List<MiningSource>(StationConsts.MiningLinesPerSystem);
             var resourceIds = new HashSet<int>();
             if (sys.PlanetSysArr == null)
                 return sources;
@@ -233,7 +232,7 @@ namespace _Project.Scripts.Stations
         {
             if (deposits == null)
                 return;
-            for (int i = 0; i < deposits.Length && sources.Count < MiningStationsPerSystem; i++)
+            for (int i = 0; i < deposits.Length && sources.Count < StationConsts.MiningLinesPerSystem; i++)
             {
                 var deposit = deposits[i];
                 if (resourceIds.Contains(deposit.ResourceId))
@@ -251,44 +250,18 @@ namespace _Project.Scripts.Stations
                     PlanetIndex = planetIndex,
                     MoonIndex = moonIndex,
                     Recipe = recipe,
+                    Purity = deposit.ResourcePurity,
                     Center = moonIndex < 0
                         ? GetPlanetPosition(sys.PlanetSysArr[planetIndex])
                         : GetPlanetPosition(sys.PlanetSysArr[planetIndex]) + GetMoonPosition(planetIndex, moonIndex, sys.PlanetSysArr[planetIndex].Moons[moonIndex]),
                     ParentCenter = GetPlanetPosition(sys.PlanetSysArr[planetIndex]),
                     IsMoon = moonIndex >= 0,
-                    AnchorAngle = Hash01(deposit.ResourceId * 73856093 ^ deposit.DepositId * 19349663) * Mathf.PI * 2f,
+                    AnchorAngle = OrbitMath.SeedAngle(deposit.ResourceId, deposit.DepositId),
                     OrbitRadius = moonIndex < 0
                         ? StarSysemConstants.PlanetOrbitUnit
                         : StarSysemConstants.MoonOrbitUnit
                 });
             }
-        }
-
-        private static void ConfigureMiningStation(ref Station station, MiningSource source)
-        {
-            var recipe = source.Recipe;
-            for (int i = 0; i < station.Modules.Length; i++)
-            {
-                var module = station.Modules[i];
-                if (module == null || module.Type != EStationModuleType.Industry)
-                    continue;
-
-                if (module.Data is IndustryModuleData data)
-                    data.Recipe = recipe;
-                else
-                    module.Data = new IndustryModuleData { Recipe = recipe };
-
-                if (module.State is IndustryModuleState state)
-                {
-                    state.ResourceId = source.ResourceId;
-                    state.DepositId = source.DepositId;
-                    state.SourcePlanetIndex = source.PlanetIndex;
-                    state.SourceMoonIndex = source.MoonIndex;
-                }
-                break;
-            }
-
-            AddMiningInitialStock(ref station, recipe);
         }
 
         private static Recipe FindExtractionRecipe(int resourceId)
@@ -305,36 +278,12 @@ namespace _Project.Scripts.Stations
                 for (int j = 0; j < recipe.Outputs.Length; j++)
                 {
                     var output = recipe.Outputs[j];
-                    if (output.Key.Type == ItemType.Item && output.Key.Id == resourceId)
+                    if (output.Key.Type == EItemType.Item && output.Key.Id == resourceId)
                         return recipe;
                 }
             }
 
             return null;
-        }
-
-        private static void AddMiningInitialStock(ref Station station, Recipe recipe)
-        {
-            if (recipe?.Outputs == null || recipe.Outputs.Length == 0 || recipe.CycleTurns <= 0)
-                return;
-
-            int completedCycles = IndustryTradeConstants.InitialStockTurns / recipe.CycleTurns;
-            if (completedCycles <= 0)
-                return;
-
-            var cargo = station.Cargo;
-            if (cargo == null)
-                return;
-
-            for (int i = 0; i < recipe.Outputs.Length; i++)
-            {
-                var output = recipe.Outputs[i];
-                long amount = (long)output.Quantity * completedCycles;
-                if (amount <= 0)
-                    continue;
-
-                cargo.Add(output.Key, amount > int.MaxValue ? int.MaxValue : (int)amount);
-            }
         }
 
         private sealed class MiningSource
@@ -344,6 +293,7 @@ namespace _Project.Scripts.Stations
             public int PlanetIndex;
             public int MoonIndex;
             public Recipe Recipe;
+            public float Purity;
             public Vector3 Center;
             public Vector3 ParentCenter;
             public bool IsMoon;
@@ -363,35 +313,6 @@ namespace _Project.Scripts.Stations
                     continue;
 
                 var station = StationSpawner.CreateForSystem(sys, DefaultDef, fraction);
-                if (station.Modules == null || station.Modules.Length == 0)
-                {
-                    station.Modules = new[]
-                    {
-                        new StationModule
-                        {
-                            Type = EStationModuleType.Storage,
-                            Level = 1,
-                            Data = new StorageModuleData { Capacity = 100 },
-                            State = new StorageModuleState()
-                        },
-                        new StationModule
-                        {
-                            Type = EStationModuleType.Dock,
-                            Level = 1,
-                            Data = new DockModuleData { Slots = 2, DockingRange = StarSysemConstants.PlanetOrbitUnit * 0.1f, Anchors = null },
-                            State = new DockModuleState()
-                        }
-                        ,
-                        new StationModule
-                        {
-                            Type = EStationModuleType.Trade,
-                            Level = 1,
-                            Data = new TradeModuleData(),
-                            State = new TradeModuleState()
-                        }
-                    };
-                }
-
                 sys.Stations = new[] { station };
             }
         }
