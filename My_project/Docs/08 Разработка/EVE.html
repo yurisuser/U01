@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="ru">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Рельсовые орудия и щиты · EVE Online</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0 auto;padding:32px 18px 48px;max-width:980px;background:#0d1825;color:#eff7ff;font:16px/1.5 system-ui,sans-serif;color-scheme:dark}
+h1,h2,p{margin:0 0 12px}h1{font-size:clamp(24px,4vw,36px)}h2{font-size:20px;margin-top:24px}
+p,small,summary{color:#bccedf}strong,a,output{color:#7be2d5}
+section{padding:18px;background:#15283b;border:1px solid #33516b;border-radius:12px}
+.grid{display:grid;grid-template-columns:1fr 1fr 1.15fr;gap:18px}label,output{display:block}output{float:right}
+input,select{width:100%;margin:12px 0 0;accent-color:#70ddd2}
+button,select{font:inherit;color:#e5f4ff;background:#213e56;border:1px solid #496780;border-radius:6px;padding:7px;cursor:pointer}
+button{margin:10px 6px 0 0;font-size:14px}button:hover{background:#315571}summary{cursor:pointer}
+.scroll{overflow:auto}table{border-collapse:collapse;font-variant-numeric:tabular-nums;width:100%;text-align:right;font-size:15px}
+th,td{padding:9px 7px;border-bottom:1px solid #304658}th{font-weight:500;color:#b9cddd}th:first-child,td:first-child{text-align:left}
+td{white-space:nowrap}td:first-child{font-weight:600}td small{font-weight:400}
+.bar{width:100%;min-width:80px;background:#223c51;height:5px;margin-top:5px;border-radius:3px}
+.bar i{display:block;height:100%;border-radius:3px;background:#74dacc}
+td:last-child i{background:#f8bf79}#targetInfo{margin:14px 0 0}
+details{margin-top:20px}summary{margin-bottom:10px}
+@media(max-width:710px){.grid{grid-template-columns:1fr;gap:12px}th,td{padding:7px 4px}body{padding-top:18px}}
+</style>
+<main>
+<strong>EVE Online · Сравнение для U01</strong>
+<h1>Как манёвр защищает фрегат</h1>
+<p>Выбери цель для трёх батарей Caldari. Двигай ползунок поперечной скорости, чтобы перейти от прямого сближения к пролёту мимо противника.</p>
+<section>
+<div class="grid">
+<label>Цель<select id="target"><option>Merlin · фрегат</option><option>Moa · крейсер</option><option>Rokh · линкор</option></select></label>
+<label><output id="km" for="distance"></output>Дистанция<input id="distance" type="range" min="1" max="60" step="0.5" value="5"></label>
+<label><output id="speed" for="transverse"></output>Поперёк линии огня<input id="transverse" type="range" min="0" max="320" step="1" value="10"></label>
+</div>
+<button data-v="0">Прямо на цель</button><button data-v="10">10 м/с</button><button data-v="30">30 м/с</button><button data-v="300">300 м/с</button>
+<p id="targetInfo" aria-live="polite"></p>
+</section>
+<h2>Огонь по выбранной цели</h2>
+<div class="scroll"><table>
+<thead><tr><th>Стреляет</th><th>Попадание<br>одной пушки</th><th>Хотя бы одно<br>за залп</th><th>Средний урон<br>щиту в секунду</th></tr></thead>
+<tbody id="results"></tbody></table></div>
+<small>Бирюзовая шкала до 100%, золотая до 100 ед/с. Учтены промахи, качество попадания и базовые сопротивления щита. Восстановление щита из урона не вычитается.</small>
+<h2>Базовые характеристики</h2>
+<div class="scroll"><table>
+<thead><tr><th>Корабль</th><th>Щит</th><th>Орудия</th><th>Выстрел<br>1 пушки</th><th>Цикл, с</th><th>Залп</th><th>Урон/с</th><th>Оптимум, км</th></tr></thead>
+<tbody id="stats"></tbody></table></div>
+<p><small>Номинальные значения до сопротивлений, без навыков и бонусов. Условные полные батареи Railgun I с зарядами Antimatter. Ограничения энергосети, перезарядка магазина, дроны и модули не моделируются. Ссылки в таблице ведут на EVE Ref.</small></p>
+<details><summary>Как читать результат и откуда взяты данные</summary>
+<p>Поперечная скорость относительная. Это составляющая скорости поперёк линии между кораблями. Угловая скорость равна этой величине, делённой на расстояние. Для сравнения всем батареям заданы одинаковые условия, даже если цель однотипна со стреляющим кораблём.</p>
+<p>У всех трёх целей щит поглощает 40% кинетического и 20% термического урона. Соотношение этих компонентов у зарядов Antimatter равно 7 к 5. Средний урон рассчитан по распределению качества попаданий, включая редкие тройные попадания. При близкой к нулю вероятности процент округлён.</p>
+<p>Источники — <a href="https://wiki.eveuniversity.org/Turret_mechanics">работа турелей</a>, <a href="https://wiki.eveuniversity.org/Signature_radius">сигнатура</a>, <a href="https://wiki.eveuniversity.org/Shield_tanking">защита</a>. Заряды Antimatter <a href="https://everef.net/types/222">S</a>, <a href="https://everef.net/types/230">M</a> и <a href="https://everef.net/types/238">L</a>. Это сравнение механики EVE. Параметры U01 ещё предстоит выбрать.</p>
+</details>
+</main>
+<script>
+const ships = [
+ {name:"Merlin",id:603,shield:500,sig:39,gun:565,mm:150,n:3,charge:12,mult:3.025,cycle:4.25,tracking:73.5,opt:6000,fall:6000},
+ {name:"Moa",id:623,shield:2500,sig:135,gun:570,mm:250,n:5,charge:24,mult:3.48,cycle:5.825,tracking:5.904,opt:10800,fall:10800},
+ {name:"Rokh",id:24688,shield:9350,sig:500,gun:574,mm:425,n:8,charge:48,mult:3.025,cycle:8.129,tracking:1.04598,opt:21600,fall:21600}
+];
+const el = id => document.getElementById(id);
+const fmt = (n,k=2) => n.toLocaleString("ru-RU",{maximumFractionDigits:k});
+const link = (id,name) => '<a href="https://everef.net/types/'+id+'">'+name+'</a>';
+const bar = x => '<div class="bar"><i style="width:'+Math.min(100,x)+'%"></i></div>';
+const pct = p => p<0.0001 ? '&lt;0,01%' : p<1 && p>0.9999 ? '&gt;99,99%' : fmt(100*p)+'%';
+const row = cells => '<tr><td>'+cells.join('</td><td>')+'</td></tr>';
+const shot = s => s.charge*s.mult;
+const dps = s => shot(s)*s.n/s.cycle;
+function evaluate(s,target,d,v) {
+ const motion = v/d*40000/(s.tracking*target.sig);
+ const range = Math.max(0,d-s.opt)/s.fall;
+ const p = 0.5**(motion*motion+range*range);
+ const quality = p<0.01 ? 3*p : 0.03+(p-0.01)*(0.99+p)/2;
+ return {p, volley:1-(1-p)**s.n, applied:dps(s)*quality*(7*0.6+5*0.8)/12};
+}
+function render(){
+ const t=ships[el('target').selectedIndex],d=Number(el('distance').value)*1000,v=Number(el('transverse').value);
+ el('km').textContent=fmt(d/1000)+' км';
+ el('speed').textContent=fmt(v)+' м/с';
+ el('targetInfo').textContent=t.name+' · Щит '+fmt(t.shield)+' · Сигнатура '+t.sig+' м · Угловая скорость '+fmt(v/d,5)+' рад/с';
+ el('results').innerHTML=ships.map(s=>{
+   const {p,volley,applied}=evaluate(s,t,d,v);
+   return row([s.name+'<br><small>'+s.n+' × '+s.mm+' мм</small>',pct(p)+bar(p*100),pct(volley)+bar(volley*100),(applied<0.01?'&lt;0,01':fmt(applied))+bar(applied)]);
+ }).join('');
+}
+el('stats').innerHTML=ships.map(s=>row([link(s.id,s.name),fmt(s.shield),link(s.gun,s.n+' × '+s.mm+' мм'),fmt(shot(s)),fmt(s.cycle,3),fmt(shot(s)*s.n),fmt(dps(s)),fmt(s.opt/1000)])).join('');
+document.querySelectorAll('input,select').forEach(x=>x.addEventListener('input',render));
+document.querySelectorAll('button').forEach(b=>b.onclick=()=>{el('transverse').value=b.dataset.v;render()});
+render();
+</script>
+</html>
