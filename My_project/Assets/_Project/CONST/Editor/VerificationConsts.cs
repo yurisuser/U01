@@ -8,6 +8,7 @@ namespace _Project.Scripts.Const
         public const int ShortRunTurns = 20;
         public const int ExtendedRunTurns = 100;
         public const int LogIntervalTurns = 20;
+        public const float OrbitRadiusTolerance = 0.001f; // Погрешность координат float у края системы.
 
         // Мир для проверки перевозок и ручного управления.
         public const int PlayerOwnerId = 1;

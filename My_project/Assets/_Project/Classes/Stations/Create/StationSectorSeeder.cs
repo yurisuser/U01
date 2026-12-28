@@ -86,6 +86,10 @@ namespace _Project.Scripts.Stations
 
         private static Vector3 FindMiningStationPosition(in StarSys sys, MiningSource source)
         {
+            // Станцию у луны размещаем со стороны, противоположной планете.
+            if (source.IsMoon)
+                return OrbitMath.FirstSatelliteOrbitPosition(source.Center, source.Center - source.ParentCenter);
+
             var obstacles = CollectCelestialPositions(sys);
             if (sys.Stations != null)
             {
@@ -93,14 +97,8 @@ namespace _Project.Scripts.Stations
                     obstacles.Add(sys.Stations[i].Position);
             }
 
-            if (source.IsMoon)
-            {
-                var direction = source.Center - source.ParentCenter;
-                if (direction.sqrMagnitude <= StationConsts.MinimumDirectionSquared)
-                    direction = Vector3.right;
-                return source.Center + direction.normalized * StarSysemConstants.MoonOrbitUnit;
-            }
-
+            // Сохраняем прежний радиус размещения станций у планет.
+            const float orbitRadius = StarSysemConstants.PlanetOrbitUnit;
             float baseAngle = source.AnchorAngle;
             var hasFirstMoon = TryGetFirstMoonAngle(sys.PlanetSysArr[source.PlanetIndex], source.PlanetIndex, out var moonAngle);
             if (hasFirstMoon)
@@ -108,25 +106,25 @@ namespace _Project.Scripts.Stations
                 var plusPosition = source.Center + new Vector3(
                     Mathf.Cos(moonAngle + StationConsts.PlacementStepRadians),
                     Mathf.Sin(moonAngle + StationConsts.PlacementStepRadians),
-                    0f) * source.OrbitRadius;
+                    0f) * orbitRadius;
                 var minusPosition = source.Center + new Vector3(
                     Mathf.Cos(moonAngle - StationConsts.PlacementStepRadians),
                     Mathf.Sin(moonAngle - StationConsts.PlacementStepRadians),
-                    0f) * source.OrbitRadius;
+                    0f) * orbitRadius;
                 return ScorePosition(plusPosition, obstacles) >= ScorePosition(minusPosition, obstacles)
                     ? plusPosition
                     : minusPosition;
             }
 
             float bestScore = float.MinValue;
-            Vector3 bestPosition = source.Center + new Vector3(Mathf.Cos(baseAngle), Mathf.Sin(baseAngle), 0f) * source.OrbitRadius;
+            Vector3 bestPosition = source.Center + new Vector3(Mathf.Cos(baseAngle), Mathf.Sin(baseAngle), 0f) * orbitRadius;
             for (int i = 0; i < StationConsts.PlacementAttempts; i++)
             {
                 // Порядок умножения и деления влияет на округление при сравнении позиций.
                 float angle = baseAngle + i * Mathf.PI / StationConsts.PlacementStepsPerHalfOrbit;
                 var candidate = source.Center + new Vector3(
-                    Mathf.Cos(angle) * source.OrbitRadius,
-                    Mathf.Sin(angle) * source.OrbitRadius,
+                    Mathf.Cos(angle) * orbitRadius,
+                    Mathf.Sin(angle) * orbitRadius,
                     0f);
 
                 float score = ScorePosition(candidate, obstacles);
@@ -257,10 +255,7 @@ namespace _Project.Scripts.Stations
                         : GetPlanetPosition(sys.PlanetSysArr[planetIndex]) + GetMoonPosition(planetIndex, moonIndex, sys.PlanetSysArr[planetIndex].Moons[moonIndex]),
                     ParentCenter = GetPlanetPosition(sys.PlanetSysArr[planetIndex]),
                     IsMoon = moonIndex >= 0,
-                    AnchorAngle = OrbitMath.SeedAngle(deposit.ResourceId, deposit.DepositId),
-                    OrbitRadius = moonIndex < 0
-                        ? StarSysemConstants.PlanetOrbitUnit
-                        : StarSysemConstants.MoonOrbitUnit
+                    AnchorAngle = OrbitMath.SeedAngle(deposit.ResourceId, deposit.DepositId)
                 });
             }
         }
@@ -299,7 +294,6 @@ namespace _Project.Scripts.Stations
             public Vector3 ParentCenter;
             public bool IsMoon;
             public float AnchorAngle;
-            public float OrbitRadius;
         }
 
         private static void SpawnForFraction(StarSys[] galaxy, Fraction fraction)

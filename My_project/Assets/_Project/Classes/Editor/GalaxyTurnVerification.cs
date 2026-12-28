@@ -5,6 +5,8 @@ using _Project.DataAccess;
 using _Project.Scripts.Const;
 using _Project.Scripts.Core;
 using _Project.Scripts.Core.GameState;
+using _Project.Scripts.Galaxy.Config;
+using _Project.Scripts.Simulation.Jump;
 using _Project.Scripts.Galaxy.Generation;
 using _Project.Scripts.Galaxy.Data;
 using System.Linq;
@@ -27,6 +29,7 @@ namespace _Project.Scripts.Editor
             StarNameCatalog.Initialize();
             var galaxy = GalaxyCreator.Create();
             VerifyPlanetOrbits(galaxy);
+            VerifySatelliteOrbits(galaxy);
             FleetSetup.Populate(galaxy);
             if (galaxy.Length == 0) throw new InvalidOperationException("Пустая галактика");
             var starts = new Dictionary<int, Vector3>();
@@ -107,6 +110,47 @@ namespace _Project.Scripts.Editor
                 }
             }
             Debug.Log($"GALAXY_ORBITS planets={planets} yellowMax={yellowMax} limit={StarSysemConstants.OrbitSlots}");
+        }
+
+        // У лун проверяем реальные станции, у входов в гиперкоридоры только геометрию будущего размещения.
+        private static void VerifySatelliteOrbits(StarSys[] galaxy)
+        {
+            int stations = 0, entrances = 0;
+            for (int i = 0; i < galaxy.Length; i++)
+            {
+                var system = galaxy[i];
+                foreach (var station in system.Stations ?? Array.Empty<Station>())
+                {
+                    if (!station.MoonIndex.HasValue) continue;
+                    int planetIndex = station.PlanetIndex.Value, moonIndex = station.MoonIndex.Value;
+                    var planet = system.PlanetSysArr[planetIndex];
+                    var moon = planet.Moons[moonIndex];
+                    // Восстанавливаем центр луны по орбитам обоих тел независимо от генератора станций.
+                    float angle = OrbitMath.MoonAngle(planetIndex, moonIndex, moon.OrbitIndex);
+                    var center = new Vector3(Mathf.Cos(planet.OrbitPosition), Mathf.Sin(planet.OrbitPosition), 0f)
+                        * OrbitMath.PlanetOrbitIndexToUnits(planet.OrbitIndex)
+                        + new Vector3(Mathf.Cos(angle), Mathf.Sin(angle), 0f) * (moon.OrbitIndex * StarSysemConstants.MoonOrbitUnit);
+                    CheckRadius(center, station.Position, system.Name);
+                    stations++;
+                }
+
+                foreach (int target in system.links ?? Array.Empty<int>())
+                {
+                    if (!JumpPoint.TryCreate(galaxy, i, target, out var gate)) continue;
+                    CheckRadius(gate.Center, OrbitMath.FirstSatelliteOrbitPosition(gate.Center, gate.Direction), system.Name);
+                    entrances++;
+                }
+            }
+            if (stations == 0 || entrances == 0)
+                throw new InvalidOperationException("Для проверки нужны станции у лун и входы в гиперкоридоры");
+            Debug.Log($"GALAXY_SATELLITE_ORBITS stations={stations} entrances={entrances} radius={StarSysemConstants.SatelliteOrbitUnit}");
+
+            static void CheckRadius(Vector3 center, Vector3 position, string system)
+            {
+                float radius = Vector3.Distance(center, position);
+                if (!(Mathf.Abs(radius - StarSysemConstants.SatelliteOrbitUnit) <= VerificationConsts.OrbitRadiusTolerance))
+                    throw new InvalidOperationException($"Неверный радиус первой орбиты в системе {system}: {radius}");
+            }
         }
 
         // Только для подбора порогов добычи. В игровом ходе эти обходы не выполняются.

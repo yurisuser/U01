@@ -12,6 +12,9 @@
         // Радиус внешней лунной орбиты = lastMoonIndex * этот множитель.
         public const float MoonOrbitUnit = 8f;
 
+        // Шаг орбит станций вокруг луны или червоточины в единицах системы.
+        public const float SatelliteOrbitUnit = 3f;
+
         // Перевод радиуса планеты (в земных радиусах) в сценовые юниты её визуала/габарита.
         public const float PlanetRadiusToUnits = 0.6f;
 

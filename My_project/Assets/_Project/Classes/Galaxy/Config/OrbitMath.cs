@@ -8,6 +8,14 @@ namespace _Project.Scripts.Galaxy.Config
     /// </summary>
     public static class OrbitMath
     {
+        // Первая орбита станции отсчитывается от центра луны или входа в гиперкоридор.
+        public static Vector3 FirstSatelliteOrbitPosition(Vector3 center, Vector3 direction)
+        {
+            if (direction.sqrMagnitude <= StationConsts.MinimumDirectionSquared)
+                direction = Vector3.right;
+            return center + direction.normalized * StarSysemConstants.SatelliteOrbitUnit;
+        }
+
         // Расстановка станции и отрисовка луны должны использовать один угол.
         public static float MoonAngle(int planetIndex, int moonIndex, int orbitIndex) =>
             SeedAngle(planetIndex + 1, moonIndex + 1, Mathf.Max(0, orbitIndex));
