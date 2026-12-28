@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Collections.Generic;
+using _Project.Scripts.Const;
 using _Project.Scripts.Galaxy.Data;
 using UnityEngine;
 
@@ -19,18 +20,18 @@ namespace _Project.Scripts.Galaxy.Generation
             _ => 2
         };
 
-        // Внешняя граница по типу звезды (последняя допустимая орбита 1-based)
-        private static int OuterLimit(EStarType type) => type switch
+        // Тип звезды может только сузить общий диапазон орбит системы.
+        private static int OuterLimit(EStarType type)
         {
-            EStarType.Red     => 18,
-            EStarType.Orange  => 18,
-            EStarType.Yellow  => 22,
-            EStarType.White   => 20,
-            EStarType.Blue    => 14,
-            EStarType.Neutron => 8,
-            EStarType.Black   => 8,
-            _ => 20
-        };
+            int limit = type switch
+            {
+                EStarType.Red or EStarType.Orange => StarSysemConstants.RedOrangePlanetOrbitLimit,
+                EStarType.Blue => StarSysemConstants.BluePlanetOrbitLimit,
+                EStarType.Neutron or EStarType.Black => StarSysemConstants.CompactObjectPlanetOrbitLimit,
+                _ => StarSysemConstants.OrbitSlots
+            };
+            return Math.Min(limit, StarSysemConstants.OrbitSlots);
+        }
 
         // Минимальный разрыв между занятыми орбитами (в «ячейках»)
         private static int MinGap(EStarSize size) => size switch

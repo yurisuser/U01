@@ -44,8 +44,13 @@
         // Радиус внутренней «мертвой зоны» в орбитах.
         public const float InnerDeadZoneOrbits = 1f;
 
-        // Слоты орбит вокруг звезды/планеты.
+        // Общая внешняя граница планетных орбит для всех звёзд.
         public const int OrbitSlots = 20;
+
+        // Для отдельных типов звёзд планеты образуются в более узкой области.
+        public const int RedOrangePlanetOrbitLimit = 18;
+        public const int BluePlanetOrbitLimit = 14;
+        public const int CompactObjectPlanetOrbitLimit = 8;
 
         // Максимальный индекс орбиты, внутри которой размещаем станции.
         public const int StationSpawnMaxOrbitIndex = 10;

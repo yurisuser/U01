@@ -42,11 +42,11 @@
         ]},
         { "type": "Stone", "size": "Small", "orbit": 16, "catalogName": true, "moons": [] },
         { "type": "Stone", "size": "Small", "orbit": 17, "catalogName": true, "moons": [] },
-        { "type": "IceGiant", "orbit": 20, "catalogName": true, "moons": [
+        { "type": "IceGiant", "orbit": 19, "catalogName": true, "moons": [
           { "type": "Ice", "size": "Small", "orbit": 3, "catalogName": true },
           { "type": "Ice", "size": "Tiny", "orbit": 5, "catalogName": true }
         ]},
-        { "type": "GasGiant", "orbit": 23, "catalogName": true, "moons": [
+        { "type": "GasGiant", "orbit": 20, "catalogName": true, "moons": [
           { "type": "Stone", "size": "Tiny", "orbit": 3, "catalogName": true },
           { "type": "Ice", "size": "Tiny", "orbit": 5, "catalogName": true },
           { "type": "Ice", "size": "Tiny", "orbit": 7, "catalogName": true }

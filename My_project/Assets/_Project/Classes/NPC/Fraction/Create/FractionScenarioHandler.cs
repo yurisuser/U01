@@ -273,6 +273,10 @@ namespace _Project.Scripts.NPC.Fraction.Create
                 for (int i = 0; i < sysDto.planets.Length; i++)
                 {
                     var pDto = sysDto.planets[i];
+                    // Сценарий заменяет сгенерированные орбиты, но не может выйти за пределы системы.
+                    if (pDto.orbit < 1 || pDto.orbit > StarSysemConstants.OrbitSlots)
+                        throw new InvalidOperationException(
+                            $"Сценарий фракции {catalog.Name}, система {sys.Name}, планета {i + 1}: орбита {pDto.orbit} вне диапазона 1–{StarSysemConstants.OrbitSlots}.");
                     var planet = new Planet
                     {
                         Uid = Core.UIDService.Create(Core.EEntityType.Planet),

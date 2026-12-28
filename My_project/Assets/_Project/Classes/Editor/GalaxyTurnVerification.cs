@@ -26,6 +26,7 @@ namespace _Project.Scripts.Editor
             CatalogPreloader.PreloadAll(forceReload: true);
             StarNameCatalog.Initialize();
             var galaxy = GalaxyCreator.Create();
+            VerifyPlanetOrbits(galaxy);
             FleetSetup.Populate(galaxy);
             if (galaxy.Length == 0) throw new InvalidOperationException("Пустая галактика");
             var starts = new Dictionary<int, Vector3>();
@@ -88,6 +89,24 @@ namespace _Project.Scripts.Editor
             if (continued.Count == 0) throw new InvalidOperationException("Ни один корабль не сменил цель");
             Debug.Log($"GALAXY_PATROL turns={turns} shipsWithNextPoint={continued.Count}");
             Debug.Log("GALAXY_VERIFICATION_PASS");
+        }
+
+        // Проверяем все планетные орбиты. Для жёлтых звёзд отдельно показываем границу прежнего исключения.
+        private static void VerifyPlanetOrbits(StarSys[] galaxy)
+        {
+            int planets = 0, yellowMax = 0;
+            foreach (var system in galaxy)
+            {
+                foreach (int orbit in system.PlanetOrbits)
+                {
+                    if (orbit < 1 || orbit > StarSysemConstants.OrbitSlots)
+                        throw new InvalidOperationException($"Орбита {orbit} вне границ системы {system.Name} ({system.Star.type})");
+                    if (system.Star.type == EStarType.Yellow)
+                        yellowMax = Math.Max(yellowMax, orbit);
+                    planets++;
+                }
+            }
+            Debug.Log($"GALAXY_ORBITS planets={planets} yellowMax={yellowMax} limit={StarSysemConstants.OrbitSlots}");
         }
 
         // Только для подбора порогов добычи. В игровом ходе эти обходы не выполняются.
