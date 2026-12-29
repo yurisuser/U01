@@ -106,6 +106,9 @@ namespace _Project.Scripts.Editor
             components.ExceptWith(products);
             Check(products.Count == ProductionRecipeCount && components.Count == RawMaterialCount,
                 $"В каталоге {products.Count} продуктов и {components.Count} видов сырья");
+            // Лишние строки вне рецептов тоже попадают в меню торговли станции.
+            Check(CATALOG.Items.Count == products.Count + components.Count,
+                $"В каталоге {CATALOG.Items.Count} товаров, в цепочках L0–L5 учтено {products.Count + components.Count}");
         }
 
         // Сбор вещества из следа червя ещё не подключён. Поставку газа имитирует проверка.
