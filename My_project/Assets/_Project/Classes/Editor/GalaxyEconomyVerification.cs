@@ -1,0 +1,127 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using _Project.CONST;
+using _Project.DataAccess;
+using _Project.Items;
+using _Project.Scripts.Const;
+using _Project.Scripts.Galaxy.Data;
+using _Project.Scripts.Galaxy.Generation;
+using _Project.Scripts.NPC.Fraction;
+using _Project.Scripts.Simulation.Jump;
+using _Project.Scripts.Stations;
+using _Project.Scripts.Thinker;
+using UnityEngine;
+
+namespace _Project.Scripts.Editor
+{
+    // Замер стартового хозяйства в редакторе. Изменяем только созданные для проверки миры.
+    public static class GalaxyEconomyVerification
+    {
+        public static void Run()
+        {
+            CatalogPreloader.PreloadAll(forceReload: true);
+            StarNameCatalog.Initialize();
+            for (int sample = 1; sample <= VerificationConsts.EconomySamples; sample++)
+            {
+                var galaxy = GalaxyCreator.Create();
+                if (galaxy.Length == 0) throw new InvalidOperationException("Пустая галактика");
+                var stations = galaxy.SelectMany(s => s.Stations ?? Array.Empty<Station>()).ToArray();
+                if (stations.Length == 0) throw new InvalidOperationException("В галактике нет станций");
+                var resources = CATALOG.Items.Where(i => i.IsMineable).OrderBy(i => i.Id).Select(i => i.Id).ToArray();
+                var starting = stations.ToDictionary(s => s.Uid.Id, s => s.Cargo.Stock.ToDictionary(p => p.Key, p => p.Value));
+                // Изолируем выпуск от перемещения грузов. Стартовый запас в выпуск не входит.
+                foreach (var system in galaxy)
+                {
+                    if (system.Stations == null) continue;
+                    for (int turn = 1; turn <= VerificationConsts.EconomyProductionTurns; turn++)
+                        StationTickService.TickTurn(system, turn);
+                    StationTradePlanner.Refresh(system);
+                }
+
+                Debug.Log($"ECON_MAP sample={sample} systems={galaxy.Length} stations={stations.Length} " +
+                    $"turns={VerificationConsts.EconomyProductionTurns} resources={string.Join(",", resources)}");
+                ReportRoutes(galaxy, sample);
+                foreach (var faction in FractionService.GetAll())
+                {
+                    var territory = galaxy.Where(s => s.OwnerFrac?.Id == faction.Id).ToArray();
+                    var ports = stations.Where(s => s.Owner?.Id == faction.Id).ToArray();
+                    var markets = ports.Select(s => StationTradePlanner.MarketFor(s))
+                        .Where(m => m != null).ToArray();
+                    var lines = ports.SelectMany(s => s.Modules).Select(m => m.Data)
+                        .OfType<IndustryModuleData>().Where(m => m.Recipe != null).ToArray();
+                    var deposits = territory.SelectMany(Deposits).ToLookup(d => d.ResourceId);
+                    string Vector(Func<int, int> value) => string.Join(",", resources.Select(value));
+                    int NetOutput(int id)
+                    {
+                        var key = new ItemKey(EItemType.Item, id);
+                        return ports.Sum(s => s.Cargo.GetAmount(key) -
+                            (starting[s.Uid.Id].TryGetValue(key, out int n) ? n : 0));
+                    }
+
+                    Debug.Log($"ECON_OWNER sample={sample} id={faction.Id} type={faction.FractionType} " +
+                        $"systems={territory.Length} stations={ports.Length} " +
+                        $"mines={lines.Count(l => l.MiningCategory.HasValue)} factories={lines.Count(l => !l.MiningCategory.HasValue)} " +
+                        $"bids={markets.Sum(m => m.OrdersBuy.Count)} offers={markets.Sum(m => m.OrdersSell.Count)} " +
+                        $"deposits={Vector(id => deposits[id].Count())} net={Vector(NetOutput)}");
+                }
+            }
+            Debug.Log("ECONOMY_VERIFICATION_PASS");
+        }
+
+        // Нижняя граница дальности между рынками двух государств. Видимость цен и спрос не предполагаются.
+        private static void ReportRoutes(StarSys[] galaxy, int sample)
+        {
+            var ports = new Dictionary<int, HashSet<int>>();
+            for (int i = 0; i < galaxy.Length; i++)
+                foreach (var station in galaxy[i].Stations ?? Array.Empty<Station>())
+                {
+                    if (station.Owner?.FractionType != EFractionTypes.Regular ||
+                        StationTradePlanner.MarketFor(station) == null) continue;
+                    int id = station.Owner.Id;
+                    if (!ports.TryGetValue(id, out var locations)) ports[id] = locations = new();
+                    locations.Add(i);
+                }
+
+            foreach (var origin in ports)
+            {
+                var distance = Enumerable.Repeat(int.MaxValue, galaxy.Length).ToArray();
+                var queue = new Queue<int>(origin.Value);
+                foreach (int i in origin.Value) distance[i] = 0;
+                while (queue.Count > 0)
+                {
+                    int current = queue.Dequeue();
+                    foreach (int next in galaxy[current].links ?? Array.Empty<int>())
+                    {
+                        // Для входа и выхода нужны обе точки перехода, как при расчёте рейса.
+                        if ((uint)next >= galaxy.Length || distance[next] != int.MaxValue ||
+                            !JumpPoint.TryCreate(galaxy, current, next, out _) ||
+                            !JumpPoint.TryCreate(galaxy, next, current, out _)) continue;
+                        distance[next] = distance[current] + 1;
+                        queue.Enqueue(next);
+                    }
+                }
+                foreach (var destination in ports)
+                {
+                    if (destination.Key <= origin.Key) continue;
+                    int jumps = destination.Value.Min(i => distance[i]);
+                    Debug.Log($"ECON_ROUTE sample={sample} from={origin.Key} to={destination.Key} " +
+                        $"jumps={(jumps == int.MaxValue ? -1 : jumps)} radius={IndustryTradeConstants.MaxTradeRadius}");
+                }
+            }
+        }
+
+        // В недрах учитываем все залежи, включая те, для которых пока нет рецепта добычи.
+        private static IEnumerable<ResourceDeposit> Deposits(StarSys system)
+        {
+            if (system.PlanetSysArr == null) yield break;
+            foreach (var body in system.PlanetSysArr)
+            {
+                foreach (var d in body.Planet.ResourceDeposits ?? Array.Empty<ResourceDeposit>()) yield return d;
+                if (body.Moons == null) continue;
+                foreach (var moon in body.Moons)
+                    foreach (var d in moon.ResourceDeposits ?? Array.Empty<ResourceDeposit>()) yield return d;
+            }
+        }
+    }
+}

@@ -7,6 +7,8 @@ namespace _Project.Scripts.Const
         public const int GalaxyStepTimeoutSeconds = 120;
         public const int ShortRunTurns = 20;
         public const int ExtendedRunTurns = 100;
+        public const int EconomySamples = 3; // Независимые генерации при проверке географии сырья.
+        public const int EconomyProductionTurns = 30; // Замер выпуска без вывоза и пополнения запасов извне.
         public const int LogIntervalTurns = 20;
         public const float OrbitRadiusTolerance = 0.001f; // Погрешность координат float у края системы.
 

@@ -1,6 +1,6 @@
 ﻿param(
     [string]$UnityEditor,
-    [ValidateSet('Travel','Thinker','Turn','Galaxy','Extended','Scenes','Overview')]
+    [ValidateSet('Travel','Thinker','Turn','Galaxy','Economy','Extended','Scenes','Overview')]
     [string]$Suite = 'Travel'
 )
 $ErrorActionPreference = 'Stop'
@@ -87,6 +87,7 @@ $checks = @{
     Thinker  = @('_Project.Scripts.Editor.ThinkerVerification.Run','THINKER_VERIFICATION_PASS')
     Turn     = @('_Project.Scripts.Editor.TurnControllerVerification.Run','TURN_VERIFICATION_PASS')
     Galaxy   = @('_Project.Scripts.Editor.GalaxyTurnVerification.Run','GALAXY_VERIFICATION_PASS')
+    Economy  = @('_Project.Scripts.Editor.GalaxyEconomyVerification.Run','ECONOMY_VERIFICATION_PASS')
     Extended = @('_Project.Scripts.Editor.GalaxyTurnVerification.RunExtended','GALAXY_VERIFICATION_PASS')
     Scenes   = @('_Project.Scripts.Editor.SceneTurnVerification.Run','SCENE_VERIFICATION_PASS')
     Overview = @('_Project.Scripts.Editor.SceneTurnVerification.RunOverview','OVERVIEW_VERIFICATION_PASS')
