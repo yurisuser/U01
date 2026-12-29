@@ -1,0 +1,428 @@
+<!doctype html>
+<html lang="ru"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>U01 · Примерочная кораблей</title>
+<style>
+*{box-sizing:border-box;min-width:0}
+:root{color-scheme:dark;--bg:#0b111c;--panel:#131e30;--muted:#a7b7cc;--line:#2b3b53;--gold:#ffda90;--ok:#70e1ba;--fg:#eef4ff}
+body{margin:0 auto;background:var(--bg);color:var(--fg);max-width:1390px;padding:22px clamp(14px,3vw,44px) 40px;font:15px/1.45 "Segoe UI",sans-serif;font-variant-numeric:tabular-nums}
+h1,h2,h3,p{margin:0}h1{font-size:clamp(24px,3.5vw,36px);letter-spacing:-.7px}h2{font-size:21px}h3{font-size:16px}
+p,small,footer,summary{color:var(--muted)}small{font-size:13px}b{font-weight:650}summary{cursor:pointer}
+header,.flex,.step,nav,.kitline,.tabs{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+header,.between{justify-content:space-between}header{margin-bottom:20px}header p{max-width:820px}a{color:#93cdff}
+mark{color:var(--gold);background:none}.eyebrow{letter-spacing:1.9px;text-transform:uppercase;font-size:12px;font-weight:700;color:var(--gold)}
+button,select{cursor:pointer;padding:7px 11px;background:#1a293e;border-radius:7px;border:1px solid #3a4b64;color:var(--fg);font:inherit;max-width:100%}button:disabled{opacity:.42;cursor:default}
+button:hover:not(:disabled),select:hover{background:#273c56;border-color:#7591b3}
+button:focus-visible,select:focus-visible,summary:focus-visible{outline:2px solid #f7da8d;outline-offset:2px}
+button.on{border-color:var(--gold);background:#403525;color:#ffe4ad}
+.r0{--c:#ff9087}.r1{--c:#79e0ad}.r2{--c:#80c0ff}
+.ink{color:var(--c)}.panel{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:16px}
+.layout{display:grid;grid-template-columns: minmax(292px, 30%) minmax(0,1fr);gap:16px;align-items:start}
+aside{display:flex;flex-direction:column;gap:12px}aside select{width:100%}
+#list{max-height:660px;overflow:auto;scrollbar-width:thin;padding-right:4px}#list button{margin:2px 0;text-align:left;width:100%;padding:9px 10px;background:transparent;border:1px solid transparent}
+#list button.on{background:#233450;border-color:#8ebdf6;color:var(--fg)}
+#list button:hover{background:#1b2b42}#list .box{font-size:14px;display:block;margin-top:3px}
+#list .tag{font-size:12px;font-weight:bold}.yes{color:var(--ok)}.warn{color:var(--gold)}.bad{color:#ffaaa3}
+#detail{display:grid;gap:12px}.lead{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:5px}
+.grid3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+#cap{margin:12px 0}.step{padding:9px;border-radius:8px;justify-content:space-between;background:#0d1727;border-top:2px solid var(--c)}
+.step b{color:var(--c)}.step button,.item button{font-size:17px;line-height:1;padding:4px 8px;min-width:28px}
+.step strong{font-size:20px;min-width:20px;text-align:center}
+.tabs{margin-top:5px}.tabs button{flex:auto;font-size:14px}
+#state{background:#0b1626;padding:10px 12px;border-radius:7px;margin:12px 0}#state p{margin-top:4px}
+#slots>div{border:1px solid var(--line);border-radius:10px;overflow:hidden;padding:9px;background:#0d1727}
+#slots h3{color:var(--c);padding:3px 4px 7px}.item,.empty{border-radius:6px;padding:7px 8px;min-height:39px;font-size:14px;margin-bottom:5px;display:flex;align-items:center;justify-content:space-between;gap:4px}
+.item{background:color-mix(in srgb,var(--c) 11%,#0d1727);border-left:3px solid var(--c)}
+.empty{border:1px dashed #354961;color:#8da1bf}.item.extra{color:var(--gold);border:1px dashed var(--gold)}.gem{color:var(--gold)}
+#slots select{font-size:13px;width:100%;padding:7px 4px}
+#note{margin-top:12px}#art p{margin-top:5px;font-size:14px}#art{margin-top:10px;grid-template-columns:repeat(2,minmax(0,1fr))}#art article{border-top:2px solid var(--c);padding:10px 4px;display:flex;flex-direction:column;gap:5px}
+#art select{width:100%;margin-top:auto;font-size:14px}#art h3{color:var(--c)}
+#overview{margin-top:18px}.scroll{overflow:auto}table{width:100%;white-space:nowrap;border-collapse:collapse;font-size:14px}th,td{text-align:left;padding:9px;border-bottom:1px solid var(--line)}th{color:var(--muted)}td button{font-size:14px;text-align:left;padding:5px}
+footer{padding:16px 3px}details{margin-top:12px}details p{margin-top:8px}#figures{margin:12px 0}
+@media(max-width:1000px){.layout{grid-template-columns:minmax(0,1fr)}#list{display:flex;max-height:146px;gap:5px}#list button{flex:0 0 230px}aside{gap:7px}}
+@media(max-width:650px){#art{grid-template-columns:1fr}.grid3:not(#cap){grid-template-columns:1fr}.panel{padding:10px}.step{padding:6px 3px;justify-content:center;gap:4px}.step .flex{gap:3px}.step button{min-width:22px;padding:3px}#cap{gap:4px}button{font-size:14px}#cap b{font-size:13px}.layout{gap:8px}}
+</style></head>
+<body>
+<header><div><div class="eyebrow">U01 &nbsp; / &nbsp; Проектирование &nbsp; · &nbsp; Пункт 7</div><h1>Конкуренция за слоты</h1>
+<p>12 корпусов, 20 пар комплектаций. Число мест в примерах можно менять. Проверяем, что помещается на борту. Мощность, масса и боевая эффективность пока не рассчитаны.</p></div><nav><button id="review">Все сравнения ↓</button><button id="reset">Сбросить всё</button></nav></header>
+<div class="layout"><aside class="panel"><div class="flex between"><h2>Задачи</h2><small id="qty"></small></div>
+<select id="filter" aria-label="Группа задач"><option value="">Все задачи</option></select>
+<small>Метка справа показывает, чего не хватает для совмещения двух исходных вариантов.</small><div id="list"></div></aside>
+<div id="detail"><section class="panel" id="work"><div class="lead"><div><div id="job" class="eyebrow"></div><h2 id="title"></h2></div><div class="flex"><button id="move" title="Оставить столько же мест на исследователе M">Синий → красный</button><button id="resetHull">Вернуть слоты</button></div></div>
+<div class="grid3" id="cap"></div>
+<div class="tabs" id="sets"></div>
+<div id="state" aria-live="polite"></div><div id="slots" class="grid3"></div>
+<p id="note"></p>
+<details id="other"><summary>Этот же комплект на 12 корпусах</summary>
+<p>Мысленно переносим весь выбранный набор, включая находки, на один другой корабль. Установленные там устройства не учитываем. Свободные места и нехватка указаны в порядке красные / зелёные / синие.</p>
+<div class="scroll"><table><thead><tr><th>Модель</th><th>Слоты</th><th>Свободно</th><th>Проверка</th></tr></thead><tbody id="sameKit"></tbody></table></div></details>
+<details><summary>Как читать сравнение</summary><p>У вариантов А и Б одинаковая основа. Кнопка «Совместить» берёт все нужные устройства. Для каждой позиции берётся большее из двух количеств. Если в А три лазера, а в Б четыре, вместе нужно четыре.</p>
+<p>Уберите любое устройство кнопкой «−» или добавьте его из списка. Пунктиром отмечены лишние позиции по порядку списка. Снять можно и другую вещь того же цвета. Изменения ручного комплекта действуют до смены задачи или варианта. Число слотов общее для всех задач этого корпуса. Расчёт в сводке использует исходные пары и выбранное число мест, без ручных замен.</p></details>
+</section>
+<section class="panel"><h2>Кому отдать находку?</h2><p>Четыре пробные идеи. По одному экземпляру каждого артефакта на весь флот. Выберите получателя, чтобы добавить находку к его комплекту. При передаче прежний корабль её теряет.</p>
+<div class="grid3" id="art"></div><small id="artnote"></small></section></div></div>
+<section class="panel" id="overview"><h2>Все сравнения</h2><p id="figures"></p><div class="scroll"><table><thead><tr><th>Корабль</th><th>Задача</th><th>Места</th><th>А и Б вместе</th><th>Выбор</th><th>Свободно</th></tr></thead><tbody id="matrix"></tbody></table></div>
+<small>Тройки чисел идут в порядке красные / зелёные / синие. Свободные места и нехватка показаны для совмещения А и Б. Сводка без находок, каждый сценарий рассматривается отдельно.</small>
+</section>
+<footer>Все примеры условны. Возможности артефактов предложены для обсуждения. Приказы NPC не включают поиск аномалий. Пусковая установка зондов занимает красное место, сами зонды перевозятся как груз. Дальний сканер и первичный обзор аномалий встроены. «Сенсоры, 3 канала» — одно устройство локализации. Маскировка подтверждена только для разведчика S. Неизвестные совместимости помечены. Данные не записываются в игру.</footer>
+<script>
+const DATA={
+hulls:[
+  ["sc","Разведчик","S",2,2,3],
+  ["ex","Исследователь","M",2,3,5],
+  ["fs","Фрегат","S",3,2,2],
+  ["dm","Эсминец","M",4,2,2],
+  ["cl","Крейсер","L",5,3,3],
+  ["bx","Линкор","XL",6,4,4],
+  ["ms","Малый шахтёр","S",1,3,2],
+  ["mm","Шахтёр","M",1,4,2],
+  ["ml","Тяжёлый шахтёр","L",2,5,3],
+  ["cs","Курьер","S",1,2,2],
+  ["cm","Грузовик","M",1,3,2],
+  ["tl","Тяжёлый транспорт","L",2,4,3]
+],
+items:{
+ "gun": [
+  0,
+  "Боевой лазер",
+  182
+ ],
+ "art": [
+  0,
+  "Артиллерия",
+  183
+ ],
+ "miss": [
+  0,
+  "Ракетная установка",
+  184
+ ],
+ "pd": [
+  0,
+  "ПВО",
+  186
+ ],
+ "cloak": [
+  0,
+  "Маскировка",
+  177
+ ],
+ "probe": [
+  0,
+  "Установка зондов",
+  175
+ ],
+ "armor": [
+  1,
+  "Бронепластины",
+  180
+ ],
+ "rep": [
+  1,
+  "Ремонт",
+  181
+ ],
+ "aim": [
+  1,
+  "Наведение",
+  187
+ ],
+ "hold": [
+  1,
+  "Расширитель трюма",
+  170
+ ],
+ "mine": [
+  1,
+  "Добывающий лазер",
+  165
+ ],
+ "ref": [
+  1,
+  "Обогатитель",
+  166
+ ],
+ "gas": [
+  1,
+  "Газовый коллектор",
+  169
+ ],
+ "scrap": [
+  1,
+  "Утилизационная пушка",
+  null
+ ],
+ "jump": [
+  1,
+  "Прыжковый привод",
+  178
+ ],
+ "sh": [
+  2,
+  "Генератор щита",
+  162
+ ],
+ "amp": [
+  2,
+  "Усилитель щита",
+  179
+ ],
+ "warp": [
+  2,
+  "Перехватчик варпа",
+  188
+ ],
+ "pull": [
+  2,
+  "Гравитационный захват",
+  171
+ ],
+ "geo": [
+  2,
+  "Геологоразведка",
+  172
+ ],
+ "tri": [
+  2,
+  "Сенсоры, 3 канала",
+  null
+ ],
+ "scan": [
+  2,
+  "Сканер кораблей",
+  173
+ ],
+ "port": [
+  2,
+  "Транспортёр пилота",
+  null
+ ],
+ "trail": [
+  0,
+  "◆ След варпа",
+  null
+ ],
+ "dock": [
+  1,
+  "◆ Полевой док",
+  null
+ ],
+ "quiet": [
+  2,
+  "◆ Тихий пуск",
+  null
+ ],
+ "drive": [
+  2,
+  "◆ Сдвиг тяги",
+  null
+ ]
+},
+cases:[
+  ["search","sc","Разведка","Личный поиск","Зонды или маскировка","gun armor rep geo tri sh","Идти скрытно","cloak","Искать скрытые аномалии","probe","Можно снять пушку и установить оба устройства. Обычный запуск зонда демаскирует корабль. Пример с «Тихим пуском» требует наличия обоих устройств."],
+  ["chart","sc","Разведка","NPC фракции игрока","Картография и разведка ресурсов","cloak armor sh","Карта системы","","Глубокая разведка","geo","Дальний сканер встроен. Для глубокой разведки нужен геосканер. NPC не ищет аномалии. Дополнительный прибор может занять свободное место."],
+  ["recon","sc","Разведка","Личный поиск","Разведчик с зондами","cloak probe armor rep tri","Проверять месторождения","geo","Сохранить щит","sh","При трёх синих местах на борту помещаются все приборы и щит. При двух придётся оставить один прибор или отказаться от щита."],
+  ["survey","ex","Разведка","Личный поиск","Дальняя экспедиция","probe armor rep jump geo tri sh amp","Боевой лазер","gun","Перехват ракет","pd","При исходных двух верхних слотах зондовая установка оставляет место для одного орудия. Попробуйте поменять одно синее место на красное. Маскировка для M исключена."],
+  ["full","ex","Разведка","Личный поиск","Ближняя угроза","probe pd armor rep jump geo tri sh amp","Воздействие лучом","pull","Оценить угрозу","scan","При пяти синих местах можно дополнить научный комплект и усилитель щита захватом либо сканером кораблей. При четырёх понадобится замена."],
+  ["patrol","fs","Бой","Патруль","Патрулирование","gun gun pd armor aim sh","Удержание цели","warp","Защита щита","amp","Убегающую цель можно удерживать перехватчиком. При замене на усилитель исчезает именно эта возможность."],
+  ["escort","dm","Бой","Эскорт","Прикрытие грузовика","gun gun gun armor aim sh amp","Дополнительный огонь","gun","Перехват ракет","pd","Один боевой лазер можно заменить на ПВО. Ценность обмена зависит от доли ракетных атак."],
+  ["line","cl","Бой","Бой","Длительный бой","art art art miss pd armor aim sh amp warp","Самостоятельный ремонт","rep","Быстрая переброска","jump","Прыжковый привод нужен только для прямого прыжка. Переход через ворота доступен и без него. Самостоятельный ремонт нужен для брони и корпуса."],
+  ["flag","bx","Бой","Флагман","Состав батареи","art art art art pd armor aim rep jump sh amp pull warp","Тяжёлый залп","art","Вторая ПВО","pd","Второй вариант сохраняет четыре тяжёлых орудия. Сколько ракет перехватит вторая пушка, определит боевая проверка."],
+  ["pirate","fs","Пиратство","Пират","Охота на торговцев","gun gun pd armor hold warp","Проверить груз","scan","Сохранить щит","sh","Перехватчик удерживает жертву. Сканер показывает груз и оснащение. Можно оставить оба устройства, пожертвовав щитом."],
+  ["tackle","dm","Пиратство","Пират","Захват на близкой дистанции","gun gun gun pd armor hold warp","Контроль дистанции","pull","Проверить цель","scan","При сохранении перехватчика и отсутствии щита остаётся выбор между сканированием жертвы и воздействием на её движение."],
+  ["oreS","ms","Добыча","Личный вылет","Добыча в одиночку","pd mine hold sh geo","Второй лазер","mine","Извлекать примеси","ref","Один материал доступен без отдельного обогатителя. Чтобы поставить оба устройства, можно пожертвовать расширителем. Снятие ПВО зелёного места не даст."],
+  ["oreM","mm","Добыча","Личный вылет","Добыча нескольких материалов","pd mine mine ref sh geo","Увезти больше","hold","Ремонт вдали от дока","rep","Один обогатитель обслуживает оба лазера. Если отказаться от одного лазера, можно установить и расширитель, и ремонт."],
+  ["oreL","ml","Добыча","NPC","Поставка руды на завод","pd mine mine mine hold sh","Четвёртый лазер","mine","Второй расширитель","hold","Задача предусматривает один материал с уже разведанного месторождения. Четвёртый лазер добавляет инструмент. Зависимость скорости добычи от их числа пока не измерена."],
+  ["gas","mm","Добыча","Сбор газа","Сбор газа и добыча руды","pd gas hold rep sh","Смешанный маршрут","mine","Защита корпуса","armor","Для чистого газового рейса лазер не обязателен. Выбор возникает, когда один корабль берёт на себя две работы."],
+  ["wreck","ms","Добыча","Утилизация","После боя","pd scrap hold sh","Ремонт у цели","rep","Дополнительная броня","armor","Утилизационная пушка занимает зелёное место. Она работает с боевыми обломками, а контейнер с добычей подбирается отдельно."],
+  ["tradeS","cs","Торговля","Торговец","Курьерский рейс","pd hold sh","Груз важнее","hold","Защита важнее","armor","При равных номиналах 10 % первый расширитель даёт 10 % базы, второй добавляет 5 %. Если груз уже помещается, дополнительная ёмкость может не дать выгоды."],
+  ["tradeM","cm","Торговля","Торговец","Свободная торговля","pd hold armor sh","Большая партия","hold","Автономный рейс","rep","Сканеры, захват и перехватчик для обычной сделки не нужны. Установка расширителя взаимосвязана с размером партии."],
+  ["supply","tl","Торговля","Снабженец","Регулярное снабжение","pd hold hold armor sh amp","Третий расширитель","hold","Бортовой ремонт","rep","При трёх номиналах по 10 % третий расширитель добавит 2,5 % базы. Даже такая прибавка может сэкономить целый рейс, если остаток партии поместится в трюм."],
+  ["plant","cm","Промышленность","Промышленник","Смена задания грузовика","pd armor hold sh","Торговать свободно","","Снабжать свою станцию","","В обоих рейсах можно оставить один комплект. Распределение транспорта и приказы меняются без обязательного переоснащения. У промышленника нет отдельного корпуса."]
+],
+artifacts:[
+  ["trail","След варпа","Через ход показывает точку выхода из варпа одного виденного корабля. Цель уже может уйти. Действует только в этой системе. Дальнейшего слежения нет."],
+  ["dock","Полевой док","Вне боя позволяет заменить другое обычное устройство запасным из трюма в том же слоте. На время замены корабль неподвижен. Артефакты меняются только в доке."],
+  ["quiet","Тихий пуск","Позволяет выпускать зонды под маскировкой, пока корабль неподвижен. Обнаружение вблизи сохраняется. Нужны маскировка и пусковая зондов."],
+  ["drive","Сдвиг тяги","В пробе даёт +10 % к максимальной скорости в метрическом пространстве и −10 % к манёвренности. Варп и время переходов через ворота не меняются."]
+]
+}
+// Наборы описаны общей частью и двумя дополнениями для сравнения.
+const byId=id=>document.getElementById(id)
+const {hulls,items,cases,artifacts}=DATA
+const colors=['Красные','Зелёные','Синие']
+const hullById=Object.fromEntries(hulls.map(h=>[h[0],h]))
+const trials=Object.fromEntries(cases.map(([id,h,group,job,title,common,nameA,a,nameB,b,note])=>{
+  const split=s=>s.split(' ').filter(Boolean)
+  const A=split(common+' '+a), B=split(common+' '+b)
+  return [id,{id,h,group,job,title,A,B,nameA,nameB,note}]
+}))
+const tests=Object.values(trials)
+const fresh=()=>Object.fromEntries(hulls.map(h=>[h[0],h.slice(3)]))
+const count=(kit,k)=>kit.filter(x=>x===k).length
+const part=(kit,i)=>kit.filter(k=>items[k][0]===i)
+const needs=kit=>colors.map((_,i)=>part(kit,i).length)
+// Для одинаковых устройств берём максимум числа копий по двум вариантам.
+function combine(a,b){
+  const res=a.slice()
+  for(const k of b)if(count(res,k)<count(b,k))res.push(k)
+  return res
+}
+const combined=t=>combine(t.A,t.B)
+const sum=arr=>arr.reduce((a,b)=>a+b,0)
+const short=(kit,cap)=>needs(kit).map((n,i)=>Math.max(0,n-cap[i]))
+const spare=(kit,cap)=>needs(kit).map((n,i)=>Math.max(0,cap[i]-n))
+function inspect(t,cap){
+  const a=short(t.A,cap),b=short(t.B,cap),both=short(combined(t),cap)
+  const problem=sum(a)+sum(b)>0
+  return {a,b,both,problem,conflict:!problem&&sum(both)>0}
+}
+// Только известные зависимости. Не моделируем урон и мощность.
+function limits(kit,h){
+  const problems=[]
+  if(kit.includes('amp')&&!kit.includes('sh'))problems.push('Усилителю нужен генератор щита.')
+  if(kit.includes('ref')&&!kit.includes('mine'))problems.push('Обогатитель без добывающего лазера не работает.')
+  if(kit.includes('cloak')&&h!=='sc')problems.push(h==='ex'?'Исследователь M не поддерживает маскировку.':'Маскировка этого корпуса пока не подтверждена.')
+  if(kit.includes('quiet')&&!(kit.includes('cloak')&&kit.includes('probe')))problems.push('Для «Тихого пуска» нужны маскировка и пусковая зондов.')
+  if(kit.includes('dock')&&!kit.some(k=>!isArt(k)))problems.push('Для полевой замены нужно другое обычное устройство.')
+  for(const [k] of artifacts)if(count(kit,k)>1)problems.push('Уникальный экземпляр нельзя дублировать.')
+  return problems
+}
+const isArt=k=>artifacts.some(a=>a[0]===k)
+const scenarios=caps=>tests.map(t=>[t,inspect(t,caps[t.h])])
+// У каждой находки есть только один держатель в пробном флоте.
+function transfer(owners,k,h){
+  if(!isArt(k)||!(h in hullById || h===''))throw Error('Неизвестный предмет или корпус')
+  owners[k]=h
+}
+
+// Пробуем каждую одиночную замену в исходном комплекте. Штатную задачу оценивает игрок.
+function choices(t,cap,k){
+  const next=t.A.concat(k)
+  const missing=limits(next,t.h)
+  if(missing.length)return {result:'blocked',label:'Нет условий для эффекта'}
+  const i=items[k][0]
+  if(!sum(short(next,cap)))return {result:'free',label:'Есть свободное место'}
+  const drops=[...new Set(part(t.A,i))].filter(out=>{
+    const alt=next.filter((_,j)=>j!==next.indexOf(out))
+    return !sum(short(alt,cap))&&!limits(alt,t.h).length
+  })
+  if(!drops.length)return {result:'blocked',label:'Одной замены мало'}
+  return {result:'swap',label:'Снять на выбор — '+drops.map(x=>items[x][1].toLowerCase()).join(', ')}
+}
+
+// При выборе сценария обе исходные сборки остаются доступными для сравнения.
+let caps=fresh(), owners={}, current=trials.survey, mode='both', custom=[]
+const title=h=>hullById[h][1]+' '+hullById[h][2]
+const opt=(k,label,selected=false)=>'<option value="'+k+'" '+(selected?'selected':'')+'>'+label+'</option>'
+const btn=(action,arg,label,css='',aria='')=>'<button type="button" class="'+css+'" data-do="'+action+'" data-val="'+arg+'" '+(aria?'aria-label="'+aria+'"':'')+'>'+label+'</button>'
+const triple=a=>a.map((v,i)=>'<b class="r'+i+' ink">'+v+'</b>').join(' / ')
+const compact=a=>a.map((v,i)=>v?'<span class="r'+i+' ink">−'+v+' '+['кр.','зел.','син.'][i]+'</span>':'').filter(Boolean).join(' ')
+const status=z=>z.problem?'<span class="bad">Проверить А, Б</span>':z.conflict?compact(z.both):'<span class="yes">Вместе</span>'
+const held=h=>artifacts.map(a=>a[0]).filter(k=>owners[k]===h)
+const base=()=>mode==='edit'?custom.slice():mode==='both'?combined(current):current[mode].slice()
+const focusedKit=()=>base().concat(held(current.h))
+const visible=()=>tests.filter(t=>!byId('filter').value||t.group===byId('filter').value)
+const html=(id,s)=>{byId(id).innerHTML=s}
+function pick(id){
+  current=trials[id];mode='both'
+  if(!visible().includes(current))byId('filter').value=''
+  render()
+  byId('list').querySelector('.on').scrollIntoView({block:'nearest',inline:'nearest'})
+}
+function sidebar(){
+  const show=visible()
+  byId('qty').textContent=show.length+' из '+tests.length
+  const prev=[byId('list').scrollTop,byId('list').scrollLeft]
+  html('list',show.map(t=>btn('select',t.id,'<span class="flex between"><b>'+title(t.h)+'</b><span class="tag">'+status(inspect(t,caps[t.h]))+'</span></span><span class="box">'+t.title+'</span>',current===t?'on':'')).join(''))
+  byId('list').scrollTop=prev[0];byId('list').scrollLeft=prev[1]
+}
+// Подсветка по цвету независима от порядка установки.
+function fitting(){
+  const t=current, h=t.h, cap=caps[h], kit=focusedKit(), need=needs(kit)
+  byId('title').textContent=t.title
+  byId('job').textContent=title(h)+'  /  '+t.job
+  byId('move').hidden=h!=='ex'
+  byId('move').disabled=cap[2]===0
+  html('cap',colors.map((label,i)=>'<div class="step r'+i+'"><b>'+label+'</b><div class="flex">'+btn('less',i,'−','','Убрать слот · '+label)+'<strong>'+cap[i]+'</strong>'+btn('more',i,'+','','Добавить слот · '+label)+'</div></div>').join(''))
+  html('sets',[['A','А · '+t.nameA],['B','Б · '+t.nameB],['both','Совместить']].map(([k,label])=>btn('mode',k,label,mode===k?'on':'')).join(''))
+  const lack=short(kit,cap),rest=spare(kit,cap),warn=limits(kit,h)
+  const result=sum(lack)?'<b class="warn">Не помещается</b> &nbsp; '+compact(lack):'<b class="yes">По слотам помещается</b>'
+  const found=[...new Set(kit.filter(k=>isArt(k)))].map(k=>items[k][1]).join(', ')
+  let state='<div class="flex between"><span>'+result+'</span><span>Нужно '+triple(need)+' &nbsp; Свободно '+triple(rest)+'</span></div>'
+  if(mode==='edit')state+='<p>Ручная комплектация. Выберите А, Б или «Совместить», чтобы вернуть образец.</p>'
+  if(found)state+='<p class="warn">'+found+'</p>'
+  state+=warn.map(msg=>'<p class="bad">'+msg+'</p>').join('')
+  if(count(kit,'hold')>1)state+='<p>При номинале 10 % у каждого расширителя прибавка к базовому трюму составит '+(20*(1-2**(-count(kit,'hold')))).toLocaleString('ru',{maximumFractionDigits:3})+' %.</p>'
+  if(kit.includes('cloak')&&kit.includes('probe')&&!kit.includes('quiet'))state+='<p>Запуск зонда снимет маскировку.</p>'
+  if(kit.includes('dock'))state+='<p>Полевой док не добавляет слотов. Корабль должен иметь нужный запасной модуль в трюме.</p>'
+  html('state',state)
+  html('slots',colors.map((label,i)=>{
+    const seq=part(kit,i)
+    const cells=seq.map((k,j)=>'<div class="item '+(j>=cap[i]?'extra':'')+'"><span class="'+(isArt(k)?'gem':'')+'">'+items[k][1]+'</span>'+btn('remove',k,'−','','Снять '+items[k][1])+'</div>').join('')
+    const free=Array.from({length:rest[i]},()=>'<div class="empty">Свободно</div>').join('')
+    const catalog=Object.keys(items).filter(k=>!isArt(k)&&items[k][0]===i)
+    return '<div class="r'+i+'"><h3>'+label+' · '+need[i]+' / '+cap[i]+'</h3>'+cells+free+'<select data-add="'+i+'" aria-label="Добавить устройство · '+label+'">'+opt('','+ Устройство')+catalog.map(k=>opt(k,items[k][1])).join('')+'</select></div>'
+  }).join(''))
+  // Сопоставляем один комплект с другими моделями, сохраняя количества и цвета.
+  html('sameKit',hulls.map(([id])=>{
+    const cap=caps[id],bad=limits(kit,id)
+    const gap=short(kit,cap)
+    const msg=bad.length?'<span class="warn">'+bad.join(' ')+'</span>':sum(gap)?compact(gap):'<span class="yes">По слотам помещается</span>'
+    return '<tr><td>'+(id===h?'◆ ':'')+title(id)+'</td><td>'+triple(cap)+'</td><td>'+triple(spare(kit,cap))+'</td><td style="white-space:normal">'+msg+'</td></tr>'
+  }).join(''))
+  byId('note').textContent='Исходная пара. '+t.note
+}
+// Каждый предмет примеряем отдельно к исходному варианту А каждой задачи.
+function summaryFor(k){
+  let free=0,swap=0,other=0
+  for(const t of tests){
+    const {result}=choices(t,caps[t.h],k)
+    if(result==='free')free++
+    else if(result==='swap')swap++
+    else other++
+  }
+  return 'Из '+tests.length+' вариантов А без замены — '+free+', со снятием одного устройства — '+swap+', остальные — '+other+'.'
+}
+function gifts(){
+  html('art',artifacts.map(([k,name,note],i)=>'<article class="r'+items[k][0]+'"><h3>◆ '+name+'</h3><small>'+colors[items[k][0]]+' слоты</small><p>'+note+'</p><p><b>В варианте А</b><br>'+choices(current,caps[current.h],k).label+'</p><small>'+summaryFor(k)+'</small><select aria-label="Получатель · '+name+'" data-art="'+k+'">'+opt('','Оставить на складе')+hulls.map(([id])=>opt(id,title(id)+(current.h===id?' · здесь':''),owners[k]===id)).join('')+'</select>'+btn('assign',k,owners[k]===current.h?'Снять с корабля':'Дать этому кораблю',owners[k]===current.h?'on':'')+'</article>').join(''))
+  byId('artnote').textContent='Находки привязаны к корпусу в этой сессии. Эффекты иллюстративны. Подсказки для А проверяют каждую находку по отдельности. Снятие предмета может изменить задачу корабля. Пунктир показывает превышение вместимости.'
+}
+function overview(){
+  const all=scenarios(caps)
+  let a=all.filter(([,z])=>z.conflict).length, b=all.filter(([,z])=>z.problem).length
+  const freq=colors.map((_,i)=>all.filter(([,z])=>z.conflict&&z.both[i]>0).length)
+  html('figures','Нужна замена в <b>'+a+'</b> из '+all.length+' пар. Число пар по цветам &nbsp; '+triple(freq)+'. Вместе помещаются '+(all.length-a-b)+'. Пар с нехваткой мест уже в А или Б — '+b+'. Частота зависит от выбранных задач.')
+  html('matrix',all.map(([t,z])=>'<tr><td>'+title(t.h)+'</td><td>'+btn('inspect',t.id,t.title)+'</td><td>'+triple(caps[t.h])+'</td><td>'+triple(needs(combined(t)))+'</td><td>'+status(z)+'</td><td>'+triple(spare(combined(t),caps[t.h]))+'</td></tr>').join(''))
+}
+function render(){sidebar();fitting();gifts();overview()}
+for(const group of new Set(tests.map(t=>t.group)))byId('filter').add(new Option(group,group))
+byId('filter').onchange=()=>pick(visible()[0].id)
+byId('review').onclick=()=>byId('overview').scrollIntoView()
+byId('reset').onclick=()=>{caps=fresh();owners={};byId('filter').value='';pick('survey')}
+byId('resetHull').onclick=()=>{caps[current.h]=fresh()[current.h];render()}
+byId('move').onclick=()=>{
+  const cap=caps[current.h]
+  if(current.h==='ex'&&cap[2]>0){cap[2]--;cap[0]++;render()}
+}
+document.addEventListener('change',e=>{
+  const k=e.target.value,d=e.target.dataset
+  if(d.add!==undefined&&k){custom=base().concat(k);mode='edit';fitting()}
+  if(d.art){transfer(owners,d.art,k);gifts();fitting()}
+})
+document.addEventListener('click',e=>{
+  const button=e.target.closest('button[data-do]')
+  if(!button)return
+  const {do:cmd,val:v}=button.dataset, h=current.h
+  if(cmd==='select'||cmd==='inspect'){pick(v);if(cmd==='inspect')byId('work').scrollIntoView();return}
+  if(cmd==='mode'){mode=v;fitting();return}
+  if(cmd==='less'||cmd==='more')caps[h][v]=Math.max(0,caps[h][v]+(cmd==='more'?1:-1))
+  if(cmd==='assign')transfer(owners,v,owners[v]===h?'':h)
+  if(cmd==='remove'){
+    if(isArt(v))transfer(owners,v,'')
+    else {custom=base();custom.splice(custom.indexOf(v),1);mode='edit'}
+  }
+  render()
+})
+render()
+</script></body></html>
