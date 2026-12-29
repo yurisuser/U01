@@ -110,9 +110,16 @@ namespace _Project.Scripts.Editor
             components.ExceptWith(products);
             Check(products.Count == ProductionRecipeCount && components.Count == RawMaterialCount,
                 $"В каталоге {products.Count} продуктов и {components.Count} видов сырья");
-            // Лишние строки вне рецептов тоже попадают в меню торговли станции.
-            Check(CATALOG.Items.Count == products.Count + components.Count,
-                $"В каталоге {CATALOG.Items.Count} товаров, в цепочках L0–L5 учтено {products.Count + components.Count}");
+            // Сохраняем старые ID товаров, но исключаем встроенные системы из производственных цепочек.
+            var accounted = new HashSet<ItemKey>(products);
+            accounted.UnionWith(components);
+            foreach (string key in RetainedHullItemKeys)
+                Check(accounted.Add(Goods(key)), $"Повтор ключа или штатная система в рецептах: {key}");
+            Check(CATALOG.Items.Count == accounted.Count,
+                $"В каталоге {CATALOG.Items.Count} товаров, проверено {accounted.Count}");
+            // Щит и пушка по-прежнему выпускаются как самостоятельные изделия.
+            Check(products.Contains(Goods("shield_generator")) && products.Contains(Goods("combat_laser")),
+                "Нет рецепта генератора щита или боевого лазера");
         }
 
         // Сбор вещества из следа червя ещё не подключён. Поставку газа имитирует проверка.

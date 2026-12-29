@@ -3,9 +3,14 @@ namespace _Project.Scripts.Const
     // Условия из проверочных сценариев плана. Ожидаемые остатки проверяются независимо.
     internal static class StationVerificationConsts
     {
-        // Каталог L0–L5 без тестовых товаров и артиллерийских снарядов.
-        public const int ProductionRecipeCount = 114;
+        // Штатные функции корпуса больше не выпускаются отдельными изделиями.
+        public const int ProductionRecipeCount = 107;
         public const int RawMaterialCount = 18;
+        public static readonly string[] RetainedHullItemKeys =
+        {
+            "reactor", "energy_buffer", "main_thruster", "maneuver_thruster",
+            "warp_drive", "sensor_suite", "autopilot_unit"
+        };
         // Загрузчик переводит цены SQLite REAL в float.
         public const double RelativePriceTolerance = 0.000001;
         public const int FuelIceStock = 1;
