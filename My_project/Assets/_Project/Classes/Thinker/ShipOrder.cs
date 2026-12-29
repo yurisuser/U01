@@ -13,6 +13,7 @@ namespace _Project.Scripts.Thinker
         public Vector3 Point;
         public ItemKey Goods;
         public int Amount;
+        public bool IsRoute => Type == EOrderType.Deliver || Type == EOrderType.Trade;
 
         public static ShipOrder Move(Vector3 point) => new() { Type = EOrderType.Move, Point = point };
         // Для партии в трюме задан только получатель. Продавец и покупка не нужны.

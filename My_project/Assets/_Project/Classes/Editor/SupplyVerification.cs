@@ -64,7 +64,7 @@ namespace _Project.Scripts.Editor
         }
 
         // Одна система, реальные месторождения и рецепт 102. Сначала даём добыче наполнить склады.
-        private static WorldSnapshot FactoryWorld(bool player, int fleet)
+        internal static WorldSnapshot FactoryWorld(bool player, int fleet)
         {
             Station MineStation(int id, Vector3 position)
             {

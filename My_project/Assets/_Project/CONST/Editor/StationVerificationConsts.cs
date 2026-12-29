@@ -57,6 +57,11 @@ namespace _Project.Scripts.Const
         public const int SupplyStorage = 60;
         public const int SupplyPreparationTurns = 12;
         public const int SupplyObservationTurns = 80;
+        public const int FreeTraderId = VerificationConsts.PlayerShipId + 2;
+        public const int TradePatrolId = FreeTraderId + 1;
+        public const float CeramicBuyerMultiplier = 1.1f;
+        public const int PartialDemand = 3;
+        public const float DistantBuyerRange = 80f;
         public const int MinimumDeliveriesPerResource = 2;
         public const int CeramicOrePerBatch = 3;
         public const int CeramicIcePerBatch = 2;

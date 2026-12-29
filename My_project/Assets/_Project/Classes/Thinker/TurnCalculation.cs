@@ -46,6 +46,7 @@ namespace _Project.Scripts.Thinker
             _playback.Clear();
             _copy.Prepare(source, target);
             _index = new TurnIndex(source, _patrolOnly);
+            _target.Markets = _index.Markets;
             if (!_patrolOnly) _assigned = SupplyPlanner.Assign(_index, _copy.BySupervisor);
             Array.Resize(ref _plans, target.Systems.Length);
             for (int i = 0; i < _plans.Length; i++) _plans[i] ??= new SystemTurn();

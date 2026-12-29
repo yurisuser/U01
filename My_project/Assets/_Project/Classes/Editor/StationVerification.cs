@@ -1307,18 +1307,21 @@ namespace _Project.Scripts.Editor
             destination.Cargo.Add(key, amount);
         }
 
-        private static StarSys Reload(StarSys system, int turn)
+        private static StarSys Reload(StarSys system, int turn) =>
+            Reload(new WorldSnapshot { Systems = new[] { system }, Turn = turn }).Systems[0];
+
+        internal static WorldSnapshot Reload(WorldSnapshot world)
         {
             using var calc = new TurnCalculation(patrolOnly: true);
             var state = new GameStateService();
-            var controller = new TurnController(state, calc, 1, new WorldSnapshot { Systems = new[] { system }, Turn = turn });
+            var controller = new TurnController(state, calc, 1, world);
             Check(SpinWait.SpinUntil(() => { controller.Tick(0); return controller.CanSave; }, TimeSpan.FromSeconds(VerificationConsts.TimeoutSeconds)),
                 "Нет готового следующего хода");
             using var stream = new MemoryStream();
             controller.Save(stream);
             stream.Position = 0;
             controller.Load(stream);
-            return state.Current.Systems[0];
+            return state.Current;
         }
     }
 }

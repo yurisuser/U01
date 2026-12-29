@@ -14,6 +14,7 @@ namespace _Project.Scripts.Thinker
         public StarSys[] Systems;
         public List<ContinuumTransit> Transit = new();
         public List<TurnEvent> Events = new();
+        internal Dictionary<(int owner, int station), MarketReport> Markets = new();
 
         // Первичная посадка или пересадка в рабочем снимке. Проверяем оба места до записи.
         public void SeatPlayer(UID pilot, int systemIndex, int shipId)

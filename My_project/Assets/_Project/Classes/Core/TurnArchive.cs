@@ -185,7 +185,27 @@ namespace _Project.Scripts.Core
                 I(t.ToSystemIndex), I(t.RemainingTurns)));
             List(world.Events, e => new TurnEvent { Command = (ECommandType)I((int)e.Command), ShipId = I(e.ShipId),
                 TargetId = I(e.TargetId), Position = Point(e.Position), Value = I(e.Value), Time = F(e.Time) });
+            if (_version >= ThinkerConsts.FreeTradeFormat)
+            {
+                int count = Count(world.Markets.Count);
+                if (Reading)
+                    for (int i = 0; i < count; i++) world.Markets.Add((I(0), I(0)), Report(null));
+                else foreach (var pair in world.Markets)
+                {
+                    I(pair.Key.owner);
+                    I(pair.Key.station);
+                    Report(pair.Value);
+                }
+            }
             return world;
+        }
+
+        private MarketReport Report(MarketReport report)
+        {
+            int turn = I(report?.Turn ?? 0);
+            var buys = Sequence(report?.Buy, o => new OrderBy { Key = Key(o.Key), Price = I(o.Price), Amount = I(o.Amount) });
+            var sells = Sequence(report?.Sell, o => new OrderSell { Key = Key(o.Key), Price = I(o.Price), Amount = I(o.Amount) });
+            return Reading ? new MarketReport(turn, buys, sells) : report;
         }
 
         private Fraction Owner(Fraction from)
@@ -569,22 +589,31 @@ namespace _Project.Scripts.Core
             Scanner = new ScannerEntity { Radius = F(slot.Scanner.Radius) }
         };
 
-        private ShipWork Work(ShipWork w) => new()
+        private ShipWork Work(ShipWork w)
         {
-            Behavior = (EShipBehavior)I((int)w.Behavior), SupervisorId = I(w.SupervisorId), Mission = Frame(w.Mission),
-            Escape = Frame(w.Escape), RetryAt = I(w.RetryAt), AttackedOn = I(w.AttackedOn), AttackerId = I(w.AttackerId),
-            CompletedOn = I(w.CompletedOn), EscapedOn = I(w.EscapedOn), OutlawUntil = I(w.OutlawUntil), Failure = Text(w.Failure)
-        };
+            var work = new ShipWork
+            {
+                Behavior = (EShipBehavior)I((int)w.Behavior), SupervisorId = I(w.SupervisorId), Mission = Frame(w.Mission),
+                Escape = Frame(w.Escape), RetryAt = I(w.RetryAt), AttackedOn = I(w.AttackedOn), AttackerId = I(w.AttackerId),
+                CompletedOn = I(w.CompletedOn), EscapedOn = I(w.EscapedOn), OutlawUntil = I(w.OutlawUntil), Failure = Text(w.Failure)
+            };
+            if (_version >= ThinkerConsts.FreeTradeFormat && work.Behavior == EShipBehavior.Trade)
+            {
+                if (B(w.TradeCenter.HasValue)) work.TradeCenter = I(w.TradeCenter.GetValueOrDefault());
+                work.TradeRadius = I(w.TradeRadius);
+            }
+            return work;
+        }
 
         private TaskFrame Frame(TaskFrame frame)
         {
             var c = frame.Command;
             var order = Order(frame.Order);
             int step = 0;
-            if (order.Type == EOrderType.Deliver)
+            if (order.IsRoute)
             {
-                if (Reading) step = RouteProgram.Resolve(Text(null));
-                else Text(RouteProgram.Name(frame.Step));
+                if (Reading) step = RouteProgram.Resolve(Text(null), order.Type);
+                else Text(RouteProgram.Name(frame.Step, order.Type));
             }
             var command = new ShipCommand
             {

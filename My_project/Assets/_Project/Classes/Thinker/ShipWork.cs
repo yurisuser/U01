@@ -4,6 +4,8 @@ namespace _Project.Scripts.Thinker
     public struct ShipWork
     {
         public EShipBehavior Behavior;
+        public int? TradeCenter; // При первом выборе работы фиксируется текущая система.
+        public int TradeRadius;
         public int SupervisorId;
         public TaskFrame Mission;
         public TaskFrame Escape;

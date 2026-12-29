@@ -13,6 +13,7 @@ namespace _Project.Scripts.Thinker
         private readonly Dictionary<int, (int system, Station station)> _stations = new();
         private readonly Dictionary<int, int> _docks = new();
         public readonly WorldSnapshot Source;
+        public readonly Dictionary<(int owner, int station), MarketReport> Markets;
 
         public readonly bool PatrolOnly;
 
@@ -20,6 +21,7 @@ namespace _Project.Scripts.Thinker
         {
             Source = source;
             PatrolOnly = patrolOnly;
+            Markets = source.Markets;
             if (patrolOnly) return;
             for (int i = 0; i < source.Systems.Length; i++)
             {
@@ -33,6 +35,7 @@ namespace _Project.Scripts.Thinker
                     foreach (var ship in dock.DockedShips) _docks.Add(ship.Uid.Id, station.Uid.Id);
                 }
             }
+            Markets = MarketReport.Observe(this);
         }
 
         // Работу для остальных кораблей Думатель выбирает по общим правилам NPC и автопилота.
@@ -44,20 +47,35 @@ namespace _Project.Scripts.Thinker
         public bool Gate(int start, int end, out JumpPoint gate)
         {
             gate = default;
+            return TryPath(start, end, out int first, out _, out _) &&
+                   JumpPoint.TryCreate(Source.Systems, start, first, out gate);
+        }
+
+        // Команде перелёта нужны первые ворота, оценке времени — ещё последние и число переходов.
+        public bool TryPath(int start, int end, out int first, out int last, out int jumps)
+        {
+            first = last = -1;
+            jumps = 0;
             var galaxy = Source.Systems;
-            if ((uint)end >= galaxy.Length || start == end) return false;
+            if ((uint)start >= galaxy.Length || (uint)end >= galaxy.Length || start == end) return false;
             var seen = new HashSet<int> { start };
-            var queue = new Queue<(int index, int first)>();
-            queue.Enqueue((start, -1));
+            var queue = new Queue<(int index, int first, int hops)>();
+            queue.Enqueue((start, -1, 0));
             while (queue.Count != 0)
             {
                 var current = queue.Dequeue();
                 foreach (int next in galaxy[current.index].links ?? Array.Empty<int>())
                 {
                     if ((uint)next >= galaxy.Length || !seen.Add(next)) continue;
-                    int first = current.first < 0 ? next : current.first;
-                    if (next == end) return JumpPoint.TryCreate(galaxy, start, first, out gate);
-                    queue.Enqueue((next, first));
+                    int via = current.first < 0 ? next : current.first;
+                    if (next == end)
+                    {
+                        first = via;
+                        last = current.index;
+                        jumps = current.hops + 1;
+                        return true;
+                    }
+                    queue.Enqueue((next, via, current.hops + 1));
                 }
             }
             return false;

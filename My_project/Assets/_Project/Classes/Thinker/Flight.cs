@@ -58,7 +58,7 @@ namespace _Project.Scripts.Thinker
             ship.Position = cmd.Point;
             ship.CurrentSpeed = 0;
             ship.Warp = default;
-            if (task.Order.Type != EOrderType.Jump && (task.Order.Type != EOrderType.Deliver || cmd.Target != 0))
+            if (task.Order.Type != EOrderType.Jump && (!task.Order.IsRoute || cmd.Target != 0))
                 cmd.Status = ECommandStatus.Success;
         }
     }

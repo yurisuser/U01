@@ -64,6 +64,24 @@ namespace _Project.Scripts.Thinker
                     return;
                 }
             }
+            else if (command.Type == ECommandType.Sell)
+            {
+                // За время полёта другой поставщик мог закрыть часть спроса. Остаток остаётся у торговца.
+                var market = StationTradePlanner.MarketFor(station, ship.Owner);
+                if (market == null || !market.OrdersBuy.TryGetValue(order.Goods, out var bid) || bid.Amount <= 0)
+                {
+                    command.Reason = market == null ? "Торговля недоступна" : "Нет спроса";
+                    return;
+                }
+                command.Available = bid.Amount;
+                transferred = Math.Min(order.Amount, bid.Amount);
+                var result = ExchangeService.Execute(new TradeOffer(ship, station, order.Goods, transferred, bid.Price, system));
+                if (!result.Success)
+                {
+                    command.Reason = result.FailReason.ToString();
+                    return;
+                }
+            }
             else
             {
                 transferred = Math.Min(order.Amount, Math.Min(ship.Cargo.GetAmount(order.Goods), station.Storage.FreeFor(order.Goods)));

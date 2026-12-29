@@ -103,7 +103,8 @@ namespace _Project.Scripts.Thinker
                         state.Ships.Add(ship);
                         task.Command.Status = ECommandStatus.Success;
                     }
-                    else if (task.Command.Type == ECommandType.Buy || task.Command.Type == ECommandType.Unload)
+                    else if (task.Command.Type == ECommandType.Buy || task.Command.Type == ECommandType.Unload ||
+                        task.Command.Type == ECommandType.Sell)
                         Trades.Add(new TradeRequest(ship, turn));
                 }
             }

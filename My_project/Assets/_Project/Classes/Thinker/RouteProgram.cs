@@ -24,22 +24,22 @@ namespace _Project.Scripts.Thinker
         private static readonly int ReturnStart;
 
         // У поручения на возврат уже погруженной партии нет станции-продавца.
-        internal static TaskFrame StartSupply(ShipOrder order) => new()
+        internal static TaskFrame Start(ShipOrder order) => new()
         {
-            Order = order, Step = order.TargetId == 0 ? ReturnStart : 0
+            Order = order, Step = order.IsRoute && order.TargetId == 0 ? ReturnStart : 0
         };
 
         // Имя этапа в сохранении не зависит от индекса развёрнутой инструкции.
-        internal static string Name(int step)
+        internal static string Name(int step, EOrderType type)
         {
-            var operation = At(step);
+            var operation = At(step, type);
             return (Returning(step) ? "receiver." : "seller.") + operation;
         }
 
-        internal static int Resolve(string name)
+        internal static int Resolve(string name, EOrderType type)
         {
             for (int step = 0; step < Delivery.Length; step++)
-                if (Name(step) == name) return step;
+                if (Name(step, type) == name) return step;
             throw new System.IO.InvalidDataException($"Неизвестный шаг рейса {name}");
         }
 
@@ -68,20 +68,26 @@ namespace _Project.Scripts.Thinker
                 throw new InvalidOperationException($"Ход {turn}, корабль {shipId}, превышен лимит блоков {ThinkerConsts.BlockLimit}");
         }
 
-        internal static ECommandType At(int step) => step == Delivery.Length ? ECommandType.None : Delivery[step].Operation;
+        // Обе ветви пользуются одним маршрутом. У покупателя свободный торговец проводит сделку.
+        internal static ECommandType At(int step, EOrderType type)
+        {
+            if (step == Delivery.Length) return ECommandType.None;
+            var operation = Delivery[step].Operation;
+            return type == EOrderType.Trade && operation == ECommandType.Unload ? ECommandType.Sell : operation;
+        }
         internal static bool Returning(int step) => step >= ReturnStart;
 
         // Успех стыковки открывает только предусмотренное схемой действие в том же доке и ходу.
         internal static void ContinueAfterDock(ref TaskFrame task)
         {
-            if (task.Order.Type != EOrderType.Deliver || task.Command.Status != ECommandStatus.Success ||
-                At(task.Step) != ECommandType.Dock) return;
+            if (!task.Order.IsRoute || task.Command.Status != ECommandStatus.Success ||
+                At(task.Step, task.Order.Type) != ECommandType.Dock) return;
             int next = task.Step + 1;
             if (next >= Delivery.Length || !Delivery[next].Immediate) return;
             task.Step = next;
             task.Command = new ShipCommand
             {
-                Type = At(next), Target = task.Command.Target, Status = ECommandStatus.Running
+                Type = At(next, task.Order.Type), Target = task.Command.Target, Status = ECommandStatus.Running
             };
         }
     }

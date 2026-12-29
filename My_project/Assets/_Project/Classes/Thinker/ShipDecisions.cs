@@ -29,6 +29,7 @@ namespace _Project.Scripts.Thinker
             ref var work = ref ship.Work;
             int id = ship.Uid.Id;
             bool automatic = !index.IsPlayerShip(ship);
+            if (work.Behavior == EShipBehavior.Trade) work.TradeCenter ??= system;
             int count = 0;
             RouteProgram.Enter(ref count, id, turn);
             // Сначала завершаем варп. Радар и обычный выбор работы действуют с первого хода в метрике.
@@ -53,12 +54,12 @@ namespace _Project.Scripts.Thinker
             }
             else Consume(ref work, turn);
 
-            if (assigned.TryGetValue(id, out var job)) work.Mission = RouteProgram.StartSupply(job);
+            if (assigned.TryGetValue(id, out var job)) work.Mission = RouteProgram.Start(job);
             ShipOrder requested = default;
             bool hasManualOrder = manual != null && manual.TryGetValue(id, out requested);
             if (hasManualOrder)
             {
-                work.Mission = new TaskFrame { Order = requested };
+                work.Mission = RouteProgram.Start(requested);
                 work.Escape = default;
                 work.Failure = null;
                 if (ship.Warp.Phase == EShipWarpPhase.Metric) ship.Warp = default;
@@ -80,7 +81,7 @@ namespace _Project.Scripts.Thinker
 
             if (automatic && !hasManualOrder && !work.Escaping && work.Mission.Order.Type == EOrderType.None && turn >= work.RetryAt)
             {
-                work.Mission.Order = DefaultOrder(ship, system, index, ref count);
+                work.Mission = RouteProgram.Start(DefaultOrder(ship, system, index, ref count));
                 if (work.Mission.Order.Type == EOrderType.None) work.RetryAt = turn + ThinkerConsts.RetryTurns;
             }
             ref var frame = ref (work.Escaping ? ref work.Escape : ref work.Mission);
@@ -101,12 +102,12 @@ namespace _Project.Scripts.Thinker
             if (command.Status != ECommandStatus.Success) return;
             task.Command = default;
             if (command.Type == ECommandType.Undock) return;
-            if (task.Order.Type == EOrderType.Deliver)
+            if (task.Order.IsRoute)
             {
                 // Перелёт между системами не завершает ветку прибытия к станции.
                 if (command.Type == ECommandType.Jump) return;
                 task.Step++;
-                if (RouteProgram.At(task.Step) != ECommandType.None) return;
+                if (RouteProgram.At(task.Step, task.Order.Type) != ECommandType.None) return;
             }
             task = default;
             work.CompletedOn = turn;
@@ -151,6 +152,7 @@ namespace _Project.Scripts.Thinker
             var state = index.Source.Systems[system].State;
             var behavior = ship.Work.Behavior;
             if (behavior == EShipBehavior.Idle || behavior == EShipBehavior.Supply) return default;
+            if (behavior == EShipBehavior.Trade) return FreeTradePlanner.Choose(ship, system, index);
             if (behavior == EShipBehavior.Guard)
                 foreach (var signal in state.Signals)
                     if (signal.Expires > index.Source.Turn)
@@ -215,13 +217,13 @@ namespace _Project.Scripts.Thinker
                     if (!index.Gate(system, order.TargetSystem, out var gate)) return Fail("Нет пути");
                     return GateCommand(ship, gate);
                 }
-                if (order.Type != EOrderType.Deliver && (order.Type != EOrderType.Escape || target == 0))
+                if (!order.IsRoute && (order.Type != EOrderType.Escape || target == 0))
                 {
                     if (dock != 0) return Running(ECommandType.Undock, dock);
                     return Running(ECommandType.Move, target, order.Point);
                 }
 
-                bool delivery = order.Type == EOrderType.Deliver;
+                bool delivery = order.IsRoute;
                 if (delivery && RouteProgram.Returning(task.Step)) target = order.DestinationId;
                 if (!index.Find(target, out var location)) return Fail("Станция отсутствует");
                 if (dock != 0 && dock != target) return Running(ECommandType.Undock, dock);
@@ -232,8 +234,8 @@ namespace _Project.Scripts.Thinker
                 }
 
                 var station = location.station;
-                var operation = delivery ? RouteProgram.At(task.Step) : ECommandType.Dock;
-                if (operation == ECommandType.Buy || operation == ECommandType.Unload)
+                var operation = delivery ? RouteProgram.At(task.Step, order.Type) : ECommandType.Dock;
+                if (operation == ECommandType.Buy || operation == ECommandType.Unload || operation == ECommandType.Sell)
                     return dock == target ? Running(operation, target) : Fail("Корабль вне дока назначения");
                 if (dock == target && delivery)
                 {
