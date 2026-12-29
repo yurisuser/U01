@@ -43,6 +43,30 @@ namespace _Project.Scripts.Const
         public const int ExpectedSurplus = 300;
         public const float NewPriceMultiplier = 2f;
 
+        // Рецепты 102 и 150. Малый склад позволяет пройти порог спроса за две партии.
+        public const int ChainTraderId = 3;
+        public const long ChainPlayerBudget = 10_000;
+        public const int CeramicOreSupply = 30;
+        public const int CeramicIceSupply = 20;
+        public const int ChainAlloySupply = 19;
+        public const int AssemblyStorage = 50;
+        public const int IndependentOreSupply = 8;
+        public const int FirstDeliveryTurn = 15;
+        public const int FirstAssemblyOrderTurn = 18;
+        public const int AssemblyCycleTurns = 2;
+        public const int RepeatOrderBatch = 2;
+        public const int BatchesBeforeShortage = 7;
+
+        // Ожидаемые заявки и результаты по складу на пять товаров.
+        public const int AssemblyItemLimit = 10;
+        public const int AssemblyTarget = 5;
+        public const int AssemblyMinimum = 4;
+        public const int AlloyPerModule = 2;
+        public const int RepeatCeramicDemand = 2;
+        public const int LastCeramicDelivery = 3;
+        public const int ExpectedSilicatesPerBatch = 3;
+        public const int ExpectedArmorCount = 8;
+
         // Купленная и проданная партии керамики на станции без производства.
         public const int ResalePurchase = 100;
         public const int ResaleSale = 40;

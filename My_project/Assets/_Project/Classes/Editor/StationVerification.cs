@@ -46,6 +46,10 @@ namespace _Project.Scripts.Editor
             foreach (bool player in new[] { false, true })
             {
                 VerifyRawMaterialTrade(player);
+                VerifyResaleLimit(player);
+                VerifyMissingComponent(player, "manufacture_ceramics");
+                VerifyMissingComponent(player, "assemble_armor_module");
+                VerifyArmorDemand(player);
                 VerifyProductionSales(player);
                 VerifyProduction(player);
                 VerifyShortage(player);
@@ -442,6 +446,214 @@ namespace _Project.Scripts.Editor
         }
 
         // Две линии делят склад на три товара. Промежуточный продукт потребляет вторая линия.
+        // Без расхода или вывоза перепродажа останавливается на лимите товара.
+        private static void VerifyResaleLimit(bool player)
+        {
+            var station = Port(1, true, Module(EStationModuleType.Trade), Store(ECargoType.Solid, ExtraStorage));
+            Check(StationTradePlanner.TrySetTradeSettings(station, true, Ceramic, Ore) &&
+                station.Storage.Limit(Ceramic) == TradeLimit, "Ассортимент для проверки переполнения");
+            // Сначала готовим одинаковые настройки, затем задаём владельцев проверочного мира.
+            var visitor = new Fraction(VerificationConsts.SellerOwnerId, "NPC", fractionType: EFractionTypes.Regular);
+            if (!player) (station.Owner, visitor) = (visitor, station.Owner);
+            var supplier = ThinkerVerification.Transport(VerificationConsts.PlayerShipId, visitor);
+            var system = new StarSys { Stations = new[] { station } };
+            int price = StationTradePlanner.MarketFor(station).OrdersBuy[Ceramic].Price;
+            station.Owner.Money = (long)price * (TradeLimit + ResalePurchase);
+            for (int delivered = 0; delivered < TradeLimit; delivered += ResalePurchase)
+            {
+                supplier.Cargo.Add(Ceramic, ResalePurchase);
+                TradeBatch(supplier, station, Ceramic, ResalePurchase);
+            }
+
+            var world = ThinkerVerification.Step(new WorldSnapshot { Systems = new[] { system } }, local: 0);
+            system = world.Systems[0];
+            station = system.Stations[0];
+            var market = StationTradePlanner.MarketFor(station);
+            Check(station.Cargo.GetAmount(Ceramic) == TradeLimit && station.Cargo.GetAmount(Ore) == 0 &&
+                !market.OrdersBuy.ContainsKey(Ceramic) && market.OrdersBuy[Ore].Amount == TradeLimit,
+                "Без расхода изменился запас или возобновился спрос на керамику");
+
+            // Даже при наличии денег и места под минералы лишняя партия керамики остаётся у продавца.
+            supplier.Cargo.Add(Ceramic, ResalePurchase);
+            long stationMoney = station.Owner.Money, sellerMoney = visitor.Money;
+            var stale = new TradeOffer(supplier, station, Ceramic, ResalePurchase, price, 0);
+            Check(ExchangeService.Execute(stale).FailReason == ETradeFailReason.OrderMissing &&
+                supplier.Cargo.GetAmount(Ceramic) == ResalePurchase && station.Cargo.GetAmount(Ceramic) == TradeLimit &&
+                station.Owner.Money == stationMoney && visitor.Money == sellerMoney, "Продажа сверх лимита керамики");
+            var collector = ThinkerVerification.Transport(VerificationConsts.PlayerShipId + 1, visitor);
+            TradeBatch(station, collector, Ceramic, ResalePurchase);
+            StationTradePlanner.Refresh(system);
+            Check(market.OrdersBuy[Ceramic].Amount == ResalePurchase, "После вывоза не возобновилась закупка");
+            TradeBatch(supplier, station, Ceramic, ResalePurchase);
+            Check(station.Cargo.GetAmount(Ceramic) == TradeLimit && !market.OrdersBuy.ContainsKey(Ceramic),
+                "Повторная поставка не закрыла заявку");
+        }
+
+        // Убираем по одной единице каждого вида сырья до старта и после первого хода.
+        private static void VerifyMissingComponent(bool player, string recipeKey)
+        {
+            var recipe = CATALOG.Recipes.Single(r => r.Key == recipeKey);
+            foreach (var missing in recipe.Inputs)
+            {
+                var station = Port(1, player, Module(EStationModuleType.Industry), Store(ECargoType.Solid, MainStorage));
+                var system = new StarSys { Stations = new[] { station } };
+                int slot = LineSlot(station);
+                Check(StationIndustry.TryAssignRecipe(station, slot, recipe), $"Назначение {recipeKey}");
+                var output = recipe.Outputs.Single();
+                var cargo = station.Cargo;
+                cargo.Add(Other, CarbonStock);
+                foreach (var input in recipe.Inputs) cargo.Add(input.Key, input.Quantity);
+
+                int turn = 0;
+                void Interrupt(int progress)
+                {
+                    cargo.Remove(missing.Key, 1);
+                    Advance(system, ref turn, recipe.CycleTurns);
+                    Check(Line(station, slot).ProductionProgressTurns == progress && cargo.GetAmount(output.Key) == 0 &&
+                        recipe.Inputs.All(i => cargo.GetAmount(i.Key) == i.Quantity - (i.Key == missing.Key ? 1 : 0)) &&
+                        cargo.GetAmount(Other) == CarbonStock,
+                        $"{recipeKey}, нехватка товара {missing.Id}, изменился прогресс или запас при простое");
+                    cargo.Add(missing.Key, 1);
+                }
+
+                Interrupt(0);
+                Advance(system, ref turn, 1);
+                Interrupt(1);
+                Advance(system, ref turn, recipe.CycleTurns - 1);
+                Check(Line(station, slot).ProductionProgressTurns == 0 && cargo.GetAmount(output.Key) == output.Quantity &&
+                    recipe.Inputs.All(i => cargo.GetAmount(i.Key) == 0) && cargo.GetAmount(Other) == CarbonStock,
+                    $"{recipeKey}, после пополнения товара {missing.Id} ожидалась ровно одна партия");
+            }
+        }
+
+        // Проверяем всю сделку по опубликованной цене. У NPC расчётный бюджет не меняется.
+        private static void TradeBatch(ITradeActor seller, ITradeActor buyer, ItemKey key, int amount)
+        {
+            int price = seller is Station source
+                ? StationTradePlanner.MarketFor(source).OrdersSell[key].Price
+                : StationTradePlanner.MarketFor((Station)buyer).OrdersBuy[key].Price;
+            int sent = seller.Cargo.GetAmount(key), received = buyer.Cargo.GetAmount(key);
+            long cost = (long)price * amount;
+            long ExpectedBalance(ITradeActor actor, long change) =>
+                actor.Owner.FractionType == EFractionTypes.Player ? actor.Money + change : EconomyConstants.NpcInfiniteMoney;
+            long sellerBalance = ExpectedBalance(seller, cost), buyerBalance = ExpectedBalance(buyer, -cost);
+            var result = ExchangeService.Execute(new TradeOffer(seller, buyer, key, amount, price, 0));
+            Check(price > 0 && result.Success && result.MovedAmount == amount &&
+                seller.Cargo.GetAmount(key) == sent - amount && buyer.Cargo.GetAmount(key) == received + amount &&
+                seller.Money == sellerBalance && buyer.Money == buyerBalance,
+                $"Неверная поставка или оплата товара {key.Id}, количество {amount}, цена {price}, отказ {result.FailReason}");
+        }
+
+        // Линии и заявки рассчитывает Думатель. Проверка задаёт только момент прихода транспорта.
+        private static void VerifyArmorDemand(bool player)
+        {
+            var alloys = Goods("alloys");
+            var armor = Goods("armor_module");
+            var silicates = Goods("silicates");
+            var kiln = Port(1, !player, Module(EStationModuleType.Trade), Store(ECargoType.Solid, MainStorage),
+                Module(EStationModuleType.Industry));
+            var factory = Port(2, player, Module(EStationModuleType.Trade), Store(ECargoType.Solid, AssemblyStorage),
+                Module(EStationModuleType.Industry), Module(EStationModuleType.Industry));
+            var trader = ThinkerVerification.Transport(VerificationConsts.PlayerShipId,
+                new Fraction(ChainTraderId, "Перевозчик", fractionType: EFractionTypes.Regular));
+            var world = new WorldSnapshot { Systems = new[] { new StarSys { Stations = new[] { kiln, factory } } } };
+            var assembly = LineSlot(factory);
+            int independent = Array.FindLastIndex(factory.Modules, m => m.Data is IndustryModuleData);
+            Recipe RecipeFor(string key) => CATALOG.Recipes.Single(r => r.Key == key);
+            Check(StationIndustry.TryAssignRecipe(kiln, LineSlot(kiln), RecipeFor("manufacture_ceramics")) &&
+                StationIndustry.TryAssignRecipe(factory, assembly, RecipeFor("assemble_armor_module")) &&
+                StationIndustry.TryAssignRecipe(factory, independent, RecipeFor("synthesize_silicates")) &&
+                factory.Storage.Limit(Ceramic) == AssemblyItemLimit && factory.Storage.Limit(alloys) == AssemblyItemLimit,
+                "Настройка цепочки керамики и броневых модулей");
+            (player ? factory : kiln).Owner.Money = ChainPlayerBudget;
+            kiln.Cargo.Add(Ore, CeramicOreSupply);
+            kiln.Cargo.Add(Ice, CeramicIceSupply);
+            trader.Cargo.Add(alloys, ChainAlloySupply);
+
+            void RunTurns(int turns)
+            {
+                for (int i = 0; i < turns; i++) world = ThinkerVerification.Step(world, local: 0);
+                kiln = world.Systems[0].Stations[0];
+                factory = world.Systems[0].Stations[1];
+            }
+
+            void Demand(ItemKey key, int expected)
+            {
+                var market = StationTradePlanner.MarketFor(factory);
+                bool buying = market.OrdersBuy.TryGetValue(key, out var order);
+                Check(buying == (expected > 0) && order.Amount == expected && !market.OrdersSell.ContainsKey(key),
+                    $"Ход {world.Turn}, игрок {player}, товар {key.Id}, спрос {order.Amount} вместо {expected}");
+            }
+
+            void DeliverCeramics(int amount)
+            {
+                Check(StationTradePlanner.MarketFor(kiln).OrdersSell.TryGetValue(Ceramic, out var offer) &&
+                    offer.Amount == amount, $"Ход {world.Turn}, фабрика должна предлагать {amount} ед. керамики");
+                TradeBatch(kiln, trader, Ceramic, amount);
+                TradeBatch(trader, factory, Ceramic, amount);
+                Check(trader.Cargo.GetAmount(Ceramic) == 0 && !StationTradePlanner.MarketFor(kiln).OrdersSell.ContainsKey(Ceramic),
+                    $"Ход {world.Turn}, после рейса остался груз или исполненная заявка");
+            }
+
+            // Покупка до целевого запаса. Пока нет сплавов, керамика не расходуется.
+            RunTurns(FirstDeliveryTurn);
+            Demand(Ceramic, AssemblyTarget);
+            DeliverCeramics(AssemblyTarget);
+            RunTurns(FirstAssemblyOrderTurn - FirstDeliveryTurn);
+            Demand(Ceramic, 0);
+            Check(factory.Cargo.GetAmount(Ceramic) == AssemblyTarget && factory.Cargo.GetAmount(armor) == 0 &&
+                Line(factory, assembly).ProductionProgressTurns == 0, "Сборка началась без сплавов");
+            Demand(alloys, AssemblyTarget);
+            TradeBatch(trader, factory, alloys, AssemblyTarget);
+
+            // Подвозим сплавы постоянно. Керамику после повторной поставки больше не везём до остановки.
+            for (int batch = 1; batch <= BatchesBeforeShortage; batch++)
+            {
+                int stock = factory.Cargo.GetAmount(Ceramic);
+                RunTurns(AssemblyCycleTurns);
+                Check(factory.Cargo.GetAmount(Ceramic) == stock - 1 &&
+                    factory.Cargo.GetAmount(alloys) == AssemblyTarget - AlloyPerModule &&
+                    factory.Cargo.GetAmount(armor) == 1, $"Неверные остатки сборки на ходу {world.Turn}");
+                TradeBatch(factory, trader, armor, 1);
+                Demand(alloys, AlloyPerModule);
+                TradeBatch(trader, factory, alloys, AlloyPerModule);
+                int remaining = stock - 1;
+                Demand(Ceramic, remaining < AssemblyMinimum ? AssemblyTarget - remaining : 0);
+                if (batch != RepeatOrderBatch) continue;
+                DeliverCeramics(RepeatCeramicDemand);
+                Demand(Ceramic, 0);
+            }
+
+            // При нулевом запасе керамики на этой же станции продолжает работать вторая линия.
+            Check(factory.Cargo.GetAmount(Ceramic) == 0 && trader.Cargo.GetAmount(armor) == BatchesBeforeShortage &&
+                kiln.Cargo.GetAmount(Ore) == 0 && kiln.Cargo.GetAmount(Ice) == 0 &&
+                kiln.Cargo.GetAmount(Ceramic) == LastCeramicDelivery, "Баланс до остановки сборки");
+            factory.Cargo.Add(Ore, IndependentOreSupply);
+            RunTurns(AssemblyCycleTurns);
+            Demand(Ceramic, AssemblyTarget);
+            Check(factory.Cargo.GetAmount(alloys) == AssemblyTarget && factory.Cargo.GetAmount(armor) == 0 &&
+                Line(factory, assembly).ProductionProgressTurns == 0 &&
+                factory.Cargo.GetAmount(silicates) == ExpectedSilicatesPerBatch, "Нарушена независимость линий при простое");
+
+            // Частичная поставка. За время простоя прогресс не накапливается.
+            DeliverCeramics(LastCeramicDelivery);
+            Demand(Ceramic, AssemblyTarget - LastCeramicDelivery);
+            RunTurns(AssemblyCycleTurns - 1);
+            Check(factory.Cargo.GetAmount(armor) == 0, "Досрочный выпуск после простоя");
+            RunTurns(1);
+            TradeBatch(factory, trader, armor, 1);
+            Demand(Ceramic, AssemblyTarget - LastCeramicDelivery + 1);
+            Check(trader.Cargo.GetAmount(armor) == ExpectedArmorCount && trader.Cargo.GetAmount(alloys) == 0 &&
+                factory.Cargo.GetAmount(Ceramic) == LastCeramicDelivery - 1 &&
+                factory.Cargo.GetAmount(alloys) == AssemblyTarget - AlloyPerModule &&
+                factory.Cargo.GetAmount(silicates) == 2 * ExpectedSilicatesPerBatch &&
+                kiln.Cargo.GetAmount(Ceramic) == 0, "Баланс после возобновления сборки");
+            UnityEngine.Debug.Log($"Проверка сборки брони. Владелец {(player ? "игрок" : "NPC")}, ход {world.Turn}, " +
+                $"модулей {trader.Cargo.GetAmount(armor)}, силикатов {factory.Cargo.GetAmount(silicates)}, " +
+                $"остаток керамики {factory.Cargo.GetAmount(Ceramic)}, сплавов {factory.Cargo.GetAmount(alloys)}, " +
+                $"баланс игрока {(player ? factory : kiln).Owner.Money}");
+        }
+
         private static void SetProductionChain(Station station)
         {
             var first = new Recipe { Type = ERecipeType.Manufacturing, CycleTurns = ShortCycle,
