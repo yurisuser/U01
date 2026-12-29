@@ -3,6 +3,15 @@ namespace _Project.Scripts.Const
     // Условия из проверочных сценариев плана. Ожидаемые остатки проверяются независимо.
     internal static class StationVerificationConsts
     {
+        // Каталог L0–L5 без тестовых товаров и артиллерийских снарядов.
+        public const int ProductionRecipeCount = 114;
+        public const int RawMaterialCount = 18;
+        // Загрузчик переводит цены SQLite REAL в float.
+        public const double RelativePriceTolerance = 0.000001;
+        public const int FuelIceStock = 1;
+        public const int FuelGasDelivery = 1;
+        public const int ExpectedFuelOutput = 2;
+
         // Установка дополнительной линии на загруженную станцию.
         public const int DockDemand = 90;
         public const int ReactorSupply = 100;

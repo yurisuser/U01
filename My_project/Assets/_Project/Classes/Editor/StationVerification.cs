@@ -35,6 +35,8 @@ namespace _Project.Scripts.Editor
         public static void Run()
         {
             CatalogPreloader.PreloadAll(forceReload: true);
+            VerifyProductionCatalog();
+            VerifyJumpFuelBatch();
             VerifyFrame();
             VerifyDockRefit();
             VerifyStorage();
@@ -73,6 +75,64 @@ namespace _Project.Scripts.Editor
         private static void Check(bool ok, string error)
         {
             if (!ok) throw new InvalidOperationException(error);
+        }
+
+        private static void VerifyProductionCatalog()
+        {
+            var products = new HashSet<ItemKey>();
+            var components = new HashSet<ItemKey>();
+            foreach (var recipe in CATALOG.Recipes)
+            {
+                if (recipe.Type == ERecipeType.Extraction) continue;
+                Check(recipe.CycleTurns > 0 && recipe.Inputs.Length > 0 && recipe.Outputs.Length == 1,
+                    $"Неверная партия в рецепте {recipe.Key}");
+                double cost = 0;
+                foreach (var input in recipe.Inputs)
+                {
+                    Check(input.Type == EItemType.Item && input.Quantity > 0 && CATALOG.ItemsById[input.Id].Price > 0,
+                        $"Неверный компонент в рецепте {recipe.Key}");
+                    components.Add(input.Key);
+                    cost += (double)CATALOG.ItemsById[input.Id].Price * input.Quantity;
+                }
+
+                var output = recipe.Outputs[0];
+                Check(output.Type == EItemType.Item && output.Quantity > 0 && products.Add(output.Key),
+                    $"Неверный или повторный выпуск в рецепте {recipe.Key}");
+                double expected = cost * (1 + EconomyConstants.ProductionMarkup) / output.Quantity;
+                Check(Math.Abs(CATALOG.ItemsById[output.Id].Price - expected) <= expected * RelativePriceTolerance,
+                    $"Цена выпуска по рецепту {recipe.Key} не соответствует стоимости компонентов и наценке");
+            }
+
+            components.ExceptWith(products);
+            Check(products.Count == ProductionRecipeCount && components.Count == RawMaterialCount,
+                $"В каталоге {products.Count} продуктов и {components.Count} видов сырья");
+        }
+
+        // Сбор вещества из следа червя ещё не подключён. Поставку газа имитирует проверка.
+        private static void VerifyJumpFuelBatch()
+        {
+            var gas = Goods("worm_trail_matter");
+            var fuel = Goods("jump_drive_fuel");
+            var recipe = CATALOG.Recipes.Single(r => r.Key == "synthesize_jump_drive_fuel");
+            Check(CATALOG.ItemsById[gas.Id].CargoType == ECargoType.Gas &&
+                CATALOG.ItemsById[fuel.Id].CargoType == ECargoType.Liquid, "Типы грузов для прыжкового топлива");
+            var station = Port(1, true, Module(EStationModuleType.Industry),
+                Store(ECargoType.Solid, MainStorage), Store(ECargoType.Gas, MainStorage),
+                Store(ECargoType.Liquid, LiquidStorage));
+            var system = new StarSys { Stations = new[] { station } };
+            Check(StationIndustry.TryAssignRecipe(station, LineSlot(station), recipe), "Рецепт прыжкового топлива");
+            station.Cargo.Add(Ice, FuelIceStock);
+            int turn = 0;
+            Advance(system, ref turn, recipe.CycleTurns);
+            Check(station.Cargo.GetAmount(Ice) == FuelIceStock && station.Cargo.GetAmount(fuel) == 0,
+                "Без газа фабрика списала лёд или выпустила топливо");
+
+            station.Cargo.Add(gas, FuelGasDelivery);
+            system = Reload(system, turn);
+            Advance(system, ref turn, recipe.CycleTurns);
+            var cargo = system.Stations[0].Cargo;
+            Check(cargo.GetAmount(Ice) == 0 && cargo.GetAmount(gas) == 0 && cargo.GetAmount(fuel) == ExpectedFuelOutput,
+                "После загрузки неверно обработана партия прыжкового топлива");
         }
 
         private static Station Port(int id, bool player, params StationModule[] extra)
