@@ -25,6 +25,7 @@ namespace _Project.Scripts.Editor
         public static void Run()
         {
             StationVerification.Run();
+            SupplyVerification.Run();
             VerifyPartialDelivery();
             VerifyDirect(0);
             VerifyDirect(-1);

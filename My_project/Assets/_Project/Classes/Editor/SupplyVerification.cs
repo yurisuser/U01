@@ -1,0 +1,234 @@
+using System;
+using System.Linq;
+using _Project.CONST;
+using _Project.DataAccess;
+using _Project.Items;
+using _Project.Scripts.Const;
+using _Project.Scripts.Galaxy.Data;
+using _Project.Scripts.Simulation;
+using _Project.Scripts.Stations;
+using _Project.Scripts.Thinker;
+using UnityEngine;
+using static _Project.Scripts.Const.StationVerificationConsts;
+using static _Project.Scripts.Editor.StationVerification;
+using static _Project.Scripts.Editor.ThinkerVerification;
+using static _Project.Scripts.Stations.EStationModuleType;
+using static _Project.Scripts.Stations.StationFactory;
+
+namespace _Project.Scripts.Editor
+{
+    // Решения о закупках и все перелёты выполняются штатным расчётом хода.
+    internal static class SupplyVerification
+    {
+        public static void Run()
+        {
+            VerifySupplierChoice();
+            VerifyArrivalPrice(ReducedPrice, ChainPlayerBudget);
+            VerifyArrivalPrice(RaisedPrice, ChainPlayerBudget);
+            VerifyArrivalPrice(RaisedPrice, DispatchPrice * SupplyHold);
+            foreach (bool player in new[] { true, false })
+                foreach (int fleet in new[] { 1, 2 })
+                    foreach (int local in new[] { 0, -1 })
+                        VerifyFactorySupply(player, fleet, local);
+            Debug.Log("SUPPLY_VERIFICATION_PASS");
+        }
+
+        private static TradeModuleState Market(Station station) => StationTradePlanner.MarketFor(station);
+        private static DockModuleState Berth(Station station) =>
+            station.Modules.Select(m => m.State).OfType<DockModuleState>().Single();
+
+        private static ShipWork SupplyFor(Station home) =>
+            new() { SupervisorId = home.Uid.Id, Behavior = EShipBehavior.Supply };
+
+        // Рынок с заданными котировками без производства. Транспорт начинает в доке заказчика.
+        private static WorldSnapshot MarketWorld(int limit, long budget, params int[] prices)
+        {
+            var home = Port(1, true, Module(Storage), Module(EStationModuleType.Trade));
+            home.Owner.Money = budget;
+            Market(home).OrdersBuy[Ore] = new OrderBy { Key = Ore, Amount = SupplyHold, Price = limit };
+            var ship = Transport(VerificationConsts.PlayerShipId, home.Owner);
+            ship.Cargo.Capacity = SupplyHold;
+            ship.Work = SupplyFor(home);
+            Berth(home).DockedShips.Add(ship);
+            var stations = new Station[prices.Length + 1];
+            stations[0] = home;
+            for (int i = 0; i < prices.Length; i++)
+            {
+                var seller = Port(i + 2, false, Module(Storage), Module(EStationModuleType.Trade));
+                seller.Position = Vector3.right;
+                seller.Cargo.Add(Ore, SupplyHold);
+                Market(seller).OrdersSell[Ore] = new OrderSell { Key = Ore, Amount = SupplyHold, Price = prices[i] };
+                stations[i + 1] = seller;
+            }
+            return new WorldSnapshot { Systems = new[] { new StarSys { Stations = stations, State = new LocalSysRuntimeContext() } } };
+        }
+
+        // Одна система, реальные месторождения и рецепт 102. Сначала даём добыче наполнить склады.
+        private static WorldSnapshot FactoryWorld(bool player, int fleet)
+        {
+            Station MineStation(int id, Vector3 position)
+            {
+                var station = Port(id, false, Module(Storage), Module(EStationModuleType.Trade), Mine(ECargoType.Solid));
+                station.Position = position;
+                return station;
+            }
+
+            var home = Port(3, player, Store(ECargoType.Solid, SupplyStorage), Module(EStationModuleType.Trade),
+                Module(EStationModuleType.Industry));
+            home.Owner.Money = ChainPlayerBudget;
+            var system = new StarSys
+            {
+                State = new LocalSysRuntimeContext(),
+                PlanetSysArr = new[] { MiningSite() },
+                Stations = new[] { MineStation(1, Vector3.right), MineStation(2, Vector3.left), home }
+            };
+            foreach (var station in system.Stations)
+                station.Modules.Select(m => m.Data).OfType<DockModuleData>().Single().DockingRange = VerificationConsts.DockingRange;
+
+            var ore = CATALOG.Recipes.Single(r => r.Key == "extract_minerals");
+            var ice = CATALOG.Recipes.Single(r => r.Key == "extract_ice");
+            var ceramics = CATALOG.Recipes.Single(r => r.Key == "manufacture_ceramics");
+            Check(StationIndustry.TryBind(system, PlanetStation, 0) && StationIndustry.TryBind(system, MoonStation, 0, 0) &&
+                StationIndustry.TryAssignMine(system, PlanetStation, LineSlot(system.Stations[PlanetStation]), ore, OreDeposit) &&
+                StationIndustry.TryAssignMine(system, MoonStation, LineSlot(system.Stations[MoonStation]), ice, IceDeposit) &&
+                StationIndustry.TryAssignRecipe(home, LineSlot(home), ceramics), "Назначение линий снабжения");
+            var world = new WorldSnapshot { Systems = new[] { system } };
+            for (int i = 0; i < SupplyPreparationTurns; i++) world = Step(world, -1);
+
+            home = world.Systems[0].Stations[Factory];
+            var dock = Berth(home);
+            for (int i = 0; i < fleet; i++)
+            {
+                var ship = Transport(VerificationConsts.PlayerShipId + i, home.Owner);
+                ship.Cargo.Capacity = SupplyHold;
+                ship.Work = SupplyFor(home);
+                dock.DockedShips.Add(ship);
+            }
+            return world;
+        }
+
+        // В полёте и в доке корабль должен учитываться ровно один раз.
+        private static (int ore, int ice) CargoInTransit(StarSys system, int fleet)
+        {
+            var ships = system.State.Ships.Concat(system.Stations.SelectMany(s => Berth(s).DockedShips)).ToArray();
+            Check(ships.Length == fleet && ships.Select(s => s.Uid.Id).Distinct().Count() == fleet,
+                "Транспорт исчез или учтён дважды");
+            return (ships.Sum(s => s.Cargo.GetAmount(Ore)), ships.Sum(s => s.Cargo.GetAmount(Ice)));
+        }
+
+        // После старта проверки в мир не добавляются ни грузы, ни деньги, ни приказы.
+        private static void VerifyFactorySupply(bool player, int fleet, int local)
+        {
+            var world = FactoryWorld(player, fleet);
+            var ports = world.Systems[0].Stations;
+            var home = ports[Factory];
+            int orePrice = Market(ports[PlanetStation]).OrdersSell[Ore].Price;
+            int icePrice = Market(ports[MoonStation]).OrdersSell[Ice].Price;
+            Check(Market(home).OrdersBuy[Ore].Amount == SupplyHold && Market(home).OrdersBuy[Ice].Amount == SupplyHold,
+                "Фабрика должна одновременно запросить два вида сырья");
+            int oreBought = 0, iceBought = 0, unloaded = 0, output = 0;
+            int oreReceived = 0, iceReceived = 0;
+            (int ore, int ice) holds = default;
+            for (int i = 0; i < SupplyObservationTurns; i++)
+            {
+                world = Step(world, local);
+                ports = world.Systems[0].Stations;
+                home = ports[Factory];
+                if (i == 0 && fleet == 2)
+                {
+                    var ships = world.Systems[0].State.Ships;
+                    Check(ships.Count == fleet && ships.Any(s => s.Work.Mission.Order.Goods == Ore) &&
+                        ships.Any(s => s.Work.Mission.Order.Goods == Ice), "Два свободных транспорта не поделили сырьё");
+                }
+                foreach (var e in world.Events)
+                {
+                    if (e.Command == ECommandType.Buy)
+                    {
+                        Check(e.Value == SupplyHold, $"Неполная закупка на ходу {world.Turn}");
+                        if (e.TargetId == ports[PlanetStation].Uid.Id) oreBought += e.Value;
+                        else if (e.TargetId == ports[MoonStation].Uid.Id) iceBought += e.Value;
+                        else throw new InvalidOperationException("Покупка вне станций добычи");
+                    }
+                    if (e.Command == ECommandType.Unload && e.TargetId == home.Uid.Id) unloaded += e.Value;
+                }
+
+                // Списанное на керамику сырьё вместе с остатком даёт фактические поставки.
+                output = home.Cargo.GetAmount(Ceramic);
+                oreReceived = home.Cargo.GetAmount(Ore) + output * CeramicOrePerBatch;
+                iceReceived = home.Cargo.GetAmount(Ice) + output * CeramicIcePerBatch;
+                holds = CargoInTransit(world.Systems[0], fleet);
+                Check(oreReceived + iceReceived == unloaded && oreReceived + holds.ore == oreBought &&
+                    iceReceived + holds.ice == iceBought,
+                    $"Нарушен баланс поставок на ходу {world.Turn}");
+                long cost = (long)oreBought * orePrice + (long)iceBought * icePrice;
+                Check(home.Owner.Money == (player ? ChainPlayerBudget - cost : EconomyConstants.NpcInfiniteMoney),
+                    $"Неверная стоимость снабжения на ходу {world.Turn}");
+            }
+            int minimum = SupplyHold * MinimumDeliveriesPerResource;
+            Check(output > 0 && oreReceived >= minimum && iceReceived >= minimum &&
+                Market(home).OrdersSell[Ceramic].Amount == output,
+                $"Снабжение не повторилось. Кораблей {fleet}, минералов {oreReceived}, льда {iceReceived}, выпуск {output}");
+            Debug.Log($"Снабжение фабрики. Игрок {player}, транспортов {fleet}, локальная система {local}, " +
+                $"куплено {oreBought}/{iceBought}, доставлено {oreReceived}/{iceReceived}, керамики {output}, " +
+                $"минералов осталось {home.Cargo.GetAmount(Ore)}, льда {home.Cargo.GetAmount(Ice)}, в трюмах {holds.ore}/{holds.ice}");
+        }
+
+        private static void VerifySupplierChoice()
+        {
+            var world = MarketWorld(SupplierLimit, ChainPlayerBudget, ExpensiveOffer, SupplierLimit, CheapOffer);
+            var stations = world.Systems[0].Stations;
+            void Expect(Station seller)
+            {
+                var next = Step(world, 0).Systems[0];
+                var order = next.State.Ships.Single().Work.Mission.Order;
+                Check(order.TargetId == seller.Uid.Id && order.Goods == Ore && order.Amount == SupplyHold,
+                    $"Выбран поставщик {order.TargetId} вместо {seller.Uid.Id}");
+            }
+            Expect(stations[3]);
+            // Перестановка одинаковых предложений не меняет выбор по ID.
+            Market(stations[2]).OrdersSell[Ore] = new OrderSell { Key = Ore, Price = CheapOffer, Amount = SupplyHold };
+            (stations[2], stations[3]) = (stations[3], stations[2]);
+            Expect(stations[3]);
+            (stations[2], stations[3]) = (stations[3], stations[2]);
+            Market(stations[2]).OrdersSell[Ore] = new OrderSell { Key = Ore, Price = SupplierLimit, Amount = SupplyHold };
+            // Дешёвое предложение не покрывает трюм. Равенство предельной цене допускается.
+            Market(stations[3]).OrdersSell[Ore] = new OrderSell { Key = Ore, Price = CheapOffer, Amount = SupplyHold - 1 };
+            Expect(stations[2]);
+            var ship = Berth(stations[0]).DockedShips.Single();
+            ship.Cargo.Capacity = SupplyHold + 1;
+            Check(Berth(Step(world, 0).Systems[0].Stations[0]).DockedShips.Single().Work.Mission.Order.Type == EOrderType.None,
+                "Транспорт отправлен за неполной партией");
+            ship.Cargo.Capacity = SupplyHold;
+            Market(stations[2]).OrdersSell.Remove(Ore);
+            var dock = Berth(Step(world, 0).Systems[0].Stations[0]);
+            Check(dock.DockedShips.Single().Work.Mission.Order.Type == EOrderType.None,
+                "Транспорт вылетел за дорогой или неполной партией");
+        }
+
+        // Смена цены после вылета не переназначает рейс. Платёж возможен только при наличии денег.
+        private static void VerifyArrivalPrice(int price, long budget)
+        {
+            var world = Step(MarketWorld(DispatchLimit, budget, DispatchPrice), 0);
+            var seller = world.Systems[0].Stations[1];
+            Check(world.Systems[0].State.Ships.Single().Work.Mission.Order.TargetId == seller.Uid.Id,
+                "Транспорт не вылетел по исходной цене");
+            Market(seller).OrdersSell[Ore] = new OrderSell { Key = Ore, Price = price, Amount = SupplyHold };
+            for (int i = 0; i < VerificationConsts.ShortRunTurns; i++)
+            {
+                world = Step(world, 0);
+                var stations = world.Systems[0].Stations;
+                var dock = Berth(stations[1]);
+                if (dock.DockedShips.Count == 0) continue;
+                var ship = dock.DockedShips.Single();
+                bool paid = budget >= price * SupplyHold;
+                int bought = paid ? SupplyHold : 0;
+                Check(ship.Work.Mission.Command.Type == ECommandType.Buy &&
+                    ship.Work.Mission.Command.Status == (paid ? ECommandStatus.Success : ECommandStatus.Failed) &&
+                    stations[0].Owner.Money == budget - price * bought && ship.Cargo.GetAmount(Ore) == bought &&
+                    stations[1].Cargo.GetAmount(Ore) == SupplyHold - bought, $"Неверная сделка по цене прибытия {price}");
+                return;
+            }
+            throw new InvalidOperationException("После изменения цены транспорт не прибыл к продавцу");
+        }
+    }
+}

@@ -27,7 +27,7 @@ namespace _Project.Scripts.Thinker
                     if (!ShipDecisions.RequestsSupply(ship, index)) continue;
                     ShipOrder order;
                     if (ship.Cargo.Stock.Count > 0) order = ReturnCargo(station, ship, need);
-                    else if (market != null) order = Select(index, home.system, station, ship, need);
+                    else if (market != null) order = Select(index, home.system, station.Uid.Id, market, ship, need);
                     else continue;
 
                     if (order.Type == EOrderType.None) continue;
@@ -66,13 +66,28 @@ namespace _Project.Scripts.Thinker
             return (long)amount * IndustryTradeConstants.FullPercent >= (long)capacity * minimumPercent ? amount : 0;
         }
 
-        private static ShipOrder Select(TurnIndex index, int homeSystem, in Station home, Ship ship, Dictionary<ItemKey, int> need)
+        // Цены разных товаров несопоставимы. Для очередной потребности ищем наиболее дешёвую полную партию.
+        private static ShipOrder Select(TurnIndex index, int homeSystem, int homeId, TradeModuleState market,
+            Ship ship, Dictionary<ItemKey, int> need)
         {
-            // На закупку отправляем только пустой транспорт.
-            int capacity = ship.Cargo.Capacity;
-            if (capacity <= 0) return default;
+            if (ship.Cargo.Capacity <= 0) return default;
+            foreach (var request in market.OrdersBuy)
+            {
+                if (!need.ContainsKey(request.Key)) continue;
+                var order = FindSupplier(index, homeSystem, homeId, ship, request.Key, request.Value.Price);
+                if (order.Type != EOrderType.None) return order;
+            }
+            return default;
+        }
+
+        // Предел действует при назначении. В приказ цена не записывается, при покупке её заново читает Settlement.
+        private static ShipOrder FindSupplier(TurnIndex index, int homeSystem, int homeId, Ship ship, ItemKey key, int limit)
+        {
+            ShipOrder best = default;
+            int bestPrice = limit;
+            bool bestLocal = false;
             var galaxy = index.Source.Systems;
-            // Ищем сначала у себя и только затем в соседних системах с воротами.
+            // Область поиска снабженца — система станции и её прямые соседи.
             var links = galaxy[homeSystem].links ?? System.Array.Empty<int>();
             for (int i = -1; i < links.Length; i++)
             {
@@ -82,19 +97,24 @@ namespace _Project.Scripts.Thinker
                 if (system.Stations == null) continue;
                 foreach (var seller in system.Stations)
                 {
-                    if (seller.Uid.Id == home.Uid.Id) continue;
+                    if (seller.Uid.Id == homeId) continue;
                     var offers = StationTradePlanner.MarketFor(seller, ship.Owner)?.OrdersSell;
-                    if (offers == null) continue;
-                    foreach (var pair in offers)
+                    if (offers == null || !offers.TryGetValue(key, out var sale) || sale.Price > bestPrice) continue;
+                    int load = SupplyLoad(ship.Cargo.Capacity, sale.Amount, IndustryTradeConstants.MinSupplyLoadPercent);
+                    if (load <= 0) continue;
+                    // При равной цене предпочитаем рейс без перехода, затем меньший ID станции.
+                    bool local = number == homeSystem;
+                    if (best.Type != EOrderType.None && sale.Price == bestPrice)
                     {
-                        if (!need.TryGetValue(pair.Key, out int amount) || amount <= 0) continue;
-                        int load = SupplyLoad(capacity, pair.Value.Amount, IndustryTradeConstants.MinSupplyLoadPercent);
-                        if (load <= 0) continue;
-                        return ShipOrder.Deliver(seller.Uid.Id, home.Uid.Id, pair.Key, load);
+                        if (bestLocal && !local) continue;
+                        if (local == bestLocal && seller.Uid.Id >= best.TargetId) continue;
                     }
+                    best = ShipOrder.Deliver(seller.Uid.Id, homeId, key, load);
+                    bestPrice = sale.Price;
+                    bestLocal = local;
                 }
             }
-            return default;
+            return best;
         }
     }
 }

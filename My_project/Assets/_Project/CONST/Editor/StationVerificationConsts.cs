@@ -43,6 +43,24 @@ namespace _Project.Scripts.Const
         public const int ExpectedSurplus = 300;
         public const float NewPriceMultiplier = 2f;
 
+        // Рынок поставщиков и изменение цены после назначения рейса.
+        public const int SupplierLimit = 95;
+        public const int CheapOffer = 92;
+        public const int ExpensiveOffer = 96;
+        public const int DispatchLimit = 65;
+        public const int DispatchPrice = 60;
+        public const int ReducedPrice = 55;
+        public const int RaisedPrice = 70;
+        public const int SupplyHold = 10;
+
+        // Пустая фабрика с двумя поставщиками. Склад делится поровну между тремя товарами.
+        public const int SupplyStorage = 60;
+        public const int SupplyPreparationTurns = 12;
+        public const int SupplyObservationTurns = 80;
+        public const int MinimumDeliveriesPerResource = 2;
+        public const int CeramicOrePerBatch = 3;
+        public const int CeramicIcePerBatch = 2;
+
         // Рецепты 102 и 150. Малый склад позволяет пройти порог спроса за две партии.
         public const int ChainTraderId = 3;
         public const long ChainPlayerBudget = 10_000;

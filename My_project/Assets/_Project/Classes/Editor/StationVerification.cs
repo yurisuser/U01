@@ -27,9 +27,9 @@ namespace _Project.Scripts.Editor
     {
         // ID берём из загруженной базы, как и рецепты.
         private static ItemKey Goods(string key) => new(EItemType.Item, CATALOG.Items.Single(x => x.Key == key).Id);
-        private static ItemKey Ore => Goods("minerals");
-        private static ItemKey Ice => Goods("ice");
-        private static ItemKey Ceramic => Goods("ceramics");
+        internal static ItemKey Ore => Goods("minerals");
+        internal static ItemKey Ice => Goods("ice");
+        internal static ItemKey Ceramic => Goods("ceramics");
         private static ItemKey Other => Goods("inorganic_carbon");
 
         public static void Run()
@@ -76,7 +76,7 @@ namespace _Project.Scripts.Editor
             UnityEngine.Debug.Log("STATION_VERIFICATION_PASS");
         }
 
-        private static void Check(bool ok, string error)
+        internal static void Check(bool ok, string error)
         {
             if (!ok) throw new InvalidOperationException(error);
         }
@@ -142,7 +142,7 @@ namespace _Project.Scripts.Editor
                 "После загрузки неверно обработана партия прыжкового топлива");
         }
 
-        private static Station Port(int id, bool player, params StationModule[] extra)
+        internal static Station Port(int id, bool player, params StationModule[] extra)
         {
             var owner = new Fraction(player ? VerificationConsts.PlayerOwnerId : VerificationConsts.SellerOwnerId, "station", 0, 0, null,
                 player ? EFractionTypes.Player : EFractionTypes.Regular, 0);
@@ -1189,10 +1189,10 @@ namespace _Project.Scripts.Editor
                 Line(station, iceSlot).DepositId == IceDeposit, $"Потеря назначения или груза (лёд первым — {iceFirst})");
         }
 
-        private static int LineSlot(Station station) =>
+        internal static int LineSlot(Station station) =>
             Array.FindIndex(station.Modules, m => m.Data is IndustryModuleData);
 
-        private static PlanetSys MiningSite() => new()
+        internal static PlanetSys MiningSite() => new()
         {
             Planet = new Planet { ResourceDeposits = new[] { new ResourceDeposit
                 { DepositId = OreDeposit, ResourceId = Ore.Id, ResourcePurity = OrePurity,
