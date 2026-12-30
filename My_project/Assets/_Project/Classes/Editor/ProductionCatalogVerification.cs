@@ -117,13 +117,17 @@ namespace _Project.Scripts.Editor
             var consumers = CATALOG.Recipes
                 .SelectMany(r => r.Inputs.Select(i => (Material: i.Key, Family: CATALOG.ProductionByRecipeId[r.Id].BaseRecipeId)))
                 .ToLookup(x => x.Material, x => x.Family);
-            // Двигательная подсистема нужна каждому корпусу. Второй тип изделия ей не обязателен.
             var propulsion = Goods("propulsion_core");
             Check(hullInputs.Contains(propulsion), "Корпус не требует двигательной подсистемы");
+            // Зонды выпускаются партиями на заводе, отдельно от пусковой установки в доке.
+            var probe = Goods("survey_probes");
+            var probes = CATALOG.Recipes.Single(r => r.Outputs.Single().Key == probe);
+            Check(CATALOG.ProductionByRecipeId[probes.Id].Site == EProductionSite.Factory &&
+                probes.Outputs[0].Quantity == ProbeBatchSize && probes.Inputs.Single(p => p.Key == propulsion).Quantity == 1,
+                "Неверное место выпуска или состав партии зондов");
             var materials = consumers.Select(g => g.Key).Union(hullInputs).ToArray();
             foreach (var key in materials)
             {
-                if (key == propulsion) continue;
                 int count = consumers[key].Distinct().Count() + (hullInputs.Contains(key) ? 1 : 0);
                 Check(count >= MinimumMaterialUses, $"У материала {key} всего {count} прямых применений");
             }

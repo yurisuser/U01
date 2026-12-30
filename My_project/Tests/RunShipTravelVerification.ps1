@@ -1,6 +1,6 @@
 ﻿param(
     [string]$UnityEditor,
-    [ValidateSet('Travel','Thinker','Turn','Galaxy','Economy','Extended','Scenes','Overview')]
+    [ValidateSet('Travel','Thinker','Turn','Galaxy','Economy','Supply','Extended','Scenes','Overview')]
     [string]$Suite = 'Travel'
 )
 $ErrorActionPreference = 'Stop'
@@ -88,6 +88,7 @@ $checks = @{
     Turn     = @('_Project.Scripts.Editor.TurnControllerVerification.Run','TURN_VERIFICATION_PASS')
     Galaxy   = @('_Project.Scripts.Editor.GalaxyTurnVerification.Run','GALAXY_VERIFICATION_PASS')
     Economy  = @('_Project.Scripts.Editor.GalaxyEconomyVerification.Run','ECONOMY_VERIFICATION_PASS')
+    Supply   = @('_Project.Scripts.Editor.SectorSupplyVerification.Run','SUPPLY_VERIFICATION_PASS')
     Extended = @('_Project.Scripts.Editor.GalaxyTurnVerification.RunExtended','GALAXY_VERIFICATION_PASS')
     Scenes   = @('_Project.Scripts.Editor.SceneTurnVerification.Run','SCENE_VERIFICATION_PASS')
     Overview = @('_Project.Scripts.Editor.SceneTurnVerification.RunOverview','OVERVIEW_VERIFICATION_PASS')
@@ -130,6 +131,17 @@ try {
         Remove-Item -LiteralPath $logPath
     }
     $arguments = '-batchmode -nographics -projectPath "{0}" -executeMethod {1} -logFile "{2}"' -f $testRoot, $method, $logPath
+    if ($Suite -eq 'Supply') {
+        # Пробная квота заводов берётся из рабочего Jobs только для проверки в редакторе.
+        $catalog = Get-Content -LiteralPath (Join-Path $projectRoot 'Docs/04 Контент/Jobs.json') -Encoding UTF8 -Raw | ConvertFrom-Json
+        $supply = @($catalog.jobs | Where-Object {
+            $_.behavior -eq 'Supply' -and $_.scope -eq 'Station' -and $_.productionSite -eq 'Factory'
+        })
+        if ($supply.Count -ne 1 -or $supply[0].rounding -ne 'ceil' -or [int]$supply[0].modulesPerShip -le 0) {
+            throw 'Нужна одна квота Supply для заводов с округлением вверх'
+        }
+        $arguments += ' -factoryModulesPerShip ' + [int]$supply[0].modulesPerShip
+    }
     # Проверки в Play Mode сами завершают редактор после выполнения.
     if ($Suite -notin 'Travel','Scenes','Overview') { $arguments += ' -quit' }
     Write-Output "Verification log: $logPath"

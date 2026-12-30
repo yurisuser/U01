@@ -1,0 +1,163 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using _Project.CONST;
+using _Project.DataAccess;
+using _Project.Items;
+using _Project.Scripts.Galaxy.Data;
+using _Project.Scripts.Galaxy.Generation;
+using _Project.Scripts.Simulation;
+using _Project.Scripts.Stations;
+using _Project.Scripts.Thinker;
+using UnityEngine;
+using static _Project.Scripts.Const.StationVerificationConsts;
+using static _Project.Scripts.Const.VerificationConsts;
+using static _Project.Scripts.Editor.StationVerification;
+
+namespace _Project.Scripts.Editor
+{
+    // Изолированный прогон ручного сектора. Снабженцы, полёты, сделки и выпуск проходят через Думатель.
+    public static class SectorSupplyVerification
+    {
+        public static void Run()
+        {
+            var args = Environment.GetCommandLineArgs();
+            int parameter = Array.IndexOf(args, "-factoryModulesPerShip");
+            if (parameter < 0 || parameter + 1 >= args.Length || !int.TryParse(args[parameter + 1], out int quota) || quota <= 0)
+                throw new ArgumentException("Для проверки снабжения нужна квота заводов из Jobs");
+            CatalogPreloader.PreloadAll(forceReload: true);
+            StarNameCatalog.Initialize();
+            var galaxy = GalaxyCreator.Create();
+            // Оставляем внутренние переходы и реальные координаты. Исходные станции только читаем.
+            var indices = Enumerable.Range(0, galaxy.Length).Where(i => galaxy[i].OwnerFrac?.Id == FreeholdsId).ToArray();
+            Check(indices.Length == FreeholdsSystems, "Состав сектора для проверки поставок");
+            var systems = indices.Select(i => galaxy[i]).ToArray();
+            for (int i = 0; i < systems.Length; i++)
+                systems[i].links = systems[i].links.Select(n => Array.IndexOf(indices, n)).Where(n => n >= 0).ToArray();
+
+            var initial = new WorldSnapshot { Systems = systems };
+            var order = FinalDemand();
+            Observe(initial, null, quota);
+            Observe(initial, order, quota);
+            Observe(initial, order, quota, loss: true);
+            if (quota != SupplyLinesPerTransport) Observe(initial, order, SupplyLinesPerTransport);
+            // Проверяем, не создаёт ли покупатель раннюю нехватку, скупая стартовые запасы шахт.
+            Observe(initial, order, quota, skipMines: true);
+            if (quota != SupplyLinesPerTransport) Observe(initial, order, SupplyLinesPerTransport, skipMines: true);
+            Debug.Log("SUPPLY_VERIFICATION_PASS");
+        }
+
+        // Покупателю нужны только компоненты корпусов, заводское оснащение и входы мгновенной сборки.
+        private static Dictionary<ItemKey, long> FinalDemand()
+        {
+            var demand = new Dictionary<ItemKey, long>();
+            var order = ProductionCatalogVerification.CalculateOrder(0, null, demand);
+            var result = new Dictionary<ItemKey, long>();
+            foreach (var recipe in order.batches.Keys)
+            {
+                var key = recipe.Outputs.Single().Key;
+                long internalUse = order.batches.Sum(b => b.Value * b.Key.Inputs.Where(p => p.Key == key).Sum(p => p.Quantity));
+                if (demand[key] > internalUse) result.Add(key, demand[key] - internalUse);
+            }
+            return result;
+        }
+
+        // До появления заказов верфей моделируем только вывоз готовых товаров. Дефицит переносим дальше.
+        private static void Collect(StarSys[] systems, Dictionary<ItemKey, long> backlog, bool skipMines)
+        {
+            foreach (var system in systems)
+            {
+                foreach (var port in system.Stations)
+                {
+                    if (skipMines && port.Modules.Any(m => m.Data is IndustryModuleData line && line.MiningCategory.HasValue))
+                        continue;
+                    if (StationTradePlanner.MarketFor(port) is not { } market) continue;
+                    foreach (var (key, offer) in market.OrdersSell)
+                    {
+                        if (!backlog.TryGetValue(key, out long need) || need == 0) continue;
+                        int amount = (int)Math.Min(need, offer.Amount);
+                        Check(port.Storage.GetAmount(key) >= amount, "Продажа сверх остатка при вывозе");
+                        port.Storage.Remove(key, amount);
+                        backlog[key] -= amount;
+                    }
+                }
+                StationTradePlanner.Refresh(system);
+            }
+        }
+
+        // Корабли только у промышленных станций. Число и характеристики заданы исключительно для опыта.
+        private static int AddTransports(StarSys[] systems, int quota)
+        {
+            int count = 0;
+            foreach (var system in systems)
+            foreach (var port in system.Stations)
+            {
+                var lines = port.Modules.Select(m => m.Data).OfType<IndustryModuleData>().Where(l => l.Recipe != null);
+                // Для шахт нормы в Jobs пока нет. Их флот одинаков во всех вариантах.
+                int mines = lines.Count(l => l.MiningCategory.HasValue);
+                int factories = lines.Count(l => !l.MiningCategory.HasValue);
+                int ships = (mines + SupplyLinesPerTransport - 1) / SupplyLinesPerTransport +
+                    (factories + quota - 1) / quota;
+                for (int i = 0; i < ships; i++)
+                {
+                    var ship = ThinkerVerification.Transport(++count, port.Owner);
+                    ship.Cargo.Capacity = FreighterHold;
+                    ship.Stats.WarpSpeed = SupplyTripWarpSpeed;
+                    ship.Position = port.Position;
+                    ship.Work = new ShipWork { SupervisorId = port.Uid.Id, Behavior = EShipBehavior.Supply };
+                    port.Modules.Select(m => m.State).OfType<DockModuleState>().Single().DockedShips.Add(ship);
+                }
+            }
+            return count;
+        }
+
+        // Прекращаем выпуск у одного поставщика. Остатки, его корабли и остальные линии сохраняются.
+        private static void StopTextileLine(StarSys[] systems)
+        {
+            foreach (var system in systems)
+            foreach (var port in system.Stations)
+            foreach (var module in port.Modules)
+            {
+                if (module.Data is not IndustryModuleData line || line.Recipe?.Outputs[0].Key != Goods("textiles")) continue;
+                module.Data = new IndustryModuleData();
+                StationTradePlanner.Refresh(system);
+                Debug.Log($"SUPPLY_LOSS system={system.Name} station={port.Uid.Id}");
+                return;
+            }
+            throw new InvalidOperationException("Не найден поставщик текстиля");
+        }
+
+        private static void Observe(WorldSnapshot initial, Dictionary<ItemKey, long> order, int quota,
+            bool loss = false, bool skipMines = false)
+        {
+            // Первый ход создаёт независимый снимок и стартовые заявки, затем добавляем транспорт в доки.
+            var world = ThinkerVerification.Step(initial, -1);
+            var buffer = new WorldSnapshot();
+            var playback = new ShipTurnPlayback();
+            int fleet = AddTransports(world.Systems, quota);
+            var backlog = new Dictionary<ItemKey, long>();
+            string mode = loss ? "loss" : order == null ? "idle" : skipMines ? "factories" : "orders";
+            var report = new SectorSupplyReport();
+            for (int period = 1; period <= SupplyPeriods; period++)
+            {
+                if (loss && period == 2) StopTextileLine(world.Systems);
+                if (order != null)
+                    foreach (var (key, n) in order)
+                    {
+                        backlog.TryGetValue(key, out long previous);
+                        backlog[key] = previous + n;
+                    }
+
+                while (world.Turn < period * IndustryTradeConstants.InitialMineInputTurns)
+                {
+                    var next = ThinkerVerification.Step(world, -1, buffer, playback);
+                    report.Measure(world, next, fleet);
+                    buffer = world;
+                    world = next;
+                    if (order != null) Collect(world.Systems, backlog, skipMines);
+                }
+                report.Finish(mode, period, quota, fleet, backlog.Values.Sum());
+            }
+        }
+    }
+}

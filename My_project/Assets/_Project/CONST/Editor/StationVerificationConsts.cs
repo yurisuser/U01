@@ -13,6 +13,9 @@ namespace _Project.Scripts.Const
         public const int InterceptTurretCount = 12;
         public const int EquipmentFamilyCount = 24;
         public const int SampleMissileCount = 16;
+        public const int ProbeBatchSize = 4;
+        public const int SupplyLinesPerTransport = 3; // Только для изолированной проверки Фрихолда.
+        public const int SupplyPeriods = 3;
         // Расчётный интервал для сравнения мощностей, не частота заказов фракции.
         public const int IndustrySampleTurns = 400;
         public const int OrderFactoryFamilies = 49;
