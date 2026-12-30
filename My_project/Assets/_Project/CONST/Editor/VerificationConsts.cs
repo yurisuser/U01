@@ -9,6 +9,14 @@ namespace _Project.Scripts.Const
         public const int ExtendedRunTurns = 100;
         public const int EconomySamples = 3; // Независимые генерации при проверке географии сырья.
         public const int EconomyProductionTurns = 30; // Замер выпуска без вывоза и пополнения запасов извне.
+        // Границы выборки для сравнения карт. Они не влияют на саму генерацию.
+        public const float PoorPurity = 0.15f;
+        public const float RichPurity = 0.40f;
+        public const float HardAccess = 0.05f;
+        public const float EasyAccess = 0.50f;
+        public const float HighAbundance = 0.75f;
+        public const double MaxDepositCorrelation = 0.10;
+        public const int DepositCorrelationSample = 10_000;
         public const int LogIntervalTurns = 20;
         public const float OrbitRadiusTolerance = 0.001f; // Погрешность координат float у края системы.
 

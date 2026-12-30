@@ -23,7 +23,8 @@ namespace _Project.Scripts.Const
         public const int UnrestrictedMiningFormat = 10; // Фракция больше не хранит порог добычи.
         public const int RecipeIdFormat = 11; // Линия хранит только ID рецепта из каталога.
         public const int MoneyInCentsFormat = 12; // Баланс игрока, цены станций и отчёты рынка в копейках.
-        public const int SaveFormat = MoneyInCentsFormat;
+        public const int DepositAbundanceFormat = 13; // Распространённость на планетах и лунах.
+        public const int SaveFormat = DepositAbundanceFormat;
         public const int SaveCollectionLimit = 10000000;
     }
 }

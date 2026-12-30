@@ -15,17 +15,30 @@ namespace _Project.Scripts.Const
         public const int IndustrySampleTurns = 400;
         public const int OrderFactoryFamilies = 49;
         public const int OrderFactoryModules = 62;
-        public const int OrderRawUnits = 58_740;
-        public const int ArmedOrderRawUnits = 58_985;
+        public const int OrderRawUnits = 58_133;
+        public const int ArmedOrderRawUnits = 58_378;
         public const int OrderRawTypes = 14;
-        public const int OrderFactoryTurns = 14_118;
+        public const int OrderFactoryTurns = 14_100;
         // Полная потребность с учётом производства входных товаров самих шахт.
         public const int SupplyPassLimit = 32;
         public const float SupplyReferencePurity = 0.25f;
-        public const int SuppliedRawUnits = 80_525;
-        public const int SuppliedMineLines = 76;
-        public const int SuppliedFactoryLines = 69;
-        public const int SuppliedFactoryTurns = 17_330;
+        public const float SupplyReferenceAvailability = 0.11f;
+        // Контроль стоимости до округления до целых единиц. Допуск учитывает точность норм в базе.
+        public const double ExpectedMiningCostShare = 0.30;
+        public const double MiningCostShareTolerance = 0.00001;
+        public const float PlanetAbundance = 0.27f;
+        public const float MoonAbundance = 0.83f;
+        public const float ExpectedOldAbundance = 0.50f;
+        public const int FullMineBatchOutput = 1_163;
+        public const int FullMineBatchGraphene = 117;
+        public static readonly (float Availability, int Composites)[] MineralInputCases =
+        {
+            (0f, 5_596), (0.05f, 1_292), (0.11f, 861), (0.25f, 630), (0.50f, 133), (0.75f, 56), (1f, 31)
+        };
+        public const int SuppliedRawUnits = 99_023;
+        public const int SuppliedMineLines = 92;
+        public const int SuppliedFactoryLines = 85;
+        public const int SuppliedFactoryTurns = 23_438;
         public const int OrderHullTurns = 270;
         public const int RawMaterialCount = 18;
         public static readonly string[] RetainedHullItemKeys =
@@ -44,7 +57,7 @@ namespace _Project.Scripts.Const
         public const int DualOreLimit = 6_000;
         public const int DualIceLimit = 4_000;
         public const int DualCeramicLimit = 4_000;
-        public const int MineCompositeLimit = 438;
+        public const int MineCompositeLimit = 8_415;
         public const int MineGrapheneLimit = 350;
         public const int MineMineralLimit = 3_500;
 
@@ -118,8 +131,8 @@ namespace _Project.Scripts.Const
         public const int ProductionTestStorage = 300;
         public const int CeramicBatchOutput = 10;
         public const int ArmorBatchOutput = 20;
-        public const int MiningFirstMaterial = 3;
-        public const int MiningSecondMaterial = 2;
+        public const int MiningFirstMaterial = 43;
+        public const int MiningSecondMaterial = 42;
         public const int MiningGraphene = 2;
         public const int MiningGrapheneThird = 2;
         public const int SupplyPreparationTurns = 12;

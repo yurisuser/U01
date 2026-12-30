@@ -36,6 +36,14 @@ namespace _Project.Scripts.Editor
                         recipe.Inputs[0].Key == extraction && !recipe.InputRates[0].ByOutput &&
                         recipe.Inputs[1].Key == Goods("graphene") && recipe.InputRates[1].ByOutput,
                         $"Ошибка входных товаров шахты {recipe.Key}");
+                    // База хранит физическую норму. Стоимость проверяем только на эталонной залежи.
+                    double extractionCost = CATALOG.ItemsById[extraction.Id].Price * recipe.Inputs[0].Quantity /
+                        recipe.InputRates[0].PerUnits / SupplyReferencePurity;
+                    double liftCost = CATALOG.ItemsById[recipe.Inputs[1].Key.Id].Price * recipe.Inputs[1].Quantity /
+                        recipe.InputRates[1].PerUnits;
+                    double share = (extractionCost + liftCost) / CATALOG.ItemsById[output.Id].Price;
+                    Check(Math.Abs(share - ExpectedMiningCostShare) <= MiningCostShareTolerance,
+                        $"Суммарные затраты {recipe.Key} на эталонной залежи составили {share:P4}");
                 }
                 else Check(recipe.Inputs.Length == 0, "Сбор облака использует оборудование шахты");
                 Check((site == EProductionSite.OrbitalMine) == !output.Key.Equals(cloud) &&
@@ -305,7 +313,7 @@ namespace _Project.Scripts.Editor
                             var rate = recipe.InputRates[i];
                             int volume = rate.ByOutput ? produced : count * batch;
                             next.TryGetValue(material.Key, out long previous);
-                            next[material.Key] = previous + rate.Required(material.Quantity, 0, volume);
+                            next[material.Key] = previous + rate.Required(material.Quantity, 0, volume, SupplyReferenceAvailability);
                         }
                     }
                 }

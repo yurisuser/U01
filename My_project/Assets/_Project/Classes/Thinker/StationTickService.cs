@@ -25,7 +25,7 @@ namespace _Project.Scripts.Thinker
                     if (recipe.Type == ERecipeType.Extraction)
                     {
                         var deposit = StationIndustry.Deposit(system, station, state.DepositId, state.ResourceId);
-                        if (deposit.HasValue) Extract(station.Storage, recipe, state, deposit.Value.ResourcePurity);
+                        if (deposit.HasValue) Extract(station.Storage, recipe, state, deposit.Value);
                     }
                     // Старая линия в сохранении не должна выпускать оборудование дока без заказа.
                     else if (!CATALOG.ProductionByRecipeId.TryGetValue(recipe.Id, out var route) ||
@@ -40,10 +40,10 @@ namespace _Project.Scripts.Thinker
             TryProduce(storage, recipe.CycleTurns, state, recipe.Inputs, recipe.Outputs);
 
         // Добыча уточняет размер партии по месторождению. Остатки меняются только при успешном выпуске.
-        private static void Extract(StationStorage storage, Recipe recipe, IndustryModuleState state, float purity)
+        private static void Extract(StationStorage storage, Recipe recipe, IndustryModuleState state, in ResourceDeposit deposit)
         {
             var output = recipe.Outputs[0];
-            double extracted = (double)(output.Quantity * purity) + state.Remainder;
+            double extracted = (double)(output.Quantity * deposit.ResourcePurity) + state.Remainder;
             int units = checked((int)Math.Floor(extracted));
             Span<ItemStack> inputs = stackalloc ItemStack[recipe.Inputs?.Length ?? 0];
             Span<ItemStack> outputs = stackalloc ItemStack[1];
@@ -58,10 +58,10 @@ namespace _Project.Scripts.Thinker
                     // При низкой чистоте на первую целую единицу уходит несколько циклов.
                     // Материал для подъёма нужен уже на старте, списываем его только при выдаче.
                     if (rate.ByOutput && units == 0 &&
-                        storage.GetAmount(item.Key) < rate.Required(quantity, state.ProducedUnits, 1)) return;
+                        storage.GetAmount(item.Key) < rate.Required(quantity, state.ProducedUnits, 1, deposit.Availability)) return;
                     quantity = rate.ByOutput
-                        ? rate.Required(quantity, state.ProducedUnits, units)
-                        : rate.Required(quantity, state.ProcessedUnits, output.Quantity);
+                        ? rate.Required(quantity, state.ProducedUnits, units, deposit.Availability)
+                        : rate.Required(quantity, state.ProcessedUnits, output.Quantity, deposit.Availability);
                 }
                 inputs[i] = new ItemStack(item.Key, quantity);
             }
@@ -92,7 +92,7 @@ namespace _Project.Scripts.Thinker
             for (int i = 0; i < (recipe.Inputs?.Length ?? 0); i++)
             {
                 var input = recipe.Inputs[i];
-                int amount = ProductionStoragePlan.Input(recipe, i, cycles, product);
+                int amount = ProductionStoragePlan.Input(recipe, i, cycles, product, source.Availability);
                 if (!storage.CanAdd(input.Key, amount))
                     throw new InvalidOperationException($"Нет места для начальных материалов {recipe.Key}");
                 storage.Add(input.Key, amount);
@@ -100,7 +100,7 @@ namespace _Project.Scripts.Thinker
             for (int i = 0; i < initialCycles; i++)
             {
                 state.ProductionProgressTurns = recipe.CycleTurns;
-                Extract(storage, recipe, state, purity);
+                Extract(storage, recipe, state, source);
             }
         }
 

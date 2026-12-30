@@ -62,7 +62,7 @@ namespace _Project.Scripts.Stations
                     };
                     // Суммируем потребности линий одной орбиты, включая твёрдые материалы газовых шахт.
                     var storage = new ProductionStoragePlan();
-                    foreach (var source in group) storage.AddLine(source.Recipe, source.Purity);
+                    foreach (var source in group) storage.AddLine(source.Recipe, source.Deposit);
                     modules.AddRange(storage.Stores());
 
                     int firstLine = modules.Count;
@@ -76,7 +76,7 @@ namespace _Project.Scripts.Stations
                         throw new System.InvalidOperationException("Орбита станции уже занята");
                     foreach (var source in group)
                     {
-                        if (!StationIndustry.TryAssignMine(sys, index, slot++, source.Recipe, source.DepositId))
+                        if (!StationIndustry.TryAssignMine(sys, index, slot++, source.Recipe, source.Deposit.DepositId))
                             throw new System.InvalidOperationException("Недоступное месторождение станции NPC");
                     }
                     storage.Apply(sys.Stations[index].Storage);
@@ -250,9 +250,7 @@ namespace _Project.Scripts.Stations
                 resourceIds.Add(deposit.ResourceId);
                 sources.Add(new MiningSource
                 {
-                    ResourceId = deposit.ResourceId,
-                    DepositId = deposit.DepositId,
-                    Purity = deposit.ResourcePurity,
+                    Deposit = deposit,
                     PlanetIndex = planetIndex,
                     MoonIndex = moonIndex,
                     Recipe = recipe,
@@ -291,9 +289,7 @@ namespace _Project.Scripts.Stations
 
         private sealed class MiningSource
         {
-            public int ResourceId;
-            public int DepositId;
-            public float Purity;
+            public ResourceDeposit Deposit;
             public int PlanetIndex;
             public int MoonIndex;
             public Recipe Recipe;

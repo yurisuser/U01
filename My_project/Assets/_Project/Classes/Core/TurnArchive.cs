@@ -349,7 +349,8 @@ namespace _Project.Scripts.Core
         private ResourceDeposit Deposit(ResourceDeposit d) => new()
         {
             DepositId = I(d.DepositId), ResourceId = I(d.ResourceId),
-            ResourcePurity = F(d.ResourcePurity), Availability = F(d.Availability)
+            ResourcePurity = F(d.ResourcePurity), Availability = F(d.Availability),
+            Abundance = _version >= ThinkerConsts.DepositAbundanceFormat ? F(d.Abundance) : DepositConstants.LegacyAbundance
         };
 
         private Station Port(Station s)

@@ -771,10 +771,13 @@ namespace _Project.Scripts.UI
                 valueList.Append(string.Empty).Append('\n');
 
                 paramList.Append("purity:").Append('\n');
-                valueList.Append(FormatFloat2(d.ResourcePurity, treatZeroAsMissing: false)).Append('\n');
+                valueList.Append(d.ResourcePurity.ToString("P2")).Append('\n');
 
                 paramList.Append("availability:").Append('\n');
-                valueList.Append(FormatFloat2(d.Availability, treatZeroAsMissing: false)).Append('\n');
+                valueList.Append(d.Availability.ToString("P2")).Append('\n');
+
+                paramList.Append("abundance:").Append('\n');
+                valueList.Append(d.Abundance.ToString("P2")).Append('\n');
 
                 if (i < deposits.Length - 1)
                 {

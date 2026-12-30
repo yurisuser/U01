@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using _Project.CONST;
 using _Project.DataAccess;
 using _Project.Scripts.Galaxy.Data;
 
@@ -11,9 +12,30 @@ namespace _Project.Scripts.Galaxy.Generation
         private static readonly Random Rng = new Random();
         private static IReadOnlyList<CatalogItem> _sourceCatalog;
         private static readonly Dictionary<string, int> IdByKey = new(StringComparer.Ordinal);
-        private static readonly float PlanetSourceK = 1.0f;
-        private static readonly float MoonSourceK = 0.75f;
-        private static float starMetallicity = 0f;
+        // Качество каждого ресурса выбираем отдельно от частоты его появления в системе.
+        private static float Sample((double Probability, double Value)[] curve, double draw)
+        {
+            for (int i = 1; i < curve.Length; i++)
+            {
+                var high = curve[i];
+                if (draw > high.Probability) continue;
+                var low = curve[i - 1];
+                double part = (draw - low.Probability) / (high.Probability - low.Probability);
+                return (float)(low.Value + part * (high.Value - low.Value));
+            }
+            throw new InvalidOperationException("Распределение характеристики залежи должно доходить до 100 %");
+        }
+
+        // Каждый параметр получает отдельное случайное число.
+        private static ResourceDeposit CreateDeposit(int id, int resourceId, Random random) => new()
+        {
+            DepositId = id,
+            ResourceId = resourceId,
+            ResourcePurity = Sample(DepositConstants.Purity, random.NextDouble()),
+            Availability = Sample(DepositConstants.Availability, random.NextDouble()),
+            Abundance = (float)(1 - Math.Pow(random.NextDouble(), DepositConstants.AbundanceExponent))
+        };
+
         private static float GetFullness(StarSys starSys, int objAmmount)
         {
             float typeK = starSys.Star.type switch
@@ -46,7 +68,6 @@ namespace _Project.Scripts.Galaxy.Generation
             for (int i = 0; i < galaxy.Length; i++)
             {
                 var starSys = galaxy[i];
-                starMetallicity = starSys.Star.metallicity;
                 MakeStarSys(ref starSys);
                 galaxy[i] = starSys;
             }           
@@ -162,7 +183,7 @@ namespace _Project.Scripts.Galaxy.Generation
                     Add("salts");
                     break;
             }
-            return GenerateDeposits(candidates, fullness, PlanetSourceK);
+            return GenerateDeposits(candidates, fullness);
         }
 
         private static ResourceDeposit[] GetMoonDeposit(Moon moon, Planet planet, float fullness)
@@ -225,7 +246,7 @@ namespace _Project.Scripts.Galaxy.Generation
             }
 
 
-            return GenerateDeposits(candidates, fullness, MoonSourceK);
+            return GenerateDeposits(candidates, fullness);
         }
 
         private static int GetObjectsAmount(StarSys starSys)
@@ -255,7 +276,7 @@ namespace _Project.Scripts.Galaxy.Generation
             _sourceCatalog = CATALOG.Items;
         }
 
-        private static ResourceDeposit[] GenerateDeposits(IReadOnlyList<int> candidates, float fullness, float k)
+        private static ResourceDeposit[] GenerateDeposits(IReadOnlyList<int> candidates, float fullness)
         {
             if (candidates == null || candidates.Count == 0)
                 return Array.Empty<ResourceDeposit>();
@@ -278,17 +299,7 @@ namespace _Project.Scripts.Galaxy.Generation
                 int candidateIndex = Rng.Next(uniqueCandidates.Count);
                 int resId = uniqueCandidates[candidateIndex];
                 uniqueCandidates.RemoveAt(candidateIndex);
-                float level = fullness * (0.6f + 0.4f * (float)Rng.NextDouble());
-                level = Math.Clamp(level, 0.1f, 1f);
-                float availability = fullness * k * starMetallicity * (0.8f + 0.2f * (float)Rng.NextDouble());
-                availability = Math.Clamp(availability, 0.0f, 1.0f);
-                deposits[i] = new ResourceDeposit
-                {
-                    DepositId = i + 1,
-                    ResourceId = resId,
-                    ResourcePurity = level,
-                    Availability = availability
-                };
+                deposits[i] = CreateDeposit(i + 1, resId, Rng);
             }
 
             return deposits;

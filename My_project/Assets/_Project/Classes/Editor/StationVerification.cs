@@ -55,6 +55,7 @@ namespace _Project.Scripts.Editor
             VerifyProductionCatalog();
             VerifyCreditPrecision();
             VerifyStoragePlan();
+            VerifyAvailabilityCosts();
             VerifyJumpFuelBatch();
             VerifyFrame();
             VerifyDockRefit();
@@ -164,7 +165,7 @@ namespace _Project.Scripts.Editor
             // При чистоте 50 % у шахты разные основания для списания композитов и графена.
             var ore = CATALOG.Recipes.Single(r => r.Key == "extract_minerals");
             plan = new ProductionStoragePlan();
-            plan.AddLine(ore, OrePurity);
+            plan.AddLine(ore, MiningSite().Planet.ResourceDeposits[0]);
             var mine = Port(1, false, Mine(ECargoType.Solid), plan.Stores().Single());
             system = new StarSys { Stations = new[] { mine }, PlanetSysArr = new[] { MiningSite() } };
             int slot = LineSlot(mine);
@@ -1227,6 +1228,34 @@ namespace _Project.Scripts.Editor
                 Line(station, slot).ProductionProgressTurns == 0, "Выпуск задержанной партии после изменения лимита");
         }
 
+        // При той же чистоте расход графена и выход не зависят от трудности извлечения.
+        private static void VerifyAvailabilityCosts()
+        {
+            var recipe = CATALOG.Recipes.Single(r => r.Key == "extract_minerals");
+            foreach (var (availability, composites) in MineralInputCases)
+            {
+                var body = MiningSite();
+                ref var deposit = ref body.Planet.ResourceDeposits[0];
+                deposit.Availability = availability;
+                deposit.ResourcePurity = SupplyReferencePurity;
+                var plan = new ProductionStoragePlan();
+                plan.AddLine(recipe, deposit);
+                var mine = Port(1, false, Mine(ECargoType.Solid), plan.Stores().Single());
+                var system = new StarSys { Stations = new[] { mine }, PlanetSysArr = new[] { body } };
+                int slot = LineSlot(mine), turn = 0;
+                Check(StationIndustry.TryBind(system, 0, 0) &&
+                    StationIndustry.TryAssignMine(system, 0, slot, recipe, OreDeposit), "Не назначена контрольная шахта");
+                mine = system.Stations[0];
+                plan.Apply(mine.Storage);
+                // Количества заданы независимо от штатного расчёта складов и стартовой поставки.
+                mine.Cargo.Add(Goods("structural_composites"), composites);
+                mine.Cargo.Add(Goods("graphene"), FullMineBatchGraphene);
+                Advance(system, ref turn, IndustrySampleTurns);
+                Check(mine.Cargo.GetAmount(Ore) == FullMineBatchOutput && mine.Cargo.Used == FullMineBatchOutput,
+                    $"Расход материалов на залежи с доступностью {availability:P2}");
+            }
+        }
+
         // Первая единица входного товара оплачивается один раз, включая цикл после загрузки.
         private static void VerifyMiningInputs()
         {
@@ -1347,10 +1376,10 @@ namespace _Project.Scripts.Editor
         {
             Planet = new Planet { ResourceDeposits = new[] { new ResourceDeposit
                 { DepositId = OreDeposit, ResourceId = Ore.Id, ResourcePurity = OrePurity,
-                    Availability = 0f } } },
+                    Availability = 0f, Abundance = PlanetAbundance } } },
             Moons = new[] { new Moon { ResourceDeposits = new[] { new ResourceDeposit
                 { DepositId = IceDeposit, ResourceId = Ice.Id, ResourcePurity = IcePurity,
-                    Availability = DifficultDepositAvailability } } } }
+                    Availability = DifficultDepositAvailability, Abundance = MoonAbundance } } } }
         };
 
         // Доступность 0 % на планете и 10 % на луне не мешает назначению и добыче после загрузки.
@@ -1384,6 +1413,8 @@ namespace _Project.Scripts.Editor
             ports = system.Stations;
             Check(ports[PlanetStation].Owner?.FractionType == EFractionTypes.Player &&
                 ports[PlanetStation].Owner == ports[MoonStation].Owner &&
+                system.PlanetSysArr[0].Planet.ResourceDeposits[0].Abundance == PlanetAbundance &&
+                system.PlanetSysArr[0].Moons[0].ResourceDeposits[0].Abundance == MoonAbundance &&
                 system.PlanetSysArr[0].Moons[0].ResourceDeposits[0].Availability == DifficultDepositAvailability,
                 "После загрузки потерян владелец станций или доступность месторождения");
             int turn = next.Turn;
@@ -1481,6 +1512,9 @@ namespace _Project.Scripts.Editor
                 Uses(MoonStation, "extract_ice") && Uses(Factory, "manufacture_ceramics"),
                 "Старые линии не привязаны к каталогу");
             int turn = state.CurrentTurnNumber;
+            Check(system.PlanetSysArr[0].Planet.ResourceDeposits[0].Abundance == ExpectedOldAbundance &&
+                system.PlanetSysArr[0].Moons[0].ResourceDeposits[0].Abundance == ExpectedOldAbundance,
+                "Неверная распространённость у месторождения прежней партии");
             Check(ports[PlanetStation].Cargo.GetAmount(Ore) == LegacyOreStock &&
                 ports[MoonStation].Cargo.GetAmount(Ice) == LegacyIceStock, "Загрузка изменила накопленные товары");
             Advance(system, ref turn, MineTestTurns - turn);

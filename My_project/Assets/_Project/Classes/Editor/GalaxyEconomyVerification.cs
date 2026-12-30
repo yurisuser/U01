@@ -27,6 +27,7 @@ namespace _Project.Scripts.Editor
             {
                 var galaxy = GalaxyCreator.Create();
                 if (galaxy.Length == 0) throw new InvalidOperationException("Пустая галактика");
+                ReportDeposits(galaxy, sample);
                 var stations = galaxy.SelectMany(s => s.Stations ?? Array.Empty<Station>()).ToArray();
                 if (stations.Length == 0) throw new InvalidOperationException("В галактике нет станций");
                 var resources = CATALOG.Items.Where(i => i.IsMineable).OrderBy(i => i.Id).Select(i => i.Id).ToArray();
@@ -72,6 +73,43 @@ namespace _Project.Scripts.Editor
                 VerifyGeneratedStores(galaxy, sample);
             }
             Debug.Log("ECONOMY_VERIFICATION_PASS");
+        }
+
+        // По всей карте проверяем и независимость трёх параметров, и наличие крайних сочетаний.
+        private static void ReportDeposits(StarSys[] galaxy, int sample)
+        {
+            var rows = galaxy.SelectMany(Deposits).ToArray();
+            if (rows.Length == 0 || rows.Any(d => !(d.ResourcePurity > 0 && d.ResourcePurity <= 1 &&
+                    d.Availability >= 0 && d.Availability <= 1 && d.Abundance >= 0 && d.Abundance <= 1)))
+                throw new InvalidOperationException("Некорректные свойства месторождений");
+
+            // Корреляция выявит случайное возвращение общего множителя или общего случайного числа.
+            double Correlation(Func<ResourceDeposit, double> x, Func<ResourceDeposit, double> y)
+            {
+                double meanX = rows.Average(x), meanY = rows.Average(y);
+                double xx = 0, yy = 0, xy = 0;
+                foreach (var row in rows)
+                {
+                    double a = x(row) - meanX, b = y(row) - meanY;
+                    xx += a * a;
+                    yy += b * b;
+                    xy += a * b;
+                }
+                double result = xy / Math.Sqrt(xx * yy);
+                if (rows.Length >= VerificationConsts.DepositCorrelationSample &&
+                    !(Math.Abs(result) <= VerificationConsts.MaxDepositCorrelation))
+                    throw new InvalidOperationException($"Параметры месторождений связаны, корреляция {result}");
+                return result;
+            }
+
+            var pa = Correlation(d => d.ResourcePurity, d => d.Availability);
+            var pb = Correlation(d => d.ResourcePurity, d => d.Abundance);
+            var ab = Correlation(d => d.Availability, d => d.Abundance);
+            int poor = rows.Count(d => d.ResourcePurity <= VerificationConsts.PoorPurity && d.Availability >= VerificationConsts.EasyAccess);
+            int rich = rows.Count(d => d.ResourcePurity >= VerificationConsts.RichPurity && d.Availability <= VerificationConsts.HardAccess);
+            int rare = rows.Count(d => d.ResourcePurity >= VerificationConsts.RichPurity &&
+                d.Availability >= VerificationConsts.EasyAccess && d.Abundance >= VerificationConsts.HighAbundance);
+            Debug.Log(FormattableString.Invariant($"ECON_DEPOSITS sample={sample} count={rows.Length} pa={pa:F5} pb={pb:F5} ab={ab:F5} poorEasy={poor} richHard={rich} rare={rare}"));
         }
 
         // После основных замеров доводим общие склады реальных станций до конца стартового периода.
@@ -147,7 +185,7 @@ namespace _Project.Scripts.Editor
             var source = deposits.Single(d => d.DepositId == deposit && d.ResourceId == product.Id);
             availability = source.Availability;
             var plan = new ProductionStoragePlan();
-            plan.AddLine(recipe, source.ResourcePurity);
+            plan.AddLine(recipe, source);
             var stores = plan.Stores().Prepend(StationFactory.Mine(category)).ToArray();
             var mine = StationVerification.Port(1, false, stores);
             mine.PlanetIndex = planet;
@@ -171,7 +209,7 @@ namespace _Project.Scripts.Editor
                 var part = recipe.Inputs[i];
                 var rate = recipe.InputRates[i];
                 long volume = rate.ByOutput ? produced : line.ProcessedUnits;
-                long expected = (long)Math.Ceiling((decimal)volume * part.Quantity / rate.PerUnits);
+                long expected = rate.Required(part.Quantity, 0, checked((int)volume), source.Availability);
                 if (initial[part.Key] - mine.Cargo.GetAmount(part.Key) != expected)
                     throw new InvalidOperationException($"Неверный расход {part.Key} по рецепту {recipe.Key}");
             }
