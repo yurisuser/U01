@@ -56,6 +56,7 @@ namespace _Project.Scripts.Stations
                     module.State = new TradeModuleState();
                     break;
                 case EStationModuleType.Reactor:
+                case EStationModuleType.Equipment:
                 case EStationModuleType.Administration:
                     break;
                 default: throw new ArgumentOutOfRangeException(nameof(type));
@@ -67,8 +68,8 @@ namespace _Project.Scripts.Stations
         public static StationModule ProductionLine(int recipeId)
         {
             if (!CATALOG.ProductionByRecipeId.TryGetValue(recipeId, out var route) ||
-                route.Site is not (EProductionSite.Factory or EProductionSite.EquipmentDock))
-                throw new ArgumentException("Ожидается рецепт фабрики или дока оборудования.", nameof(recipeId));
+                route.Site != EProductionSite.Factory)
+                throw new ArgumentException("Для линии нужен заводской рецепт.", nameof(recipeId));
             var module = Module(EStationModuleType.Industry);
             ((IndustryModuleData)module.Data).Recipe = CATALOG.RecipesById[recipeId];
             return module;
@@ -126,6 +127,10 @@ namespace _Project.Scripts.Stations
                     case EStationModuleType.Trade:
                         if (trade || module.State is not TradeModuleState || module.Data is not TradeModuleData) return false;
                         trade = true;
+                        break;
+                    case EStationModuleType.Equipment:
+                        // Собственный док оборудования игрока пока не предусмотрен.
+                        if (station.Owner == null || station.Owner.FractionType == EFractionTypes.Player) return false;
                         break;
                     case EStationModuleType.Administration: break;
                     default: return false;

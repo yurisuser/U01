@@ -63,6 +63,7 @@ namespace _Project.Scripts.Editor
             {
                 var hull = CATALOG.HullRecipes[order.ModelKey];
                 Check(hull.Inputs.All(x => ordinary.Contains(x.Key)), $"Недоступен корпус {order.ModelKey}");
+                VerifyNpcLoadout(order);
                 foreach (var device in order.Devices)
                 {
                     var recipe = CATALOG.RecipesById[device.RecipeId];
@@ -81,21 +82,60 @@ namespace _Project.Scripts.Editor
             VerifyMaterials(SampleMissileCount, ArmedOrderRawUnits);
         }
 
+        // На складе только внешние изделия и точный запас деталей на один штатный комплект.
+        private static void VerifyNpcLoadout(ShipLoadout order)
+        {
+            var station = Port(1, false, Module(EStationModuleType.Equipment), Store(ECargoType.Solid, MainStorage),
+                Store(ECargoType.Gas, MainStorage), Store(ECargoType.Liquid, MainStorage));
+            var expected = new Dictionary<ItemKey, int>();
+            foreach (var device in order.Devices)
+            {
+                var recipe = CATALOG.RecipesById[device.RecipeId];
+                var product = recipe.Outputs.Single().Key;
+                expected.Add(product, device.Amount);
+                if (CATALOG.ProductionByRecipeId[recipe.Id].Site == EProductionSite.Factory)
+                    station.Cargo.Add(product, device.Amount);
+                else
+                    foreach (var part in recipe.Inputs) station.Cargo.Add(part.Key, part.Quantity * device.Amount);
+            }
+            Check(NpcEquipmentDock.TryPrepare(station, order.Devices, new Dictionary<ItemKey, int>()) &&
+                station.Cargo.Used == expected.Values.Sum() &&
+                expected.All(x => station.Cargo.GetAmount(x.Key) == x.Value),
+                $"Ошибочный расход при сборке комплекта {order.Key}");
+            Check(!NpcEquipmentDock.TryPrepare(station, order.Devices, expected),
+                $"Комплект {order.Key} выдан повторно после бронирования");
+        }
+
         // Проверяем фактический расход и выход каждого изделия на складе за одну полную партию.
         private static void VerifyCatalogBatches()
         {
             foreach (var recipe in CATALOG.Recipes.Where(r => r.Type != ERecipeType.Extraction))
             {
-                var station = Port(1, false, ProductionLine(recipe.Id), Store(ECargoType.Solid, MainStorage),
+                bool local = CATALOG.ProductionByRecipeId[recipe.Id].Site == EProductionSite.EquipmentDock;
+                var station = Port(1, false, local ? Module(EStationModuleType.Equipment) : ProductionLine(recipe.Id),
+                    Store(ECargoType.Solid, MainStorage),
                     Store(ECargoType.Gas, MainStorage), Store(ECargoType.Liquid, MainStorage));
                 var system = new StarSys { Stations = new[] { station } };
                 int turn = 0;
                 foreach (var part in recipe.Inputs) station.Cargo.Add(part.Key, part.Quantity);
                 var output = recipe.Outputs.Single();
-                while (turn < recipe.CycleTurns - 1) StationTickService.TickTurn(system, ++turn);
-                Check(station.Cargo.GetAmount(output.Key) == 0 &&
-                    recipe.Inputs.All(x => station.Cargo.GetAmount(x.Key) == x.Quantity), $"Ранний выпуск {recipe.Key}");
-                StationTickService.TickTurn(system, ++turn);
+                if (local)
+                {
+                    // Два хода без заявки не запускают сборку. Сам заказ выполняется без смены хода.
+                    StationTickService.TickTurn(system, ++turn);
+                    StationTickService.TickTurn(system, ++turn);
+                    var request = new[] { new LoadoutDevice(recipe.Id, 1, 0) };
+                    Check(station.Cargo.GetAmount(output.Key) == 0 &&
+                        NpcEquipmentDock.TryPrepare(station, request, new Dictionary<ItemKey, int>()),
+                        $"Сборка по запросу {recipe.Key}");
+                }
+                else
+                {
+                    while (turn < recipe.CycleTurns - 1) StationTickService.TickTurn(system, ++turn);
+                    Check(station.Cargo.GetAmount(output.Key) == 0 &&
+                        recipe.Inputs.All(x => station.Cargo.GetAmount(x.Key) == x.Quantity), $"Ранний выпуск {recipe.Key}");
+                    StationTickService.TickTurn(system, ++turn);
+                }
                 Check(station.Cargo.GetAmount(output.Key) == output.Quantity &&
                     recipe.Inputs.All(x => station.Cargo.GetAmount(x.Key) == 0), $"Ошибка партии {recipe.Key}");
             }
@@ -107,14 +147,46 @@ namespace _Project.Scripts.Editor
             }
             var laser = For("combat_laser");
             var booster = For("shield_booster");
-            var port = Port(1, false, ProductionLine(laser.Id), ProductionLine(booster.Id), Store(ECargoType.Solid, MainStorage));
+            var port = Port(1, false, ProductionLine(laser.Id), Store(ECargoType.Solid, MainStorage));
             int factory = LineSlot(port);
-            int dock = Array.FindLastIndex(port.Modules, m => m.Data is IndustryModuleData);
             Check(!StationIndustry.TryAssignRecipe(port, factory, For("shield_generator")) &&
                 !StationIndustry.TryAssignRecipe(port, factory, booster) &&
-                StationIndustry.TryAssignRecipe(port, factory, For("combat_laser_xl")) &&
-                !StationIndustry.TryAssignRecipe(port, dock, laser) &&
-                StationIndustry.TryAssignRecipe(port, dock, For("mining_laser")), "Нарушена специализация линий");
+                StationIndustry.TryAssignRecipe(port, factory, For("combat_laser_xl")), "Нарушена специализация линий");
+            VerifyNpcDock(laser, booster);
+        }
+
+        // Запрос всего комплекта либо обеспечен сразу, либо склад сохраняет исходные остатки.
+        private static void VerifyNpcDock(Recipe laser, Recipe booster)
+        {
+            var station = Port(1, false, Module(EStationModuleType.Equipment), Store(ECargoType.Solid, MainStorage));
+            var device = new LoadoutDevice(booster.Id, 1, 0);
+            var order = new[] { device, device, new LoadoutDevice(laser.Id, 1, 0) };
+            var gun = laser.Outputs.Single().Key;
+            var unit = booster.Outputs.Single().Key;
+            var reserved = new Dictionary<ItemKey, int>();
+            foreach (var part in booster.Inputs) station.Cargo.Add(part.Key, part.Quantity);
+            bool Intact() => booster.Inputs.All(p => station.Cargo.GetAmount(p.Key) == p.Quantity);
+            Check(!NpcEquipmentDock.TryPrepare(station, order, reserved) && Intact(),
+                "Один набор деталей зачтён дважды");
+            station.Cargo.Add(unit, 1);
+            Check(!NpcEquipmentDock.TryPrepare(station, order, reserved) && Intact(),
+                "Док заменил заводское орудие или списал детали при отказе");
+            station.Cargo.Add(gun, 1);
+            reserved[unit] = 1;
+            Check(!NpcEquipmentDock.TryPrepare(station, order, reserved) && Intact(),
+                "Док использовал уже забронированный прибор");
+            reserved.Clear();
+            Check(NpcEquipmentDock.TryPrepare(station, order, reserved) && station.Cargo.GetAmount(unit) == 2 &&
+                station.Cargo.GetAmount(gun) == 1 && booster.Inputs.All(p => station.Cargo.GetAmount(p.Key) == 0),
+                "Док должен собрать только один недостающий усилитель");
+            Check(NpcEquipmentDock.TryPrepare(station, order, reserved) && station.Cargo.GetAmount(unit) == 2,
+                "Готовый комплект не требует повторной сборки");
+            var ordinary = Port(1, false, Store(ECargoType.Solid, MainStorage));
+            ordinary.Cargo.Add(unit, 1);
+            Check(!NpcEquipmentDock.TryPrepare(ordinary, new[] { device }, reserved), "Стыковочный док заменил док оборудования");
+            var player = Port(1, true, Store(ECargoType.Solid, MainStorage));
+            station.Owner = player.Owner;
+            Check(!NpcEquipmentDock.TryPrepare(station, order, reserved), "Правило NPC применено к станции игрока");
         }
 
         // Складываем все заявки на один продукт до округления до полной партии.
@@ -152,7 +224,7 @@ namespace _Project.Scripts.Editor
             }
             // Циклы и отсутствующие источники уже проверены при обходе от сырья к изделиям.
             foreach (var product in need.Keys) Visit(product);
-            long factory = 0, dock = 0;
+            long factory = 0;
             ordered.Reverse();
             foreach (var recipe in ordered)
             {
@@ -160,16 +232,15 @@ namespace _Project.Scripts.Editor
                 long cycles = (need[output.Key] + output.Quantity - 1) / output.Quantity;
                 need.Remove(output.Key);
                 foreach (var part in recipe.Inputs) Require(part.Key, cycles * part.Quantity);
-                if (CATALOG.ProductionByRecipeId[recipe.Id].Site == EProductionSite.EquipmentDock)
-                    dock += cycles * recipe.CycleTurns;
-                else
+                // Местные изделия требуют деталей, но не занимают линию и не добавляют ходов.
+                if (CATALOG.ProductionByRecipeId[recipe.Id].Site == EProductionSite.Factory)
                     factory += cycles * recipe.CycleTurns;
             }
             Check(need.Count == OrderRawTypes && need.Values.Sum() == expectedRaw,
                 $"Заказ с {missiles} ракетами потребовал {need.Values.Sum()} ед. сырья из {need.Count} источников");
             if (missiles == 0)
-                Check(hullTurns == OrderHullTurns && factory == OrderFactoryTurns && dock == OrderDockTurns,
-                    $"Загрузка линий в ходах. Корпуса {hullTurns}, фабрики {factory}, доки {dock}");
+                Check(hullTurns == OrderHullTurns && factory == OrderFactoryTurns,
+                    $"Загрузка линий в ходах. Корпуса {hullTurns}, фабрики {factory}");
         }
     }
 }

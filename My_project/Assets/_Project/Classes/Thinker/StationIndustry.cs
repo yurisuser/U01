@@ -86,15 +86,15 @@ namespace _Project.Scripts.Thinker
             return true;
         }
 
-        // Фабрика переключает размер своего изделия. Линия дока принимает разные внутренние заказы.
+        // Линия фабрики может переключать размер своего изделия. Док работает только по запросу.
         private static bool Compatible(Recipe current, Recipe next)
         {
             var routes = CATALOG.ProductionByRecipeId;
             bool known = routes.TryGetValue(next.Id, out var target);
-            if (current == null) return !known || target.Site == EProductionSite.Factory;
+            if (known && target.Site != EProductionSite.Factory) return false;
+            if (current == null) return true;
             if (routes.TryGetValue(current.Id, out var source) && known)
-                return source.Site == target.Site &&
-                    (source.Site == EProductionSite.EquipmentDock || source.BaseRecipeId == target.BaseRecipeId);
+                return source.Site == target.Site && source.BaseRecipeId == target.BaseRecipeId;
 
             // У чертежа без семейства совпасть должен основной продукт. Побочный выход может отличаться.
             return current.Outputs?.Length > 0 &&

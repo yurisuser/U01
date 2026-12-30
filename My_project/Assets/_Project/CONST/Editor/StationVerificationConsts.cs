@@ -15,7 +15,6 @@ namespace _Project.Scripts.Const
         public const int ArmedOrderRawUnits = 11_820;
         public const int OrderRawTypes = 14;
         public const int OrderFactoryTurns = 14_226;
-        public const int OrderDockTurns = 478;
         public const int OrderHullTurns = 270;
         public const int RawMaterialCount = 18;
         public static readonly string[] RetainedHullItemKeys =

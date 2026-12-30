@@ -1,4 +1,5 @@
 using System;
+using _Project.DataAccess;
 using _Project.Industry.Recipes;
 using _Project.Items;
 using _Project.Scripts.Galaxy.Data;
@@ -27,7 +28,10 @@ namespace _Project.Scripts.Thinker
                         var deposit = StationIndustry.Deposit(system, station, state.DepositId, state.ResourceId);
                         if (deposit.HasValue) Extract(station.Storage, recipe, state, deposit.Value.ResourcePurity);
                     }
-                    else Produce(station.Storage, recipe, state);
+                    // Старая линия в сохранении не должна выпускать оборудование дока без заказа.
+                    else if (!CATALOG.ProductionByRecipeId.TryGetValue(recipe.Id, out var route) ||
+                             route.Site == EProductionSite.Factory)
+                        Produce(station.Storage, recipe, state);
                 }
             }
         }
