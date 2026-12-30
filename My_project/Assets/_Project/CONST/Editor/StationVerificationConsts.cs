@@ -6,6 +6,8 @@ namespace _Project.Scripts.Const
         // Штатные функции корпуса больше не выпускаются отдельными изделиями.
         public const int ProductionRecipeCount = 180;
         public const int HullRecipeCount = 12;
+        public const int InputMaterialCount = 74;
+        public const int MinimumMaterialUses = 2;
         public const int FactoryDeviceCount = 40;
         public const int DockDeviceCount = 55;
         public const int InterceptTurretCount = 12;
@@ -14,11 +16,11 @@ namespace _Project.Scripts.Const
         // Расчётный интервал для сравнения мощностей, не частота заказов фракции.
         public const int IndustrySampleTurns = 400;
         public const int OrderFactoryFamilies = 49;
-        public const int OrderFactoryModules = 66;
-        public const int OrderRawUnits = 63_950;
-        public const int ArmedOrderRawUnits = 64_165;
+        public const int OrderFactoryModules = 67;
+        public const int OrderRawUnits = 64_472;
+        public const int ArmedOrderRawUnits = 64_705;
         public const int OrderRawTypes = 14;
-        public const int OrderFactoryTurns = 15_732;
+        public const int OrderFactoryTurns = 15_756;
         // Полная потребность с учётом производства входных товаров самих шахт.
         public const int SupplyPassLimit = 32;
         public const float SupplyReferencePurity = 0.25f;
@@ -35,10 +37,10 @@ namespace _Project.Scripts.Const
         {
             (0f, 5_415), (0.05f, 1_250), (0.11f, 833), (0.25f, 609), (0.50f, 129), (0.75f, 54), (1f, 30)
         };
-        public const int SuppliedRawUnits = 105_655;
+        public const int SuppliedRawUnits = 106_277;
         public const int SuppliedMineLines = 98;
-        public const int SuppliedFactoryLines = 90;
-        public const int SuppliedFactoryTurns = 25_698;
+        public const int SuppliedFactoryLines = 91;
+        public const int SuppliedFactoryTurns = 25_741;
         // Пробная карта для контрольного заказа. Система → завод → базовые рецепты линий.
         public const int MinimumSourceCount = 2;
         public const int ExpectedFactoryLinesWithBackup = 126;

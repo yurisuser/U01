@@ -78,6 +78,7 @@ namespace _Project.Scripts.Editor
             Check(CATALOG.HullRecipes.Count == HullRecipeCount && CATALOG.ShipLoadouts.Count == HullRecipeCount &&
                 CATALOG.ShipLoadouts.Values.Select(x => x.ModelKey).Distinct().Count() == HullRecipeCount,
                 "Для каждого базового корпуса нужен штатный комплект");
+            VerifyMaterialUses();
             int factory = 0, dock = 0, intercept = 0;
             foreach (var order in CATALOG.ShipLoadouts.Values)
             {
@@ -101,6 +102,34 @@ namespace _Project.Scripts.Editor
             VerifyMaterials(0, OrderRawUnits);
             VerifyMaterials(SampleMissileCount, ArmedOrderRawUnits);
             VerifySuppliedOrder();
+        }
+
+        // Считаем прямые применения в каталоге, включая заказы за пределами штатного флота.
+        private static void VerifyMaterialUses()
+        {
+            // Корпуса расходуют одни и те же материалы в разных количествах.
+            var hullInputs = new HashSet<ItemKey>(CATALOG.HullRecipes.Values.First().Inputs.Select(i => i.Key));
+            foreach (var hull in CATALOG.HullRecipes.Values)
+                Check(hullInputs.SetEquals(hull.Inputs.Select(i => i.Key)),
+                    $"Состав материалов корпуса {hull.ModelKey} отличается от общего");
+
+            // Четыре размера одного изделия дают только одно применение материала.
+            var consumers = CATALOG.Recipes
+                .SelectMany(r => r.Inputs.Select(i => (Material: i.Key, Family: CATALOG.ProductionByRecipeId[r.Id].BaseRecipeId)))
+                .ToLookup(x => x.Material, x => x.Family);
+            // Двигательная подсистема нужна каждому корпусу. Второй тип изделия ей не обязателен.
+            var propulsion = Goods("propulsion_core");
+            Check(hullInputs.Contains(propulsion), "Корпус не требует двигательной подсистемы");
+            var materials = consumers.Select(g => g.Key).Union(hullInputs).ToArray();
+            foreach (var key in materials)
+            {
+                if (key == propulsion) continue;
+                int count = consumers[key].Distinct().Count() + (hullInputs.Contains(key) ? 1 : 0);
+                Check(count >= MinimumMaterialUses, $"У материала {key} всего {count} прямых применений");
+            }
+
+            // Заметим и полное исчезновение материала из всех рецептов.
+            Check(materials.Length == InputMaterialCount, $"В рецептах используется {materials.Length} материалов");
         }
 
         // На складе только внешние изделия и точный запас деталей на один штатный комплект.
