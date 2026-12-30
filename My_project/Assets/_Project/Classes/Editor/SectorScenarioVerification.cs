@@ -90,7 +90,7 @@ namespace _Project.Scripts.Editor
 
         // Все шахты работают полный период. Сначала учитываем их измеренный расход и заказ на корабли,
         // затем проверяем, возможен ли выпуск всего резерва без дефицита на предыдущих ступенях.
-        public static void VerifyCompositeReserve(StarSys[] galaxy, Dictionary<ItemKey, long> raw,
+        public static void VerifyProductionReserve(StarSys[] galaxy, Dictionary<ItemKey, long> raw,
             Dictionary<ItemKey, long> mineInputs)
         {
             var installed = galaxy.Where(s => s.OwnerFrac?.Id == FreeholdsId)
@@ -98,24 +98,40 @@ namespace _Project.Scripts.Editor
                 .Select(m => m.Data).OfType<IndustryModuleData>().Where(line => !line.MiningCategory.HasValue)
                 .GroupBy(line => CATALOG.ProductionByRecipeId[line.RecipeId].BaseRecipeId)
                 .ToDictionary(g => g.Key, g => g.Count());
+            var demand = new Dictionary<ItemKey, long>();
+            var order = ProductionCatalogVerification.CalculateOrder(0, mineInputs, demand);
+            foreach (var (material, quantity) in order.raw)
+                Check(raw.TryGetValue(material, out long mined) && mined >= quantity * (1m + MinimumProcessingReserve),
+                    $"Недостаточный запас сырья {material}. Спрос {quantity}, добыча {mined}");
+
+            // Задаём минимум по каждому изделию. Размеры одного семейства делят общие линии.
+            var targets = new Dictionary<ItemKey, long>();
+            foreach (var product in order.batches.Keys)
+            {
+                var item = product.Outputs.Single().Key;
+                decimal reserve = product.Inputs.All(p => raw.ContainsKey(p.Key))
+                    ? MinimumProcessingReserve : MinimumFactoryReserve;
+                targets.Add(item, (long)Math.Ceiling(demand[item] * (1m + reserve)));
+            }
+
+            // Сохраняем более строгую проверку композитов при полной загрузке всех их линий.
             var key = StationVerification.Goods("structural_composites");
             var recipe = CATALOG.Recipes.Single(r => r.Outputs.Single().Key == key);
             int family = CATALOG.ProductionByRecipeId[recipe.Id].BaseRecipeId;
             long capacity = (long)installed[family] * (IndustrySampleTurns / recipe.CycleTurns) * recipe.Outputs[0].Quantity;
-            var demand = new Dictionary<ItemKey, long>();
-            ProductionCatalogVerification.CalculateOrder(0, mineInputs, demand);
             long required = demand[key];
             long surplus = capacity - required;
-            Check(surplus >= required * MinimumCompositeReserve,
+            Check(capacity >= targets[key],
                 $"Недостаточный запас композитов. Спрос {required}, мощность {capacity}");
 
-            var withReserve = new Dictionary<ItemKey, long>(mineInputs);
-            withReserve[key] += surplus;
-            var full = ProductionCatalogVerification.CalculateOrder(0, withReserve);
+            targets[key] = capacity;
+            var full = ProductionCatalogVerification.CalculateOrder(0, mineInputs, minimumOutput: targets);
             foreach (var (material, quantity) in full.raw)
                 Check(raw.TryGetValue(material, out long mined) && mined >= quantity,
                     $"Для выпуска резерва нужно {quantity} ед. {material}, добыча {mined}");
             ProductionCatalogVerification.VerifyFactoryCapacity(full.batches, FreeholdsFactoryLines, installed);
+            Debug.Log($"SECTOR_RESERVE raw={order.raw.Count} products={targets.Count} dock={demand.Count - targets.Count} " +
+                $"families={installed.Count} turns={IndustrySampleTurns} factoryTurns={full.factory}");
             Debug.Log($"SECTOR_COMPOSITES mines={mineInputs[key]} total={required} capacity={capacity} surplus={surplus} " +
                 $"turns={IndustrySampleTurns} raw={full.raw.Count} families={installed.Count}");
         }

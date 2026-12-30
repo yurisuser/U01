@@ -12,8 +12,9 @@ namespace _Project.Scripts.Const
         public const int FreeholdsId = 8;
         public const int FreeholdsSystems = 15;
         public const int FreeholdsFactories = 12;
-        public const int FreeholdsFactoryLines = 136;
-        public const decimal MinimumCompositeReserve = 0.25m;
+        public const int FreeholdsFactoryLines = 140;
+        public const decimal MinimumProcessingReserve = 0.30m; // Добыча и первая переработка.
+        public const decimal MinimumFactoryReserve = 0.25m;
         public const int FreeholdsYardsPerSize = 2;
         public const int FreeholdsStandaloneDocks = 2;
         public const int AuxiliaryYardDistance = 2;

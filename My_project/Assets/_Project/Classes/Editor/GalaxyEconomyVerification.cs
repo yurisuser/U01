@@ -173,7 +173,7 @@ namespace _Project.Scripts.Editor
                     rows.Add((units, availability, station.MoonIndex.HasValue));
                 }
             }
-            SectorScenarioVerification.VerifyCompositeReserve(galaxy, raw, mineInputs);
+            SectorScenarioVerification.VerifyProductionReserve(galaxy, raw, mineInputs);
             foreach (var pair in output)
             {
                 Debug.Log($"ECON_MINE sample={sample} id={pair.Key.owner} item={pair.Key.item} " +

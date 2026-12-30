@@ -213,7 +213,8 @@ namespace _Project.Scripts.Editor
         // Складываем все заявки на один продукт до округления до полной партии.
         // Время по месту выпуска — сумма занятости независимых линий, без ожидания грузов.
         internal static (Dictionary<ItemKey, long> raw, Dictionary<Recipe, long> batches, long factory, long hull)
-            CalculateOrder(int missiles, Dictionary<ItemKey, long> mineInputs, Dictionary<ItemKey, long> demand = null)
+            CalculateOrder(int missiles, Dictionary<ItemKey, long> mineInputs, Dictionary<ItemKey, long> demand = null,
+                IReadOnlyDictionary<ItemKey, long> minimumOutput = null)
         {
             var need = new Dictionary<ItemKey, long>();
             void Require(ItemKey key, long count)
@@ -256,7 +257,11 @@ namespace _Project.Scripts.Editor
                 var output = recipe.Outputs.Single();
                 // Сохраняем точный спрос до округления вверх до целой партии.
                 demand?.Add(output.Key, need[output.Key]);
-                long cycles = (need[output.Key] + output.Quantity - 1) / output.Quantity;
+                // Расширенный выпуск следующих ступеней уже потребовал часть резерва. Не считаем её дважды.
+                long amount = need[output.Key];
+                if (minimumOutput != null && minimumOutput.TryGetValue(output.Key, out long minimum))
+                    amount = Math.Max(amount, minimum);
+                long cycles = (amount + output.Quantity - 1) / output.Quantity;
                 need.Remove(output.Key);
                 foreach (var part in recipe.Inputs) Require(part.Key, cycles * part.Quantity);
                 // Местные изделия требуют деталей, но не занимают линию и не добавляют ходов.
