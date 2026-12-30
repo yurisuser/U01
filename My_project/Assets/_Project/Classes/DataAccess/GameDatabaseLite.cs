@@ -114,7 +114,7 @@ FROM recipes ORDER BY id";
                     var name = reader.GetString(2);
                     var description = reader.IsDBNull(3) ? string.Empty : reader.GetString(3);
                     var img = reader.IsDBNull(4) ? string.Empty : reader.GetString(4);
-                    var price = (float)reader.GetDouble(5);
+                    var price = reader.GetDouble(5);
                     var isMineable = reader.GetInt32(6) != 0;
                     var isIndustrial = reader.GetInt32(7) != 0;
                     if (isMineable && isIndustrial)

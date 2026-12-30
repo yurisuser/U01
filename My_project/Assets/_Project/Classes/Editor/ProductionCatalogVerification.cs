@@ -6,6 +6,7 @@ using _Project.Industry.Recipes;
 using _Project.Items;
 using _Project.Scripts.Galaxy.Data;
 using _Project.Scripts.Stations;
+using _Project.Scripts.Const;
 using _Project.Scripts.Thinker;
 using static _Project.Scripts.Const.StationVerificationConsts;
 using static _Project.Scripts.Editor.StationVerification;
@@ -97,8 +98,8 @@ namespace _Project.Scripts.Editor
         // На складе только внешние изделия и точный запас деталей на один штатный комплект.
         private static void VerifyNpcLoadout(ShipLoadout order)
         {
-            var station = Port(1, false, Module(EStationModuleType.Equipment), Store(ECargoType.Solid, MainStorage),
-                Store(ECargoType.Gas, MainStorage), Store(ECargoType.Liquid, MainStorage));
+            var station = Port(1, false, Module(EStationModuleType.Equipment), Store(ECargoType.Solid, StationConsts.StorageCapacity),
+                Store(ECargoType.Gas, StationConsts.StorageCapacity), Store(ECargoType.Liquid, StationConsts.StorageCapacity));
             var expected = new Dictionary<ItemKey, int>();
             foreach (var device in order.Devices)
             {
@@ -125,8 +126,8 @@ namespace _Project.Scripts.Editor
             {
                 bool local = CATALOG.ProductionByRecipeId[recipe.Id].Site == EProductionSite.EquipmentDock;
                 var station = Port(1, false, local ? Module(EStationModuleType.Equipment) : ProductionLine(recipe.Id),
-                    Store(ECargoType.Solid, MainStorage),
-                    Store(ECargoType.Gas, MainStorage), Store(ECargoType.Liquid, MainStorage));
+                    Store(ECargoType.Solid, StationConsts.StorageCapacity),
+                    Store(ECargoType.Gas, StationConsts.StorageCapacity), Store(ECargoType.Liquid, StationConsts.StorageCapacity));
                 var system = new StarSys { Stations = new[] { station } };
                 int turn = 0;
                 foreach (var part in recipe.Inputs) station.Cargo.Add(part.Key, part.Quantity);
@@ -159,7 +160,7 @@ namespace _Project.Scripts.Editor
             }
             var laser = For("combat_laser");
             var booster = For("shield_booster");
-            var port = Port(1, false, ProductionLine(laser.Id), Store(ECargoType.Solid, MainStorage));
+            var port = Port(1, false, ProductionLine(laser.Id), Store(ECargoType.Solid, StationConsts.StorageCapacity));
             int factory = LineSlot(port);
             Check(!StationIndustry.TryAssignRecipe(port, factory, For("shield_generator")) &&
                 !StationIndustry.TryAssignRecipe(port, factory, booster) &&
@@ -170,7 +171,7 @@ namespace _Project.Scripts.Editor
         // Запрос всего комплекта либо обеспечен сразу, либо склад сохраняет исходные остатки.
         private static void VerifyNpcDock(Recipe laser, Recipe booster)
         {
-            var station = Port(1, false, Module(EStationModuleType.Equipment), Store(ECargoType.Solid, MainStorage));
+            var station = Port(1, false, Module(EStationModuleType.Equipment), Store(ECargoType.Solid, StationConsts.StorageCapacity));
             var device = new LoadoutDevice(booster.Id, 1, 0);
             var order = new[] { device, device, new LoadoutDevice(laser.Id, 1, 0) };
             var gun = laser.Outputs.Single().Key;
@@ -193,10 +194,10 @@ namespace _Project.Scripts.Editor
                 "Док должен собрать только один недостающий усилитель");
             Check(NpcEquipmentDock.TryPrepare(station, order, reserved) && station.Cargo.GetAmount(unit) == 2,
                 "Готовый комплект не требует повторной сборки");
-            var ordinary = Port(1, false, Store(ECargoType.Solid, MainStorage));
+            var ordinary = Port(1, false, Store(ECargoType.Solid, StationConsts.StorageCapacity));
             ordinary.Cargo.Add(unit, 1);
             Check(!NpcEquipmentDock.TryPrepare(ordinary, new[] { device }, reserved), "Стыковочный док заменил док оборудования");
-            var player = Port(1, true, Store(ECargoType.Solid, MainStorage));
+            var player = Port(1, true, Store(ECargoType.Solid, StationConsts.StorageCapacity));
             station.Owner = player.Owner;
             Check(!NpcEquipmentDock.TryPrepare(station, order, reserved), "Правило NPC применено к станции игрока");
         }

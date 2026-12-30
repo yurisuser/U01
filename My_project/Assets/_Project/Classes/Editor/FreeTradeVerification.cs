@@ -280,7 +280,7 @@ namespace _Project.Scripts.Editor
                 int output = stock.GetAmount(Ceramic) + purchased;
                 Check(ship.Owner.Money == money && ship.Cargo.GetAmount(Ceramic) == purchased - sold &&
                     ports.Last().Cargo.GetAmount(Ceramic) == sold && stock.GetAmount(Ore) + stock.GetAmount(Ice) +
-                    output * (CeramicOrePerBatch + CeramicIcePerBatch) == supplies, $"Баланс торговли на ходу {world.Turn}");
+                    output / CeramicBatchOutput * (CeramicOrePerBatch + CeramicIcePerBatch) == supplies, $"Баланс торговли на ходу {world.Turn}");
             }
             if (!premium)
             {

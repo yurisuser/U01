@@ -7,7 +7,7 @@ namespace _Project.DataAccess
             string key,
             string displayName,
             string description,
-            int price,
+            double price,
             float weight,
             bool stackable,
             int maxStack)
@@ -26,7 +26,7 @@ namespace _Project.DataAccess
         public string Key { get; }
         public string DisplayName { get; }
         public string Description { get; }
-        public int Price { get; }
+        public double Price { get; }
         public float Weight { get; }
         public bool Stackable { get; }
         public int MaxStack { get; }

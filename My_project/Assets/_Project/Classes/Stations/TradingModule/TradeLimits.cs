@@ -9,14 +9,14 @@ namespace _Project.Scripts.Stations
     {
         public static int GetMaxAmount(ItemKey key)
         {
-            float basePrice = GetBasePrice(key);
+            double basePrice = GetBasePrice(key);
             if (basePrice <= 0f)
                 return 0;
 
             return (int)(EconomyConstants.VirtualTradeBudget / basePrice);
         }
 
-        private static float GetBasePrice(ItemKey key)
+        private static double GetBasePrice(ItemKey key)
         {
             if (ItemCatalogService.TryGetInfo(key.Type, key.Id, out var info))
                 return info.Price;

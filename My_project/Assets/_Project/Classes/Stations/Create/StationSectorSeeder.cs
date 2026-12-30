@@ -60,12 +60,13 @@ namespace _Project.Scripts.Stations
                         StationFactory.Module(EStationModuleType.Reactor),
                         StationFactory.Module(EStationModuleType.Trade)
                     };
-                    // Газовой шахте также нужен склад для твёрдых входных товаров.
-                    foreach (var category in group.SelectMany(s => s.Recipe.Inputs.Concat(s.Recipe.Outputs))
-                                 .Select(item => StationStorage.Category(item.Key)).Distinct())
-                        modules.Add(StationFactory.Store(category, StationConsts.StorageCapacity));
+                    // Суммируем потребности линий одной орбиты, включая твёрдые материалы газовых шахт.
+                    var storage = new ProductionStoragePlan();
+                    foreach (var source in group) storage.AddLine(source.Recipe, source.Purity);
+                    modules.AddRange(storage.Stores());
 
-                    int slot = modules.Count;
+                    int firstLine = modules.Count;
+                    int slot = firstLine;
                     foreach (var source in group)
                         modules.Add(StationFactory.Mine(StationStorage.Category(source.Recipe.Outputs[0].Key)));
                     var position = FindMiningStationPosition(sys, first);
@@ -75,11 +76,14 @@ namespace _Project.Scripts.Stations
                         throw new System.InvalidOperationException("Орбита станции уже занята");
                     foreach (var source in group)
                     {
-                        if (!StationIndustry.TryAssignMine(sys, index, slot, source.Recipe, source.DepositId))
+                        if (!StationIndustry.TryAssignMine(sys, index, slot++, source.Recipe, source.DepositId))
                             throw new System.InvalidOperationException("Недоступное месторождение станции NPC");
-                        StationTickService.InitializeExtraction(sys, sys.Stations[index], slot++,
-                            IndustryTradeConstants.InitialMineInputTurns, IndustryTradeConstants.InitialStockTurns);
                     }
+                    storage.Apply(sys.Stations[index].Storage);
+                    // Стартовый запас задаётся в ходах отдельно от вместимости в циклах.
+                    for (int line = firstLine; line < slot; line++)
+                        StationTickService.InitializeExtraction(sys, sys.Stations[index], line,
+                            IndustryTradeConstants.InitialMineInputTurns, IndustryTradeConstants.InitialStockTurns);
                 }
             }
         }
@@ -248,6 +252,7 @@ namespace _Project.Scripts.Stations
                 {
                     ResourceId = deposit.ResourceId,
                     DepositId = deposit.DepositId,
+                    Purity = deposit.ResourcePurity,
                     PlanetIndex = planetIndex,
                     MoonIndex = moonIndex,
                     Recipe = recipe,
@@ -288,6 +293,7 @@ namespace _Project.Scripts.Stations
         {
             public int ResourceId;
             public int DepositId;
+            public float Purity;
             public int PlanetIndex;
             public int MoonIndex;
             public Recipe Recipe;

@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using _Project.CONST;
 using _Project.DataAccess;
 using _Project.Items;
+using _Project.Trade;
 using _Project.Scripts.Galaxy.Data;
 using _Project.Scripts.Stations;
 using _Project.Scripts.NPC.Fraction;
@@ -29,7 +30,7 @@ namespace _Project.Scripts.Thinker
         // Пока в каталоге торгуем только обычными товарами с ценой.
         public static bool IsTradable(ItemKey key) => TradePrice(key) > 0;
 
-        private static float TradePrice(ItemKey key) =>
+        private static double TradePrice(ItemKey key) =>
             !key.IsEmpty && key.Type == EItemType.Item && CATALOG.ItemsById != null &&
             CATALOG.ItemsById.TryGetValue(key.Id, out var item) && !item.IsLootOnly ? item.Price : 0;
 
@@ -233,10 +234,6 @@ namespace _Project.Scripts.Thinker
             }
         }
 
-        private static int ResolvePrice(ItemKey key, float multiplier)
-        {
-            float price = TradePrice(key);
-            return price > 0 ? Math.Max(1, (int)MathF.Round(price * multiplier)) : 0;
-        }
+        private static int ResolvePrice(ItemKey key, float multiplier) => Credits.UnitPrice(TradePrice(key), multiplier);
     }
 }

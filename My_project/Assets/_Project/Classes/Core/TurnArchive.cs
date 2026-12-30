@@ -250,9 +250,17 @@ namespace _Project.Scripts.Core
         private MarketReport Report(MarketReport report)
         {
             int turn = I(report?.Turn ?? 0);
-            var buys = Sequence(report?.Buy, o => new OrderBy { Key = Key(o.Key), Price = I(o.Price), Amount = I(o.Amount) });
-            var sells = Sequence(report?.Sell, o => new OrderSell { Key = Key(o.Key), Price = I(o.Price), Amount = I(o.Amount) });
+            var buys = Sequence(report?.Buy, o => new OrderBy { Key = Key(o.Key), Price = OrderPrice(o.Price), Amount = I(o.Amount) });
+            var sells = Sequence(report?.Sell, o => new OrderSell { Key = Key(o.Key), Price = OrderPrice(o.Price), Amount = I(o.Amount) });
             return Reading ? new MarketReport(turn, buys, sells) : report;
+        }
+
+        // До версии 12 цена заявки записывалась целыми кредитами, в том числе в старых сводках рынка.
+        private int OrderPrice(int value)
+        {
+            int stored = I(value);
+            return Reading && _version < ThinkerConsts.MoneyInCentsFormat
+                ? checked(stored * EconomyConstants.CentsPerCredit) : stored;
         }
 
         private Fraction Owner(Fraction from)
@@ -266,6 +274,9 @@ namespace _Project.Scripts.Core
             var color = Text(from?.Color);
             var type = (EFractionTypes)I((int)(from?.FractionType ?? default));
             long money = L(from?.Money ?? 0);
+            // У NPC в старом файле записан фиктивный предел. Пересчитываем только реальный кошелёк.
+            if (Reading && type == EFractionTypes.Player && _version < ThinkerConsts.MoneyInCentsFormat)
+                money = checked(money * EconomyConstants.CentsPerCredit);
             // Пропускаем прежний порог добычи после баланса игрока в форматах 4–9.
             if (Reading && type == EFractionTypes.Player && _version >= ThinkerConsts.LegacyMiningThresholdFormat &&
                 _version < ThinkerConsts.UnrestrictedMiningFormat)
@@ -515,22 +526,22 @@ namespace _Project.Scripts.Core
                         for (int i = 0; i < buys; i++)
                         {
                             var key = Key(default);
-                            var order = new OrderBy { Key = key, Price = I(0), Amount = I(0) };
+                            var order = new OrderBy { Key = key, Price = OrderPrice(0), Amount = I(0) };
                             if (_version < ThinkerConsts.StationStateFormat && order.Amount == 0) continue;
                             orders.OrdersBuy.Add(key, order);
                         }
-                    else foreach (var pair in orders.OrdersBuy) { Key(pair.Key); I(pair.Value.Price); I(pair.Value.Amount); }
+                    else foreach (var pair in orders.OrdersBuy) { Key(pair.Key); OrderPrice(pair.Value.Price); I(pair.Value.Amount); }
                     int sells = Count(orders.OrdersSell.Count);
                     if (Reading)
                         for (int i = 0; i < sells; i++)
                         {
                             var key = Key(default);
-                            var order = new OrderSell { Key = key, Price = I(0), Amount = I(0) };
+                            var order = new OrderSell { Key = key, Price = OrderPrice(0), Amount = I(0) };
                             // В старых файлах оставались пустые заявки с предыдущей ценой.
                             if (_version < ThinkerConsts.StationStateFormat && order.Amount == 0) continue;
                             orders.OrdersSell.Add(key, order);
                         }
-                    else foreach (var pair in orders.OrdersSell) { Key(pair.Key); I(pair.Value.Price); I(pair.Value.Amount); }
+                    else foreach (var pair in orders.OrdersSell) { Key(pair.Key); OrderPrice(pair.Value.Price); I(pair.Value.Amount); }
                     value = orders;
                     break;
                 case EStationModuleType.Storage:

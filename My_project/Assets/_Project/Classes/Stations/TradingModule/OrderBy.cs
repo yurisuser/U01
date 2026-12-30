@@ -4,7 +4,7 @@ namespace _Project.Scripts.Stations
     public struct OrderBy
     {
         public _Project.Items.ItemKey Key; // тип + id предмета
-        public int Price; // цена за единицу
+        public int Price; // копеек за единицу
         public int Amount; // сколько нужно купить
     }
 }

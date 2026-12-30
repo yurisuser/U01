@@ -11,7 +11,7 @@ namespace _Project.Scripts.NPC.Fraction
         public readonly string Color;
         public readonly EFractionTypes FractionType;
 
-        private long _money;
+        private long _money; // В копейках, как и суммы в торговой очереди.
 
         public long Money
         {

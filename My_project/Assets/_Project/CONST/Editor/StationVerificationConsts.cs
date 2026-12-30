@@ -15,17 +15,17 @@ namespace _Project.Scripts.Const
         public const int IndustrySampleTurns = 400;
         public const int OrderFactoryFamilies = 49;
         public const int OrderFactoryModules = 62;
-        public const int OrderRawUnits = 11_772;
-        public const int ArmedOrderRawUnits = 11_821;
+        public const int OrderRawUnits = 58_740;
+        public const int ArmedOrderRawUnits = 58_985;
         public const int OrderRawTypes = 14;
-        public const int OrderFactoryTurns = 14_126;
+        public const int OrderFactoryTurns = 14_118;
         // Полная потребность с учётом производства входных товаров самих шахт.
         public const int SupplyPassLimit = 32;
         public const float SupplyReferencePurity = 0.25f;
-        public const int SuppliedRawUnits = 16_131;
+        public const int SuppliedRawUnits = 80_525;
         public const int SuppliedMineLines = 76;
         public const int SuppliedFactoryLines = 69;
-        public const int SuppliedFactoryTurns = 17_433;
+        public const int SuppliedFactoryTurns = 17_330;
         public const int OrderHullTurns = 270;
         public const int RawMaterialCount = 18;
         public static readonly string[] RetainedHullItemKeys =
@@ -33,11 +33,30 @@ namespace _Project.Scripts.Const
             "reactor", "energy_buffer", "main_thruster", "maneuver_thruster",
             "warp_drive", "sensor_suite", "autopilot_unit"
         };
-        // Загрузчик переводит цены SQLite REAL в float.
+        // Базовые цены SQLite REAL проходят по цепочке без округления до копеек.
         public const double RelativePriceTolerance = 0.000001;
-        public const int FuelIceStock = 1;
-        public const int FuelGasDelivery = 1;
+        public const int FuelIceStock = 5;
+        public const int FuelGasDelivery = 5;
         public const int ExpectedFuelOutput = 2;
+
+        // Два модуля керамики и одна шахта минералов. Ожидания заданы независимо от игрового плана.
+        public const int WarehouseTestCycles = 200;
+        public const int DualOreLimit = 6_000;
+        public const int DualIceLimit = 4_000;
+        public const int DualCeramicLimit = 4_000;
+        public const int MineCompositeLimit = 438;
+        public const int MineGrapheneLimit = 350;
+        public const int MineMineralLimit = 3_500;
+
+        // Сравнение денежных форматов при неизменной структуре файла.
+        public const int OldCreditFormat = 11;
+        public const int OldCreditBalance = 127;
+        public const int OldCreditPrice = 4;
+        public const int ConvertedBalance = 12_700;
+        public const int ConvertedPrice = 400;
+        public const int GrapheneCents = 123;
+        public const int GrapheneSale = 3;
+        public const int GrapheneTotal = 369;
 
         // Установка дополнительной линии на загруженную станцию.
         public const int DockDemand = 90;
@@ -70,20 +89,20 @@ namespace _Project.Scripts.Const
         public const int ExpectedSurplus = 300;
         public const float NewPriceMultiplier = 2f;
 
-        // Рынок поставщиков и изменение цены после назначения рейса.
-        public const int SupplierLimit = 95;
-        public const int CheapOffer = 92;
-        public const int ExpensiveOffer = 96;
-        public const int DispatchLimit = 65;
-        public const int DispatchPrice = 60;
-        public const int ReducedPrice = 55;
-        public const int RaisedPrice = 70;
+        // Цены предложений и бюджет в копейках.
+        public const int SupplierLimit = 9_500;
+        public const int CheapOffer = 9_200;
+        public const int ExpensiveOffer = 9_600;
+        public const int DispatchLimit = 6_500;
+        public const int DispatchPrice = 6_000;
+        public const int ReducedPrice = 5_500;
+        public const int RaisedPrice = 7_000;
         public const int SupplyHold = 10;
         public const int SupplyEdgeJumps = 5; // Проверяем согласованную дальность независимо от игровой настройки.
         public const float SupplyTripWarpSpeed = 200f; // В отличие от транспорта для местных закупок у этого есть варп.
         public const int SupplyTripTurnLimit = 300; // Запас времени для полного рейса через пять переходов.
         public const int SmallSupplyBatch = 2; // Местное предложение при заявке на одну единицу.
-        public const int SupplyNearPrice = 93; // У дальнего поставщика дешевле на один кредит.
+        public const int SupplyNearPrice = 9_300; // У дальнего поставщика дешевле на один кредит.
         public const int DistantSupplyTurns = 10; // Дальность в шагах метрического движения.
         public const int SupplyLowerStock = 8; // При лимите 20 закупку открываем строго ниже восьми единиц.
         public const int SupplyTargetStock = 10;
@@ -91,10 +110,18 @@ namespace _Project.Scripts.Const
         public const int SupplyCustomLowerStock = 13;
         public const int FreighterHold = 1_000; // Рабочая вместимость грузовика M с учётом оснащения.
         public const int FreighterSampleBatch = 200; // Проверяем доставку на прежней границе и ниже неё.
-        public const int MetalOrderOutput = 990; // Выпуск по рецепту 105 для заказа на 12 кораблей.
+        public const int MetalOrderOutput = 990; // Крупная контрольная партия в пределах трюма M.
 
         // Пустая фабрика с двумя поставщиками. Склад делится поровну между тремя товарами.
         public const int SupplyStorage = 60;
+        public const int ProductionTestHold = 50;
+        public const int ProductionTestStorage = 300;
+        public const int CeramicBatchOutput = 10;
+        public const int ArmorBatchOutput = 20;
+        public const int MiningFirstMaterial = 3;
+        public const int MiningSecondMaterial = 2;
+        public const int MiningGraphene = 2;
+        public const int MiningGrapheneThird = 2;
         public const int SupplyPreparationTurns = 12;
         public const int SupplyObservationTurns = 80;
         public const int FreeTraderId = VerificationConsts.PlayerShipId + 2;
@@ -103,17 +130,17 @@ namespace _Project.Scripts.Const
         public const int PartialDemand = 3;
         public const float DistantBuyerRange = 80f;
         public const int MinimumDeliveriesPerResource = 2;
-        public const int CeramicOrePerBatch = 3;
-        public const int CeramicIcePerBatch = 2;
+        public const int CeramicOrePerBatch = 15;
+        public const int CeramicIcePerBatch = 10;
 
         // Рецепты 102 и 150. Малый склад позволяет пройти порог спроса за две партии.
         public const int ChainTraderId = 3;
-        public const long ChainPlayerBudget = 10_000;
-        public const int CeramicOreSupply = 30;
-        public const int CeramicIceSupply = 20;
-        public const int ChainAlloySupply = 19;
-        public const int AssemblyStorage = 50;
-        public const int IndependentOreSupply = 8;
+        public const long ChainPlayerBudget = 1_000_000;
+        public const int CeramicOreSupply = 150;
+        public const int CeramicIceSupply = 100;
+        public const int ChainAlloySupply = 190;
+        public const int AssemblyStorage = 500;
+        public const int IndependentOreSupply = 40;
         public const int FirstDeliveryTurn = 15;
         public const int FirstAssemblyOrderTurn = 18;
         public const int AssemblyCycleTurns = 2;
@@ -121,14 +148,14 @@ namespace _Project.Scripts.Const
         public const int BatchesBeforeShortage = 7;
 
         // Ожидаемые заявки и результаты по складу на пять товаров.
-        public const int AssemblyItemLimit = 10;
-        public const int AssemblyTarget = 5;
-        public const int AssemblyMinimum = 4;
-        public const int AlloyPerModule = 2;
-        public const int RepeatCeramicDemand = 2;
-        public const int LastCeramicDelivery = 3;
-        public const int ExpectedSilicatesPerBatch = 3;
-        public const int ExpectedArmorCount = 8;
+        public const int AssemblyItemLimit = 100;
+        public const int AssemblyTarget = 50;
+        public const int AssemblyMinimum = 40;
+        public const int AlloyPerModule = 20;
+        public const int RepeatCeramicDemand = 20;
+        public const int LastCeramicDelivery = 30;
+        public const int ExpectedSilicatesPerBatch = 30;
+        public const int ExpectedArmorCount = 160;
 
         // Купленная и проданная партии керамики на станции без производства.
         public const int ResalePurchase = 100;
@@ -184,11 +211,15 @@ namespace _Project.Scripts.Const
         public const float IcePurity = 0.8f;
         // Ожидаемые остатки проверочной цепочки по рецептам базы.
         public const int ExtractionCycles = 2;
-        public const int InitialOreYield = 7;
-        public const int ThirdOreYield = 10; // Три партии по 7 при чистоте 50 %.
-        public const int InitialIceYield = 11;
-        public const int RemainingOre = 8;
-        public const int RemainingIce = 22;
+        public const int LegacyOreStock = 3; // Первая партия по старому рецепту сохранена на четвёртом ходу.
+        public const int LegacyIceStock = 5;
+        public const int LegacyOreAfterCycle = 21; // Следующая партия по новому рецепту с прежним дробным остатком.
+        public const int LegacyIceAfterCycle = 33;
+        public const int InitialOreYield = 35;
+        public const int ThirdOreYield = 52; // Три партии по 35 при чистоте 50 %.
+        public const int InitialIceYield = 56;
+        public const int RemainingOre = 42;
+        public const int RemainingIce = 110;
         public const int PlanetStation = 0;
         public const int MoonStation = 1;
         public const int Factory = 2;

@@ -69,15 +69,43 @@ namespace _Project.Scripts.Editor
                         $"bids={markets.Sum(m => m.OrdersBuy.Count)} offers={markets.Sum(m => m.OrdersSell.Count)} " +
                         $"deposits={Vector(id => deposits[id].Count())} net={Vector(NetOutput)}");
                 }
+                VerifyGeneratedStores(galaxy, sample);
             }
             Debug.Log("ECONOMY_VERIFICATION_PASS");
+        }
+
+        // После основных замеров доводим общие склады реальных станций до конца стартового периода.
+        private static void VerifyGeneratedStores(StarSys[] galaxy, int sample)
+        {
+            int lines = 0;
+            foreach (var system in galaxy)
+            {
+                if (system.Stations == null) continue;
+                for (int turn = VerificationConsts.EconomyProductionTurns + 1; turn <= IndustryTradeConstants.InitialMineInputTurns; turn++)
+                    StationTickService.TickTurn(system, turn);
+
+                foreach (var port in system.Stations)
+                foreach (var module in port.Modules)
+                {
+                    if (module.Data is not IndustryModuleData data || !data.MiningCategory.HasValue ||
+                        data.Recipe is not { } recipe) continue;
+                    var state = (IndustryModuleState)module.State;
+                    int cycles = IndustryTradeConstants.InitialMineInputTurns / recipe.CycleTurns +
+                        IndustryTradeConstants.InitialStockTurns / recipe.CycleTurns;
+                    if (state.ProcessedUnits != (long)cycles * recipe.Outputs.Single().Quantity)
+                        throw new InvalidOperationException($"Шахта {port.Uid.Id}, остановка {recipe.Key} на общем складе");
+                    lines++;
+                }
+            }
+            if (lines == 0) throw new InvalidOperationException("На карте нет действующих шахт");
+            Debug.Log($"ECON_STORES sample={sample} lines={lines} turns={IndustryTradeConstants.InitialMineInputTurns}");
         }
 
         // Для каждой действующей шахты берём её месторождение, но пустой отдельный склад.
         // Так замер не зависит от стартового запаса и не меняет данные основного прогона.
         private static void ReportMiningCapacity(StarSys[] galaxy, int sample)
         {
-            var output = new Dictionary<(int owner, int item), List<int>>();
+            var output = new Dictionary<(int owner, int item), List<(int units, float access, bool moon)>>();
             int turns = StationVerificationConsts.IndustrySampleTurns;
             foreach (var system in galaxy)
             foreach (var station in system.Stations ?? Array.Empty<Station>())
@@ -89,25 +117,38 @@ namespace _Project.Scripts.Editor
                         line.Recipe == null) continue;
                     var state = (IndustryModuleState)module.State;
                     var key = (station.Owner.Id, line.Recipe.Outputs.Single().Id);
-                    if (!output.TryGetValue(key, out var units)) output.Add(key, units = new List<int>());
-                    units.Add(MeasureMine(system, station.PlanetIndex, station.MoonIndex, line.Recipe, state.DepositId));
+                    if (!output.TryGetValue(key, out var rows)) output.Add(key, rows = new());
+                    int units = MeasureMine(system, station.PlanetIndex, station.MoonIndex, line.Recipe, state.DepositId,
+                        out float availability);
+                    rows.Add((units, availability, station.MoonIndex.HasValue));
                 }
             }
             foreach (var pair in output)
+            {
                 Debug.Log($"ECON_MINE sample={sample} id={pair.Key.owner} item={pair.Key.item} " +
-                    $"turns={turns} units={string.Join(",", pair.Value)}");
+                    $"turns={turns} units={string.Join(",", pair.Value.Select(row => row.units))}");
+                // Сохраняем пары «выпуск и доступность» для оценки расхода без изменения правил добычи.
+                var deposits = pair.Value.Select(row => FormattableString.Invariant(
+                    $"{row.units}:{row.access:R}:{(row.moon ? "moon" : "planet")}"));
+                Debug.Log($"ECON_ACCESS sample={sample} id={pair.Key.owner} item={pair.Key.item} " +
+                    $"deposits={string.Join(",", deposits)}");
+            }
         }
 
         // Измеряем действующие и возможные назначения одной и той же линией с пустым складом.
-        private static int MeasureMine(in StarSys system, int? planet, int? moon, Recipe recipe, int deposit)
+        private static int MeasureMine(in StarSys system, int? planet, int? moon, Recipe recipe, int deposit, out float availability)
         {
             int turns = StationVerificationConsts.IndustrySampleTurns;
             var product = recipe.Outputs.Single();
             var category = StationStorage.Category(product.Key);
             // Склад должен вместить и весь выпуск, и оба входа. Применяем склад штатной шахты.
-            var stores = recipe.Inputs.Concat(recipe.Outputs).Select(i => StationStorage.Category(i.Key))
-                .Distinct().Select(c => StationFactory.Store(c, StationConsts.StorageCapacity))
-                .Prepend(StationFactory.Mine(category)).ToArray();
+            var body = system.PlanetSysArr[planet.Value];
+            var deposits = moon.HasValue ? body.Moons[moon.Value].ResourceDeposits : body.Planet.ResourceDeposits;
+            var source = deposits.Single(d => d.DepositId == deposit && d.ResourceId == product.Id);
+            availability = source.Availability;
+            var plan = new ProductionStoragePlan();
+            plan.AddLine(recipe, source.ResourcePurity);
+            var stores = plan.Stores().Prepend(StationFactory.Mine(category)).ToArray();
             var mine = StationVerification.Port(1, false, stores);
             mine.PlanetIndex = planet;
             mine.MoonIndex = moon;
@@ -116,6 +157,7 @@ namespace _Project.Scripts.Editor
             if (!StationIndustry.TryAssignMine(test, 0, slot, recipe, deposit))
                 throw new InvalidOperationException($"Не удалось проверить добычу {recipe.Key}");
             var line = (IndustryModuleState)mine.Modules[slot].State;
+            plan.Apply(mine.Storage);
             StationTickService.InitializeExtraction(test, mine, slot, turns, 0);
             var initial = mine.Cargo.Stock.ToDictionary(p => p.Key, p => p.Value);
             for (int turn = 1; turn <= turns; turn++) StationTickService.TickTurn(test, turn);
@@ -154,7 +196,7 @@ namespace _Project.Scripts.Editor
                     foreach (var deposit in deposits)
                     {
                         if (!recipes.TryGetValue(deposit.ResourceId, out var recipe)) continue;
-                        int units = MeasureMine(system, planet, moon, recipe, deposit.DepositId);
+                        int units = MeasureMine(system, planet, moon, recipe, deposit.DepositId, out _);
                         sites.Add($"{planet}:{moon ?? -1}:{deposit.DepositId}:{deposit.ResourceId}:{units}");
                     }
                 }

@@ -41,6 +41,6 @@ namespace _Project.Trade
             HopsSellerToBuyer = hopsSellerToBuyer;
         }
 
-        public int Profit => (SellPrice - BuyPrice) * Amount;
+        public long Profit => (long)(SellPrice - BuyPrice) * Amount;
     }
 }

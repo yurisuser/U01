@@ -88,18 +88,11 @@ namespace _Project.Scripts.Thinker
             float purity = source.ResourcePurity;
             int initialCycles = productionTurns / recipe.CycleTurns;
             int cycles = initialCycles + inputTurns / recipe.CycleTurns;
-            int volume = checked(cycles * recipe.Outputs[0].Quantity);
-            int product = checked((int)Math.Ceiling((double)(recipe.Outputs[0].Quantity * purity) * cycles));
+            int product = ProductionStoragePlan.Extracted(recipe, purity, cycles);
             for (int i = 0; i < (recipe.Inputs?.Length ?? 0); i++)
             {
                 var input = recipe.Inputs[i];
-                int amount;
-                if (recipe.InputRates == null) amount = checked(input.Quantity * cycles);
-                else
-                {
-                    var rate = recipe.InputRates[i];
-                    amount = rate.Required(input.Quantity, 0, rate.ByOutput ? product : volume);
-                }
+                int amount = ProductionStoragePlan.Input(recipe, i, cycles, product);
                 if (!storage.CanAdd(input.Key, amount))
                     throw new InvalidOperationException($"Нет места для начальных материалов {recipe.Key}");
                 storage.Add(input.Key, amount);

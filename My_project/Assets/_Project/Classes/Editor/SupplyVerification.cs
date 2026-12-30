@@ -69,7 +69,7 @@ namespace _Project.Scripts.Editor
         }
 
         // Одна система, реальные месторождения и рецепт 102. Сначала даём добыче наполнить склады.
-        internal static WorldSnapshot FactoryWorld(bool player, int fleet)
+        internal static WorldSnapshot FactoryWorld(bool player, int fleet, bool small = false)
         {
             Station MineStation(int id, Vector3 position)
             {
@@ -78,7 +78,7 @@ namespace _Project.Scripts.Editor
                 return station;
             }
 
-            var home = Port(3, player, Store(ECargoType.Solid, SupplyStorage), Module(EStationModuleType.Trade),
+            var home = Port(3, player, Store(ECargoType.Solid, small ? SupplyStorage : ProductionTestStorage), Module(EStationModuleType.Trade),
                 Module(EStationModuleType.Industry));
             home.Owner.Money = ChainPlayerBudget;
             var system = new StarSys
@@ -107,7 +107,7 @@ namespace _Project.Scripts.Editor
             for (int i = 0; i < fleet; i++)
             {
                 var ship = Transport(VerificationConsts.PlayerShipId + i, home.Owner);
-                ship.Cargo.Capacity = SupplyHold;
+                ship.Cargo.Capacity = small ? SupplyHold : ProductionTestHold;
                 ship.Work = SupplyFor(home);
                 dock.DockedShips.Add(ship);
             }
@@ -131,7 +131,7 @@ namespace _Project.Scripts.Editor
             var home = ports[Factory];
             int orePrice = Market(ports[PlanetStation]).OrdersSell[Ore].Price;
             int icePrice = Market(ports[MoonStation]).OrdersSell[Ice].Price;
-            Check(Market(home).OrdersBuy[Ore].Amount == SupplyHold && Market(home).OrdersBuy[Ice].Amount == SupplyHold,
+            Check(Market(home).OrdersBuy[Ore].Amount == ProductionTestHold && Market(home).OrdersBuy[Ice].Amount == ProductionTestHold,
                 "Фабрика должна одновременно запросить два вида сырья");
             int oreBought = 0, iceBought = 0, unloaded = 0, output = 0;
             int oreReceived = 0, iceReceived = 0;
@@ -151,7 +151,7 @@ namespace _Project.Scripts.Editor
                 {
                     if (e.Command == ECommandType.Buy)
                     {
-                        Check(e.Value == SupplyHold, $"Неполная закупка на ходу {world.Turn}");
+                        Check(e.Value == ProductionTestHold, $"Неполная закупка на ходу {world.Turn}");
                         if (e.TargetId == ports[PlanetStation].Uid.Id) oreBought += e.Value;
                         else if (e.TargetId == ports[MoonStation].Uid.Id) iceBought += e.Value;
                         else throw new InvalidOperationException("Покупка вне станций добычи");
@@ -161,8 +161,8 @@ namespace _Project.Scripts.Editor
 
                 // Списанное на керамику сырьё вместе с остатком даёт фактические поставки.
                 output = home.Cargo.GetAmount(Ceramic);
-                oreReceived = home.Cargo.GetAmount(Ore) + output * CeramicOrePerBatch;
-                iceReceived = home.Cargo.GetAmount(Ice) + output * CeramicIcePerBatch;
+                oreReceived = home.Cargo.GetAmount(Ore) + output / CeramicBatchOutput * CeramicOrePerBatch;
+                iceReceived = home.Cargo.GetAmount(Ice) + output / CeramicBatchOutput * CeramicIcePerBatch;
                 holds = CargoInTransit(world.Systems[0], fleet);
                 Check(oreReceived + iceReceived == unloaded && oreReceived + holds.ore == oreBought &&
                     iceReceived + holds.ice == iceBought,
@@ -171,7 +171,7 @@ namespace _Project.Scripts.Editor
                 Check(home.Owner.Money == (player ? ChainPlayerBudget - cost : EconomyConstants.NpcInfiniteMoney),
                     $"Неверная стоимость снабжения на ходу {world.Turn}");
             }
-            int minimum = SupplyHold * MinimumDeliveriesPerResource;
+            int minimum = ProductionTestHold * MinimumDeliveriesPerResource;
             Check(output > 0 && oreReceived >= minimum && iceReceived >= minimum &&
                 Market(home).OrdersSell[Ceramic].Amount == output,
                 $"Снабжение не повторилось. Кораблей {fleet}, минералов {oreReceived}, льда {iceReceived}, выпуск {output}");
@@ -231,7 +231,7 @@ namespace _Project.Scripts.Editor
         // Приоритет полного рейса и экономия сравниваются по всем нужным товарам, независимо от порядка заявок.
         private static void VerifyChoiceAcrossGoods()
         {
-            var world = FactoryWorld(true, 1);
+            var world = FactoryWorld(true, 1, small: true);
             var stations = world.Systems[0].Stations;
             var orders = Market(stations[Factory]).OrdersBuy;
             orders.Clear();
@@ -274,7 +274,7 @@ namespace _Project.Scripts.Editor
             foreach (bool custom in new[] { false, true })
             foreach (int local in new[] { 0, -1 })
             {
-                var world = FactoryWorld(true, 2);
+                var world = FactoryWorld(true, 2, small: true);
                 var system = world.Systems[0];
                 var home = system.Stations[Factory];
                 int lower = custom ? SupplyCustomLowerStock : SupplyLowerStock;

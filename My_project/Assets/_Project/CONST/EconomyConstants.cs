@@ -10,7 +10,8 @@ namespace _Project.CONST
         public const long NpcInfiniteMoney = long.MaxValue / 4;
 
         // Наценка к стоимости компонентов при расчёте базовой цены партии в каталоге.
-        public const double ProductionMarkup = 0.05;
+        public const double ProductionMarkup = 0.15;
+        public const int CentsPerCredit = 100; // Единица расчёта сделок и баланса.
 
         // максимальное относительное отклонение цены ордера от базовой (0.2 = +/-20%)
         public const float MaxPriceDelta = 0.2f;

@@ -53,6 +53,8 @@ namespace _Project.Scripts.Editor
         private static void VerifyStations()
         {
             VerifyProductionCatalog();
+            VerifyCreditPrecision();
+            VerifyStoragePlan();
             VerifyJumpFuelBatch();
             VerifyFrame();
             VerifyDockRefit();
@@ -99,6 +101,86 @@ namespace _Project.Scripts.Editor
         internal static void Check(bool ok, string error)
         {
             if (!ok) throw new InvalidOperationException(error);
+        }
+
+        private static void VerifyCreditPrecision()
+        {
+            var seller = Port(1, true, Module(Storage), Module(EStationModuleType.Trade));
+            var graphene = Goods("graphene");
+            seller.Cargo.Add(graphene, GrapheneSale);
+            Check(StationTradePlanner.TrySetTradeSettings(seller, true, graphene), "Рынок графена");
+            var market = StationTradePlanner.MarketFor(seller);
+            int price = market.OrdersSell[graphene].Price;
+            Check(price == GrapheneCents && market.OrdersBuy[graphene].Price == price, "Округление цены графена");
+            var buyer = ThinkerVerification.Transport(VerificationConsts.PlayerShipId,
+                new Fraction(ChainTraderId, "Покупатель", fractionType: EFractionTypes.Player, money: GrapheneTotal - 1));
+            var offer = new TradeOffer(seller, buyer, graphene, GrapheneSale, price, 0);
+            Check(!ExchangeService.Execute(offer).Success && seller.Owner.Money == 0 &&
+                buyer.Owner.Money == GrapheneTotal - 1 && seller.Cargo.Used == GrapheneSale, "Покупка при нехватке копейки");
+            buyer.Owner.Money++;
+            Check(ExchangeService.Execute(offer).Success && buyer.Owner.Money == 0 && seller.Owner.Money == GrapheneTotal &&
+                buyer.Cargo.GetAmount(graphene) == GrapheneSale, "Цена округлена после умножения на количество");
+
+            // В версиях 11 и 12 расположение полей совпадает. Записываем в них значения в старых единицах.
+            seller.Owner.Money = OldCreditBalance;
+            market.OrdersBuy[graphene] = new OrderBy { Key = graphene, Amount = GrapheneSale, Price = OldCreditPrice };
+            market.OrdersSell[graphene] = new OrderSell { Key = graphene, Amount = GrapheneSale, Price = OldCreditPrice };
+            var world = new WorldSnapshot { Systems = new[] { new StarSys { Stations = new[] { seller } } } };
+            var restored = Reload(world, stream =>
+            {
+                stream.Position = 0;
+                stream.Write(BitConverter.GetBytes(OldCreditFormat), 0, sizeof(int));
+            });
+            var port = restored.Systems[0].Stations[0];
+            var prices = StationTradePlanner.MarketFor(port);
+            Check(port.Owner.Money == ConvertedBalance && prices.OrdersBuy[graphene].Price == ConvertedPrice &&
+                prices.OrdersSell[graphene].Price == ConvertedPrice, "Деньги старой партии не переведены в копейки");
+            port.Owner.Money++;
+            var saved = Reload(restored).Systems[0].Stations[0];
+            Check(saved.Owner.Money == ConvertedBalance + 1 &&
+                StationTradePlanner.MarketFor(saved).OrdersBuy[graphene].Price == ConvertedPrice, "Повторный пересчёт копеек");
+        }
+
+        // Вместимость двух линий, общий вход и выпуск при полностью заполненном складе сырья.
+        private static void VerifyStoragePlan()
+        {
+            var ceramics = CATALOG.Recipes.Single(r => r.Key == "manufacture_ceramics");
+            var plan = new ProductionStoragePlan();
+            plan.AddLine(ceramics);
+            plan.AddLine(ceramics);
+            var factory = Port(1, false, ProductionLine(ceramics.Id), ProductionLine(ceramics.Id), plan.Stores().Single());
+            plan.Apply(factory.Storage);
+            Check(factory.Storage.Limit(Ore) == DualOreLimit && factory.Storage.Limit(Ice) == DualIceLimit &&
+                factory.Storage.Limit(Ceramic) == DualCeramicLimit, "Ошибка пропорций склада двух линий");
+            factory.Cargo.Add(Ore, DualOreLimit);
+            factory.Cargo.Add(Ice, DualIceLimit);
+            var system = Reload(new StarSys { Stations = new[] { factory } }, 0);
+            int turn = 0;
+            Advance(system, ref turn, WarehouseTestCycles * ceramics.CycleTurns);
+            var stock = system.Stations[0].Storage;
+            Check(stock.GetAmount(Ceramic) == DualCeramicLimit && stock.Used == DualCeramicLimit &&
+                stock.Limit(Ore) == DualOreLimit && stock.Limit(Ice) == DualIceLimit, "Склад фабрики не выдержал 200 циклов");
+
+            // При чистоте 50 % у шахты разные основания для списания композитов и графена.
+            var ore = CATALOG.Recipes.Single(r => r.Key == "extract_minerals");
+            plan = new ProductionStoragePlan();
+            plan.AddLine(ore, OrePurity);
+            var mine = Port(1, false, Mine(ECargoType.Solid), plan.Stores().Single());
+            system = new StarSys { Stations = new[] { mine }, PlanetSysArr = new[] { MiningSite() } };
+            int slot = LineSlot(mine);
+            Check(StationIndustry.TryBind(system, 0, 0) && StationIndustry.TryAssignMine(system, 0, slot, ore, OreDeposit),
+                "Привязка контрольной шахты");
+            mine = system.Stations[0]; // После привязки индекс планеты записан в экземпляр системы.
+            plan.Apply(mine.Storage);
+            Check(mine.Storage.Limit(Goods("structural_composites")) == MineCompositeLimit &&
+                mine.Storage.Limit(Goods("graphene")) == MineGrapheneLimit && mine.Storage.Limit(Ore) == MineMineralLimit,
+                "Неверная вместимость складов шахты");
+            turn = 0;
+            int turns = WarehouseTestCycles * ore.CycleTurns;
+            StationTickService.InitializeExtraction(system, mine, slot, turns, 0);
+            Advance(system, ref turn, turns);
+            Check(mine.Storage.GetAmount(Ore) == MineMineralLimit && mine.Storage.Used == MineMineralLimit,
+                "Склад шахты не выдержал 200 циклов");
         }
 
         private static void VerifyProductionCatalog()
@@ -596,6 +678,7 @@ namespace _Project.Scripts.Editor
             (player ? factory : kiln).Owner.Money = ChainPlayerBudget;
             kiln.Cargo.Add(Ore, CeramicOreSupply);
             kiln.Cargo.Add(Ice, CeramicIceSupply);
+            trader.Cargo.Capacity = ChainAlloySupply + ExpectedArmorCount;
             trader.Cargo.Add(alloys, ChainAlloySupply);
 
             void RunTurns(int turns)
@@ -639,13 +722,13 @@ namespace _Project.Scripts.Editor
             {
                 int stock = factory.Cargo.GetAmount(Ceramic);
                 RunTurns(AssemblyCycleTurns);
-                Check(factory.Cargo.GetAmount(Ceramic) == stock - 1 &&
+                Check(factory.Cargo.GetAmount(Ceramic) == stock - CeramicBatchOutput &&
                     factory.Cargo.GetAmount(alloys) == AssemblyTarget - AlloyPerModule &&
-                    factory.Cargo.GetAmount(armor) == 1, $"Неверные остатки сборки на ходу {world.Turn}");
-                TradeBatch(factory, trader, armor, 1);
+                    factory.Cargo.GetAmount(armor) == ArmorBatchOutput, $"Неверные остатки сборки на ходу {world.Turn}");
+                TradeBatch(factory, trader, armor, ArmorBatchOutput);
                 Demand(alloys, AlloyPerModule);
                 TradeBatch(trader, factory, alloys, AlloyPerModule);
-                int remaining = stock - 1;
+                int remaining = stock - CeramicBatchOutput;
                 Demand(Ceramic, remaining < AssemblyMinimum ? AssemblyTarget - remaining : 0);
                 if (batch != RepeatOrderBatch) continue;
                 DeliverCeramics(RepeatCeramicDemand);
@@ -653,7 +736,7 @@ namespace _Project.Scripts.Editor
             }
 
             // При нулевом запасе керамики на этой же станции продолжает работать вторая линия.
-            Check(factory.Cargo.GetAmount(Ceramic) == 0 && trader.Cargo.GetAmount(armor) == BatchesBeforeShortage &&
+            Check(factory.Cargo.GetAmount(Ceramic) == 0 && trader.Cargo.GetAmount(armor) == BatchesBeforeShortage * ArmorBatchOutput &&
                 kiln.Cargo.GetAmount(Ore) == 0 && kiln.Cargo.GetAmount(Ice) == 0 &&
                 kiln.Cargo.GetAmount(Ceramic) == LastCeramicDelivery, "Баланс до остановки сборки");
             factory.Cargo.Add(Ore, IndependentOreSupply);
@@ -669,10 +752,10 @@ namespace _Project.Scripts.Editor
             RunTurns(AssemblyCycleTurns - 1);
             Check(factory.Cargo.GetAmount(armor) == 0, "Досрочный выпуск после простоя");
             RunTurns(1);
-            TradeBatch(factory, trader, armor, 1);
-            Demand(Ceramic, AssemblyTarget - LastCeramicDelivery + 1);
+            TradeBatch(factory, trader, armor, ArmorBatchOutput);
+            Demand(Ceramic, AssemblyTarget - LastCeramicDelivery + CeramicBatchOutput);
             Check(trader.Cargo.GetAmount(armor) == ExpectedArmorCount && trader.Cargo.GetAmount(alloys) == 0 &&
-                factory.Cargo.GetAmount(Ceramic) == LastCeramicDelivery - 1 &&
+                factory.Cargo.GetAmount(Ceramic) == LastCeramicDelivery - CeramicBatchOutput &&
                 factory.Cargo.GetAmount(alloys) == AssemblyTarget - AlloyPerModule &&
                 factory.Cargo.GetAmount(silicates) == 2 * ExpectedSilicatesPerBatch &&
                 kiln.Cargo.GetAmount(Ceramic) == 0, "Баланс после возобновления сборки");
@@ -729,15 +812,15 @@ namespace _Project.Scripts.Editor
             CheckTrade(TradeStock, 0, ExpectedSurplus);
             // Множитель действует и при возобновлении продаж, и при обновлении активной заявки.
             var settings = (TradeModuleData)market.Data;
-            float basePrice = CATALOG.ItemsById[Other.Id].Price;
+            double basePrice = CATALOG.ItemsById[Other.Id].Price;
             CheckTrade(TradeTarget, 0, 0);
             settings.PriceSellMultiplier = NewPriceMultiplier;
             CheckTrade(TradeStock, 0, ExpectedSurplus);
-            Check(offers[Other].Price == Math.Max(1, (int)MathF.Round(basePrice * NewPriceMultiplier)), "Сохранилась прежняя цена");
+            Check(offers[Other].Price == Math.Max(1, (int)Math.Round(basePrice * NewPriceMultiplier * EconomyConstants.CentsPerCredit, MidpointRounding.AwayFromZero)), "Сохранилась прежняя цена");
             settings.PriceSellMultiplier = 1f;
             station.Cargo.Add(Ceramic, CeramicStock);
             StationTradePlanner.Refresh(system);
-            Check(offers[Other].Price == Math.Max(1, (int)MathF.Round(basePrice)), "Цена активной заявки не обновилась");
+            Check(offers[Other].Price == Math.Max(1, (int)Math.Round(basePrice * EconomyConstants.CentsPerCredit, MidpointRounding.AwayFromZero)), "Цена активной заявки не обновилась");
             Check(offers[Other].Amount == ExpectedSurplus && offers[Ceramic].Amount == CeramicStock &&
                 SearchTradeService.TryFindBestSellerInSystem(system, Other, out _),
                 "Порог должен действовать только для промежуточной продукции");
@@ -1155,22 +1238,24 @@ namespace _Project.Scripts.Editor
             var graphene = Goods("graphene");
             Check(StationIndustry.TryBind(system, 0, 0) &&
                 StationIndustry.TryAssignMine(system, 0, slot, recipe, OreDeposit), "Назначение шахты с материалами");
-            mine.Cargo.Add(material, 1);
+            mine.Cargo.Add(material, MiningFirstMaterial);
             Advance(system, ref turn, recipe.CycleTurns);
-            Check(Line(mine, slot).ProductionProgressTurns == 0 && mine.Cargo.GetAmount(material) == 1 &&
+            Check(Line(mine, slot).ProductionProgressTurns == 0 && mine.Cargo.GetAmount(material) == MiningFirstMaterial &&
                 mine.Cargo.GetAmount(Ore) == 0, "Шахта работала без графена");
-            mine.Cargo.Add(graphene, 1);
+            mine.Cargo.Add(graphene, MiningGraphene);
             Advance(system, ref turn, recipe.CycleTurns);
             Check(mine.Cargo.GetAmount(material) == 0 && mine.Cargo.GetAmount(graphene) == 0,
                 "Не списаны входы первой партии");
             system = Reload(system, turn);
             mine = system.Stations[0];
+            mine.Cargo.Add(material, MiningSecondMaterial);
+            mine.Cargo.Add(graphene, MiningGraphene + MiningGrapheneThird);
             Advance(system, ref turn, recipe.CycleTurns);
-            Check(mine.Cargo.GetAmount(Ore) == InitialOreYield, "Повторное списание после загрузки");
+            Check(mine.Cargo.GetAmount(Ore) == InitialOreYield && mine.Cargo.GetAmount(graphene) == MiningGrapheneThird, "Повторное списание после загрузки");
             Advance(system, ref turn, recipe.CycleTurns);
             Check(mine.Cargo.GetAmount(Ore) == InitialOreYield && Line(mine, slot).ProductionProgressTurns == 0,
                 "Нет паузы на границе нормы композитов");
-            mine.Cargo.Add(material, 1);
+            mine.Cargo.Add(material, MiningSecondMaterial);
             Advance(system, ref turn, recipe.CycleTurns);
             Check(mine.Cargo.GetAmount(Ore) == ThirdOreYield && mine.Cargo.GetAmount(material) == 0,
                 "После поставки шахта не продолжила выпуск");
@@ -1359,8 +1444,8 @@ namespace _Project.Scripts.Editor
                     Check(before.GetAmount(Ore) == orePerBatch && before.GetAmount(Ice) == icePerBatch &&
                         before.GetAmount(Ceramic) == 0, $"Расчёт изменил предыдущий снимок на ходу {world.Turn}");
                 }
-                Transfer(ports[Factory], ports[Buyer], Ceramic, 1);
-                Check(ports[Factory].Cargo.Used == 0 && ports[Buyer].Cargo.GetAmount(Ceramic) == batch,
+                Transfer(ports[Factory], ports[Buyer], Ceramic, CeramicBatchOutput);
+                Check(ports[Factory].Cargo.Used == 0 && ports[Buyer].Cargo.GetAmount(Ceramic) == batch * CeramicBatchOutput,
                     $"Неверный выпуск керамики на ходу {world.Turn}");
             }
             Check(ports[PlanetStation].Cargo.GetAmount(Ore) == RemainingOre &&
@@ -1396,9 +1481,12 @@ namespace _Project.Scripts.Editor
                 Uses(MoonStation, "extract_ice") && Uses(Factory, "manufacture_ceramics"),
                 "Старые линии не привязаны к каталогу");
             int turn = state.CurrentTurnNumber;
+            Check(ports[PlanetStation].Cargo.GetAmount(Ore) == LegacyOreStock &&
+                ports[MoonStation].Cargo.GetAmount(Ice) == LegacyIceStock, "Загрузка изменила накопленные товары");
             Advance(system, ref turn, MineTestTurns - turn);
-            Check(ports[PlanetStation].Cargo.GetAmount(Ore) == InitialOreYield &&
-                ports[MoonStation].Cargo.GetAmount(Ice) == InitialIceYield, "Потерян прогресс добычи из формата 10");
+            int ore = ports[PlanetStation].Cargo.GetAmount(Ore), ice = ports[MoonStation].Cargo.GetAmount(Ice);
+            Check(ore == LegacyOreAfterCycle && ice == LegacyIceAfterCycle,
+                $"Прогресс добычи из формата 10. Минералы {ore}, лёд {ice}");
         }
 
         // Между записью и чтением меняем вход, длительность и выход в отдельном проверочном каталоге.

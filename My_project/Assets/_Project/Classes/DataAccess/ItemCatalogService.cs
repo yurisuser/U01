@@ -27,7 +27,7 @@ namespace _Project.DataAccess
                             key,
                             displayName,
                             item.Description,
-                            (int)item.Price,
+                            item.Price,
                             item.Weight,
                             item.Stackable,
                             item.MaxStack);

@@ -22,7 +22,7 @@ namespace _Project.Trade
                 return false;
 
             bool found = false; // флаг, что нашли сделку
-            int bestProfit = 0;
+            long bestProfit = 0;
 
             for (int i = 0; i < system.Stations.Length; i++) // перебор продавцов
             {
@@ -56,7 +56,7 @@ namespace _Project.Trade
                         if (amount <= 0)
                             continue;
 
-                        int profit = profitPerUnit * amount;
+                        long profit = (long)profitPerUnit * amount;
                         if (!found || profit > bestProfit)
                         {
                             bestProfit = profit;
@@ -89,7 +89,7 @@ namespace _Project.Trade
                 return false;
 
             bool found = false; // флаг, что нашли сделку
-            int bestProfit = 0;
+            long bestProfit = 0;
 
             for (int i = 0; i < system.Stations.Length; i++) // перебор продавцов
             {
@@ -122,7 +122,7 @@ namespace _Project.Trade
                     if (amount <= 0)
                         continue;
 
-                    int profit = profitPerUnit * amount;
+                    long profit = (long)profitPerUnit * amount;
                     if (!found || profit > bestProfit)
                     {
                         bestProfit = profit;

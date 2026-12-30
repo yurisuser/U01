@@ -2,6 +2,7 @@ using System.Collections.Generic;
 using System.Text;
 using _Project.DataAccess;
 using _Project.Items;
+using _Project.Trade;
 using _Project.Scripts.Ships;
 using _Project.Scripts.Core;
 using _Project.Scripts.Thinker;
@@ -618,7 +619,7 @@ namespace _Project.Scripts.UI
                 // В заявке указано, сколько станция хочет докупить.
                 if (order.Amount <= 0) continue;
                 paramList.Append(GetGoodsName(pair.Key)).Append('\n');
-                valueList.Append($"{FormatCompactInt(order.Price)} / {FormatCompactInt(order.Amount)}").Append('\n');
+                valueList.Append($"{Credits.Format(order.Price)} / {FormatCompactInt(order.Amount)}").Append('\n');
             }
 
             paramText = paramList.Length == 0 ? "buy:" : paramList.ToString();
@@ -648,7 +649,7 @@ namespace _Project.Scripts.UI
                 int available = System.Math.Min(order.Amount, GetStock(cargoState, pair.Key));
                 if (available <= 0) continue;
                 paramList.Append(GetGoodsName(pair.Key)).Append('\n');
-                valueList.Append($"{FormatCompactInt(order.Price)} / {FormatCompactInt(available)}").Append('\n');
+                valueList.Append($"{Credits.Format(order.Price)} / {FormatCompactInt(available)}").Append('\n');
             }
 
             paramText = paramList.Length == 0 ? "sell:" : paramList.ToString();

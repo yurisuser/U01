@@ -9,7 +9,7 @@ namespace _Project.DataAccess
             string name,
             string description,
             string img,
-            float price,
+            double price,
             bool isMineable,
             bool isIndustrial,
             bool isConsumable,
@@ -49,7 +49,7 @@ namespace _Project.DataAccess
         public string Name { get; }
         public string Description { get; }
         public string Img { get; }
-        public float Price { get; }
+        public double Price { get; }
         public bool IsMineable { get; }
         public bool IsIndustrial { get; }
         public bool IsConsumable { get; }
