@@ -14,11 +14,11 @@ namespace _Project.Scripts.Const
         // Расчётный интервал для сравнения мощностей, не частота заказов фракции.
         public const int IndustrySampleTurns = 400;
         public const int OrderFactoryFamilies = 49;
-        public const int OrderFactoryModules = 62;
+        public const int OrderFactoryModules = 63;
         public const int OrderRawUnits = 58_133;
         public const int ArmedOrderRawUnits = 58_378;
         public const int OrderRawTypes = 14;
-        public const int OrderFactoryTurns = 14_100;
+        public const int OrderFactoryTurns = 14_280;
         // Полная потребность с учётом производства входных товаров самих шахт.
         public const int SupplyPassLimit = 32;
         public const float SupplyReferencePurity = 0.25f;
@@ -37,8 +37,39 @@ namespace _Project.Scripts.Const
         };
         public const int SuppliedRawUnits = 99_023;
         public const int SuppliedMineLines = 92;
-        public const int SuppliedFactoryLines = 85;
-        public const int SuppliedFactoryTurns = 23_438;
+        public const int SuppliedFactoryLines = 86;
+        public const int SuppliedFactoryTurns = 23_618;
+        // Пробная карта для контрольного заказа. Система → завод → базовые рецепты линий.
+        public const int MinimumSourceCount = 2;
+        public const int ExpectedFactoryLinesWithBackup = 126;
+        public const int ExpectedMineLinesWithBackup = 98;
+        public static readonly int[][][] FactoryLayout =
+        {
+            new[]
+            {
+                new[] { 101, 102, 106, 117, 117, 117, 117, 128, 129, 130, 150 },
+                new[] { 105, 107, 108, 115, 119, 120, 121, 123, 124, 133 },
+                new[] { 102, 137, 141, 142, 143, 151, 152, 156, 162, 182, 184 }
+            },
+            new[]
+            {
+                new[] { 101, 102, 117, 117, 117, 117, 118, 122, 131, 132 },
+                new[] { 105, 108, 111, 116, 134, 135, 138, 139, 145, 147 },
+                new[] { 101, 105, 108, 140, 144, 146, 148, 149, 153, 154, 155, 183 }
+            },
+            new[]
+            {
+                new[] { 101, 102, 106, 117, 117, 117, 117, 121, 128, 130 },
+                new[] { 105, 107, 108, 115, 119, 120, 123, 124, 129, 133 },
+                new[] { 137, 141, 142, 143, 150, 151, 152, 156, 162, 183 }
+            },
+            new[]
+            {
+                new[] { 101, 102, 111, 117, 117, 117, 117, 122, 131, 132 },
+                new[] { 105, 108, 116, 118, 134, 135, 138, 139, 145, 146, 147 },
+                new[] { 101, 108, 140, 144, 148, 149, 153, 154, 155, 182, 184 }
+            }
+        };
         public const int OrderHullTurns = 270;
         public const int RawMaterialCount = 18;
         public static readonly string[] RetainedHullItemKeys =

@@ -290,7 +290,7 @@ namespace _Project.Scripts.Editor
             {
                 var order = CalculateOrder(0, inputs);
                 var next = new Dictionary<ItemKey, long>();
-                int lines = 0;
+                int lines = 0, mineLinesWithBackup = 0;
                 foreach (var (key, demand) in order.raw)
                 {
                     var recipe = mines[key];
@@ -299,6 +299,7 @@ namespace _Project.Scripts.Editor
                     int cycles = IndustrySampleTurns / recipe.CycleTurns;
                     Check(cycles * outputPerCycle >= 1, $"Недостаточная добыча {recipe.Key}");
                     // Доли переносятся между циклами одной линии. Последняя может простаивать часть периода.
+                    int before = lines;
                     long left = demand;
                     while (left > 0)
                     {
@@ -316,6 +317,8 @@ namespace _Project.Scripts.Editor
                             next[material.Key] = previous + rate.Required(material.Quantity, 0, volume, SupplyReferenceAvailability);
                         }
                     }
+                    // Нижняя граница. Фактическое число тел зависит от их месторождений.
+                    mineLinesWithBackup += Math.Max(MinimumSourceCount, lines - before);
                 }
                 if (inputs.Count == next.Count && next.All(x => inputs.TryGetValue(x.Key, out long v) && v == x.Value))
                 {
@@ -323,12 +326,57 @@ namespace _Project.Scripts.Editor
                     UnityEngine.Debug.Log($"INDUSTRY_ORDER raw={raw} mines={lines} factoryTurns={order.factory} passes={pass + 1}");
                     Check(raw == SuppliedRawUnits && lines == SuppliedMineLines && order.factory == SuppliedFactoryTurns,
                         $"Заказ со снабжением шахт: сырья {raw}, линий добычи {lines}, ходов заводов {order.factory}");
+                    Check(mineLinesWithBackup == ExpectedMineLinesWithBackup,
+                        $"Минимум линий при разных источниках добычи: {mineLinesWithBackup}");
                     VerifyFactoryCapacity(order.batches, SuppliedFactoryLines);
+                    VerifyFactoryLayout(order.batches);
                     return;
                 }
                 inputs = next;
             }
             throw new InvalidOperationException("Спрос на материалы шахт не стабилизировался");
+        }
+
+        // Проверка пробной расстановки, независимо от расчёта минимальной мощности одной линии.
+        private static void VerifyFactoryLayout(Dictionary<Recipe, long> batches)
+        {
+            var required = batches.GroupBy(x => CATALOG.ProductionByRecipeId[x.Key.Id].BaseRecipeId)
+                .ToDictionary(g => g.Key, g => g.Sum(x => x.Value * x.Key.CycleTurns));
+            int factories = 0, lines = 0, maxSlots = 0;
+            foreach (var system in FactoryLayout)
+            foreach (var plant in system)
+            {
+                // Проверяем реальные ограничения каркаса с доком, рынком, питанием и складами.
+                var port = Port(++factories, false);
+                var parts = port.Modules.ToList();
+                parts.Add(Module(EStationModuleType.Trade));
+                parts.Add(Module(EStationModuleType.Reactor));
+                var storage = new ProductionStoragePlan();
+                foreach (int id in plant)
+                {
+                    Check(required.ContainsKey(id), $"Неизвестная специализация в плане завода {factories}: {id}");
+                    parts.Add(ProductionLine(id));
+                    storage.AddLine(CATALOG.RecipesById[id]);
+                }
+                parts.AddRange(storage.Stores());
+                var station = Create(new StationTypeDef { Frame = EStationFrame.M }, port.Uid, port.Owner, parts.ToArray());
+                storage.Apply(station.Storage);
+                maxSlots = Math.Max(maxSlots, parts.Count);
+                lines += plant.Length;
+            }
+
+            // При потере любой одной станции должна оставаться другая с тем же направлением.
+            foreach (var (id, work) in required)
+            {
+                int sources = FactoryLayout.Sum(s => s.Count(plant => plant.Contains(id)));
+                int count = FactoryLayout.Sum(s => s.Sum(plant => plant.Count(recipe => recipe == id)));
+                long minimum = (work + IndustrySampleTurns - 1) / IndustrySampleTurns;
+                Check(sources >= MinimumSourceCount && count >= minimum,
+                    $"Рецепт {id}: {sources} заводов, {count} линий, требуется минимум {minimum} линий");
+            }
+            Check(lines == ExpectedFactoryLinesWithBackup, $"Изменилось число линий с резервом: {lines}");
+            UnityEngine.Debug.Log($"INDUSTRY_LAYOUT systems={FactoryLayout.Length} factories={factories} " +
+                $"families={required.Count} lines={lines} maxSlots={maxSlots}");
         }
 
         // На одну линию можно назначать разные размеры одного изделия. Партия неделима.
