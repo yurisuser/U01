@@ -36,63 +36,116 @@ namespace _Project.Scripts.Thinker
             }
         }
 
-        private static bool Ready(Recipe recipe, IndustryModuleState state)
-        {
-            if (state.ProductionProgressTurns < recipe.CycleTurns) state.ProductionProgressTurns++;
-            return state.ProductionProgressTurns == recipe.CycleTurns;
-        }
+        // Для обычных рецептов количества заданы сразу на партию.
+        private static void Produce(StationStorage storage, Recipe recipe, IndustryModuleState state) =>
+            TryProduce(storage, recipe.CycleTurns, state, recipe.Inputs, recipe.Outputs);
 
+        // Добыча уточняет размер партии по месторождению. Остатки меняются только при успешном выпуске.
         private static void Extract(StationStorage storage, Recipe recipe, IndustryModuleState state, float purity)
         {
             var output = recipe.Outputs[0];
-            int space = storage.FreeFor(output.Key);
-            if (space == 0 || !Ready(recipe, state)) return;
-            if (AddExtraction(storage, state, output, purity, 1)) state.ProductionProgressTurns = 0;
-        }
-
-        // Для стартового запаса и игрового цикла действуют одинаковые правила округления.
-        internal static bool AddExtraction(StationStorage storage, IndustryModuleState state, ItemStack output,
-            float purity, int cycles)
-        {
-            double extracted = cycles * (double)(output.Quantity * purity) + state.Remainder;
+            double extracted = (double)(output.Quantity * purity) + state.Remainder;
             int units = checked((int)Math.Floor(extracted));
-            if (!storage.CanAdd(output.Key, units)) return false;
-            storage.Add(output.Key, units);
+            Span<ItemStack> inputs = stackalloc ItemStack[recipe.Inputs?.Length ?? 0];
+            Span<ItemStack> outputs = stackalloc ItemStack[1];
+            outputs[0] = new ItemStack(output.Key, units);
+            for (int i = 0; i < inputs.Length; i++)
+            {
+                var item = recipe.Inputs[i];
+                int quantity = item.Quantity;
+                if (recipe.InputRates != null)
+                {
+                    var rate = recipe.InputRates[i];
+                    // При низкой чистоте на первую целую единицу уходит несколько циклов.
+                    // Материал для подъёма нужен уже на старте, списываем его только при выдаче.
+                    if (rate.ByOutput && units == 0 &&
+                        storage.GetAmount(item.Key) < rate.Required(quantity, state.ProducedUnits, 1)) return;
+                    quantity = rate.ByOutput
+                        ? rate.Required(quantity, state.ProducedUnits, units)
+                        : rate.Required(quantity, state.ProcessedUnits, output.Quantity);
+                }
+                inputs[i] = new ItemStack(item.Key, quantity);
+            }
+
+            if (!TryProduce(storage, recipe.CycleTurns, state, inputs, outputs)) return;
+            state.ProcessedUnits += output.Quantity;
+            state.ProducedUnits += units;
             state.Remainder = extracted - units;
-            return true;
         }
 
-        private static void Produce(StationStorage storage, Recipe recipe, IndustryModuleState state)
+        // Разовый начальный запас при генерации. После старта товары поступают только на склад.
+        public static void InitializeExtraction(in StarSys system, in Station station, int slot,
+            int inputTurns, int productionTurns)
         {
-            var inputs = recipe.Inputs ?? Array.Empty<ItemStack>();
-            foreach (var input in inputs)
-                if (storage.GetAmount(input.Key) < Quantity(inputs, input.Key)) return;
+            var module = station.Modules[slot];
+            var recipe = ((IndustryModuleData)module.Data).Recipe;
+            var state = (IndustryModuleState)module.State;
+            var storage = station.Storage;
+            if (recipe?.Type != ERecipeType.Extraction || state.LastProductionTurn != 0 ||
+                state.ProcessedUnits != 0 || inputTurns < 0 || productionTurns < 0)
+                throw new InvalidOperationException("Начальный запас задаётся для новой линии добычи");
+            var source = StationIndustry.Deposit(system, station, state.DepositId, state.ResourceId)
+                ?? throw new InvalidOperationException($"Нет месторождения для {recipe.Key}");
+            float purity = source.ResourcePurity;
+            int initialCycles = productionTurns / recipe.CycleTurns;
+            int cycles = initialCycles + inputTurns / recipe.CycleTurns;
+            int volume = checked(cycles * recipe.Outputs[0].Quantity);
+            int product = checked((int)Math.Ceiling((double)(recipe.Outputs[0].Quantity * purity) * cycles));
+            for (int i = 0; i < (recipe.Inputs?.Length ?? 0); i++)
+            {
+                var input = recipe.Inputs[i];
+                int amount;
+                if (recipe.InputRates == null) amount = checked(input.Quantity * cycles);
+                else
+                {
+                    var rate = recipe.InputRates[i];
+                    amount = rate.Required(input.Quantity, 0, rate.ByOutput ? product : volume);
+                }
+                if (!storage.CanAdd(input.Key, amount))
+                    throw new InvalidOperationException($"Нет места для начальных материалов {recipe.Key}");
+                storage.Add(input.Key, amount);
+            }
+            for (int i = 0; i < initialCycles; i++)
+            {
+                state.ProductionProgressTurns = recipe.CycleTurns;
+                Extract(storage, recipe, state, purity);
+            }
+        }
 
-            if (!Ready(recipe, state)) return;
-            // Всё сырьё и вся продукция учитываются до первого изменения склада.
-            foreach (var output in recipe.Outputs)
+        // Единый порядок проверки и списания для всех линий. При простое сохраняется прогресс цикла.
+        private static bool TryProduce(StationStorage storage, int cycleTurns, IndustryModuleState state,
+            ReadOnlySpan<ItemStack> inputs, ReadOnlySpan<ItemStack> outputs)
+        {
+            foreach (var input in inputs)
+                if (storage.GetAmount(input.Key) < Quantity(inputs, input.Key)) return false;
+
+            if (state.ProductionProgressTurns < cycleTurns) state.ProductionProgressTurns++;
+            if (state.ProductionProgressTurns != cycleTurns) return false;
+
+            foreach (var output in outputs)
             {
                 var key = output.Key;
-                if (storage.GetAmount(key) - Quantity(inputs, key) + Quantity(recipe.Outputs, key) > storage.Limit(key))
-                    return;
+                if (storage.GetAmount(key) - Quantity(inputs, key) + Quantity(outputs, key) > storage.Limit(key))
+                    return false;
                 var category = StationStorage.Category(key);
-                if (storage.UsedFor(category) - Volume(inputs, category) + Volume(recipe.Outputs, category)
-                    > storage.CapacityFor(category)) return;
+                if (storage.UsedFor(category) - Volume(inputs, category) + Volume(outputs, category)
+                    > storage.CapacityFor(category)) return false;
             }
 
             foreach (var input in inputs) storage.Remove(input.Key, input.Quantity);
-            foreach (var output in recipe.Outputs) storage.Add(output.Key, output.Quantity);
+            foreach (var output in outputs) storage.Add(output.Key, output.Quantity);
             state.ProductionProgressTurns = 0;
+            return true;
         }
 
-        private static long Quantity(ItemStack[] stacks, ItemKey key)
+        private static long Quantity(ReadOnlySpan<ItemStack> stacks, ItemKey key)
         {
             long sum = 0;
             foreach (var item in stacks) if (item.Key == key) sum += item.Quantity;
             return sum;
         }
 
-        private static long Volume(ItemStack[] stacks, ECargoType category)
+        private static long Volume(ReadOnlySpan<ItemStack> stacks, ECargoType category)
         {
             long sum = 0;
             foreach (var item in stacks) if (StationStorage.Category(item.Key) == category) sum += item.Quantity;

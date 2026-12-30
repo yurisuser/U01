@@ -56,13 +56,15 @@ namespace _Project.Scripts.Thinker
             ref var station = ref system.Stations[stationIndex];
             var module = station.Modules[slot];
             if (module.Data is not IndustryModuleData data || !Valid(recipe) ||
-                recipe.Type != ERecipeType.Extraction || recipe.Outputs.Length != 1 || recipe.Inputs?.Length > 0) return false;
+                recipe.Type != ERecipeType.Extraction || recipe.Outputs.Length != 1) return false;
             if (!IsOrbitalRecipe(recipe) || !station.PlanetIndex.HasValue) return false;
             var source = system.PlanetSysArr[station.PlanetIndex.Value];
             if (station.MoonIndex.HasValue ? source.Moons[station.MoonIndex.Value].isHome : source.Planet.isHome)
                 return false;
             var key = recipe.Outputs[0].Key;
             if (key.Type != EItemType.Item || data.MiningCategory != StationStorage.Category(key)) return false;
+            foreach (var input in recipe.Inputs ?? Array.Empty<ItemStack>())
+                if (station.Storage.CapacityFor(StationStorage.Category(input.Key)) == 0) return false;
             var deposit = Deposit(system, station, depositId, key.Id);
             if (!deposit.HasValue) return false;
             var state = (IndustryModuleState)module.State;
@@ -113,6 +115,12 @@ namespace _Project.Scripts.Thinker
                 if (item.Key.IsEmpty || item.Quantity <= 0) return false;
             foreach (var item in recipe.Outputs)
                 if (item.Key.IsEmpty || item.Quantity <= 0) return false;
+            if (recipe.InputRates != null)
+            {
+                if (recipe.Type != ERecipeType.Extraction || recipe.InputRates.Length != recipe.Inputs?.Length) return false;
+                foreach (var rate in recipe.InputRates)
+                    if (rate.PerUnits <= 0) return false;
+            }
             return true;
         }
 
@@ -124,6 +132,8 @@ namespace _Project.Scripts.Thinker
             state.DepositId = deposit;
             state.ProductionProgressTurns = 0;
             state.Remainder = 0;
+            state.ProcessedUnits = 0;
+            state.ProducedUnits = 0;
             StationTradePlanner.ConfigureGoods(station);
         }
     }

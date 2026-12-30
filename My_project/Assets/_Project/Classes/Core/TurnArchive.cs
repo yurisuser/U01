@@ -88,6 +88,7 @@ namespace _Project.Scripts.Core
         private Quaternion Rotation(Quaternion v) => new(F(v.x), F(v.y), F(v.z), F(v.w));
         private ItemKey Key(ItemKey v) => new((EItemType)I((int)v.Type), I(v.Id));
         private ItemStack Stack(ItemStack v) => new(Key(v.Key), I(v.Quantity));
+        private RecipeInputRate InputRate(RecipeInputRate rate) => new(I(rate.PerUnits), B(rate.ByOutput));
 
         // В форматах 3–6 хранился только ассортимент. Для них оставляем прежний открытый рынок.
         private StationTradeSettings TradeSettings(StationTradeSettings settings)
@@ -439,7 +440,8 @@ namespace _Project.Scripts.Core
                         {
                             Key = Text(r?.Key), FactionId = I(r?.FactionId ?? 0), Id = I(r?.Id ?? 0),
                             Name = Text(r?.Name), Description = Text(r?.Description), Type = (ERecipeType)I((int)(r?.Type ?? default)),
-                            CycleTurns = I(r?.CycleTurns ?? 0), Inputs = Sequence(r?.Inputs, Stack), Outputs = Sequence(r?.Outputs, Stack)
+                            CycleTurns = I(r?.CycleTurns ?? 0), Inputs = Sequence(r?.Inputs, Stack), Outputs = Sequence(r?.Outputs, Stack),
+                            InputRates = _version >= ThinkerConsts.RecipeRateFormat ? Sequence(r?.InputRates, InputRate) : null
                         }};
                         break;
                     default: throw new InvalidDataException(type.ToString());
@@ -505,6 +507,8 @@ namespace _Project.Scripts.Core
                     {
                         ResourceId = resourceId, DepositId = depositId,
                         Remainder = LegacyStation ? 0 : D(industry?.Remainder ?? 0),
+                        ProcessedUnits = _version >= ThinkerConsts.RecipeRateFormat ? L(industry?.ProcessedUnits ?? 0) : 0,
+                        ProducedUnits = _version >= ThinkerConsts.RecipeRateFormat ? L(industry?.ProducedUnits ?? 0) : 0,
                         LastProductionTurn = I(industry?.LastProductionTurn ?? 0), ProductionProgressTurns = I(industry?.ProductionProgressTurns ?? 0)
                     };
                     break;

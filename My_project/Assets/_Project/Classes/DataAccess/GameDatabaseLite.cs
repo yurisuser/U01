@@ -67,8 +67,32 @@ FROM recipes ORDER BY id";
                 }
             }
 
+            ReadInputRates(cmd, list, itemsByKey);
             _recipes = list;
             return list;
+        }
+
+        // Сопоставляем норму с товаром, чтобы перестановка входов в рецепте не изменила расчёт.
+        private static void ReadInputRates(IDbCommand cmd, List<Recipe> recipes,
+            Dictionary<string, CatalogItem> itemsByKey)
+        {
+            var byId = new Dictionary<int, Recipe>();
+            foreach (var recipe in recipes) byId.Add(recipe.Id, recipe);
+            cmd.CommandText = "SELECT recipe_id, item_key, basis, per_units FROM recipe_input_rates";
+            using var reader = cmd.ExecuteReader();
+            while (reader.Read())
+            {
+                var recipe = byId[reader.GetInt32(0)];
+                var item = itemsByKey[reader.GetString(1)];
+                int index = Array.FindIndex(recipe.Inputs, part => part.Id == item.Id);
+                if (index < 0 || recipe.Type != ERecipeType.Extraction)
+                    throw new InvalidOperationException($"Норма не соответствует рецепту {recipe.Key}: {item.Key}");
+                recipe.InputRates ??= new RecipeInputRate[recipe.Inputs.Length];
+                recipe.InputRates[index] = new RecipeInputRate(reader.GetInt32(3), reader.GetString(2) == "output");
+            }
+            foreach (var recipe in recipes)
+                if (recipe.InputRates != null && Array.Exists(recipe.InputRates, rate => rate.PerUnits <= 0))
+                    throw new InvalidOperationException($"Не все входы рецепта {recipe.Key} имеют норму.");
         }
 
         /// <summary>Возвращает список items из базы (с кешированием).</summary>

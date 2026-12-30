@@ -93,6 +93,8 @@ namespace _Project.Scripts.Editor
                 StationIndustry.TryAssignMine(system, PlanetStation, LineSlot(system.Stations[PlanetStation]), ore, OreDeposit) &&
                 StationIndustry.TryAssignMine(system, MoonStation, LineSlot(system.Stations[MoonStation]), ice, IceDeposit) &&
                 StationIndustry.TryAssignRecipe(home, LineSlot(home), ceramics), "Назначение линий снабжения");
+            StockMine(system, PlanetStation);
+            StockMine(system, MoonStation);
             var world = new WorldSnapshot { Systems = new[] { system } };
             for (int i = 0; i < SupplyPreparationTurns; i++) world = Step(world, -1);
 

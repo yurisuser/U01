@@ -12,7 +12,8 @@ namespace _Project.Industry.Recipes
         public string Description;        // описание для интерфейса
         public ERecipeType Type;          // технологический тип рецепта
         public int CycleTurns;            // длительность одного производственного цикла в ходах
-        public ItemStack[] Inputs;        // предметы, списываемые за цикл
+        public ItemStack[] Inputs;        // количество на цикл или на объём из InputRates
+        public RecipeInputRate[] InputRates; // для обычной партии без пересчёта по объёму — null
         public ItemStack[] Outputs;       // предметы, создаваемые за цикл
     }
 }

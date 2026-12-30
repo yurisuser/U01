@@ -22,10 +22,21 @@ namespace _Project.Scripts.Editor
             var cloud = Goods("worm_trail_matter");
             foreach (var recipe in CATALOG.Recipes.Where(r => r.Type == ERecipeType.Extraction))
             {
-                Check(recipe.CycleTurns > 0 && recipe.Inputs?.Length is null or 0 && recipe.Outputs.Length == 1 &&
+                Check(recipe.CycleTurns > 0 && recipe.Outputs.Length == 1 &&
                     recipe.Outputs[0].Quantity > 0 && sources.Add(recipe.Outputs[0].Key), $"Ошибка добычи {recipe.Key}");
                 var output = recipe.Outputs[0];
                 var site = CATALOG.ProductionByRecipeId[recipe.Id].Site;
+                if (site == EProductionSite.OrbitalMine)
+                {
+                    var extraction = Goods(StationStorage.Category(output.Key) == ECargoType.Gas
+                        ? "field_emitter" : "structural_composites");
+                    Check(recipe.Inputs.Length == 2 && recipe.InputRates?.Length == 2 &&
+                        recipe.Inputs.All(x => products.Contains(x.Key)) &&
+                        recipe.Inputs[0].Key == extraction && !recipe.InputRates[0].ByOutput &&
+                        recipe.Inputs[1].Key == Goods("graphene") && recipe.InputRates[1].ByOutput,
+                        $"Ошибка входных товаров шахты {recipe.Key}");
+                }
+                else Check(recipe.Inputs.Length == 0, "Сбор облака использует оборудование шахты");
                 Check((site == EProductionSite.OrbitalMine) == !output.Key.Equals(cloud) &&
                     CATALOG.ItemsById[output.Id].IsMineable == !output.Key.Equals(cloud), $"Источник {recipe.Key}");
             }
@@ -80,6 +91,7 @@ namespace _Project.Scripts.Editor
             VerifyCatalogBatches();
             VerifyMaterials(0, OrderRawUnits);
             VerifyMaterials(SampleMissileCount, ArmedOrderRawUnits);
+            VerifySuppliedOrder();
         }
 
         // На складе только внешние изделия и точный запас деталей на один штатный комплект.
@@ -191,7 +203,8 @@ namespace _Project.Scripts.Editor
 
         // Складываем все заявки на один продукт до округления до полной партии.
         // Время по месту выпуска — сумма занятости независимых линий, без ожидания грузов.
-        private static void VerifyMaterials(int missiles, int expectedRaw)
+        private static (Dictionary<ItemKey, long> raw, Dictionary<Recipe, long> batches, long factory, long hull)
+            CalculateOrder(int missiles, Dictionary<ItemKey, long> mineInputs)
         {
             var need = new Dictionary<ItemKey, long>();
             void Require(ItemKey key, long count)
@@ -210,6 +223,8 @@ namespace _Project.Scripts.Editor
                     Require(CATALOG.RecipesById[device.RecipeId].Outputs.Single().Key, device.Amount);
             }
             if (missiles > 0) Require(Goods("guided_missiles"), missiles);
+            if (mineInputs != null)
+                foreach (var part in mineInputs) Require(part.Key, part.Value);
 
             var producers = CATALOG.Recipes.ToDictionary(r => r.Outputs.Single().Key);
             var ordered = new List<Recipe>();
@@ -240,19 +255,76 @@ namespace _Project.Scripts.Editor
                     batches.Add(recipe, cycles);
                 }
             }
+            return (need, batches, factory, hullTurns);
+        }
+
+        private static void VerifyMaterials(int missiles, int expectedRaw)
+        {
+            var (need, batches, factory, hullTurns) = CalculateOrder(missiles, null);
             Check(need.Count == OrderRawTypes && need.Values.Sum() == expectedRaw,
                 $"Заказ с {missiles} ракетами потребовал {need.Values.Sum()} ед. сырья из {need.Count} источников");
             if (missiles == 0)
             {
                 Check(hullTurns == OrderHullTurns && factory == OrderFactoryTurns,
                     $"Загрузка линий в ходах. Корпуса {hullTurns}, фабрики {factory}");
-                VerifyFactoryCapacity(batches);
+                VerifyFactoryCapacity(batches, OrderFactoryModules);
             }
+        }
+
+        // Полные партии на пустом складе. Повторяем заказ до стабилизации спроса на входы шахт.
+        private static void VerifySuppliedOrder()
+        {
+            var mines = CATALOG.Recipes.Where(r => r.Type == ERecipeType.Extraction)
+                .ToDictionary(r => r.Outputs.Single().Key);
+            var inputs = new Dictionary<ItemKey, long>();
+            for (int pass = 0; pass < SupplyPassLimit; pass++)
+            {
+                var order = CalculateOrder(0, inputs);
+                var next = new Dictionary<ItemKey, long>();
+                int lines = 0;
+                foreach (var (key, demand) in order.raw)
+                {
+                    var recipe = mines[key];
+                    var batch = recipe.Outputs[0].Quantity;
+                    double outputPerCycle = batch * SupplyReferencePurity;
+                    int cycles = IndustrySampleTurns / recipe.CycleTurns;
+                    Check(cycles * outputPerCycle >= 1, $"Недостаточная добыча {recipe.Key}");
+                    // Доли переносятся между циклами одной линии. Последняя может простаивать часть периода.
+                    long left = demand;
+                    while (left > 0)
+                    {
+                        int count = (int)Math.Min(cycles, Math.Ceiling(left / outputPerCycle));
+                        int produced = (int)Math.Floor(count * outputPerCycle);
+                        Check(produced > 0, $"Пустой выпуск {recipe.Key}");
+                        left -= produced;
+                        lines++;
+                        for (int i = 0; i < recipe.Inputs.Length; i++)
+                        {
+                            var material = recipe.Inputs[i];
+                            var rate = recipe.InputRates[i];
+                            int volume = rate.ByOutput ? produced : count * batch;
+                            next.TryGetValue(material.Key, out long previous);
+                            next[material.Key] = previous + rate.Required(material.Quantity, 0, volume);
+                        }
+                    }
+                }
+                if (inputs.Count == next.Count && next.All(x => inputs.TryGetValue(x.Key, out long v) && v == x.Value))
+                {
+                    long raw = order.raw.Values.Sum();
+                    UnityEngine.Debug.Log($"INDUSTRY_ORDER raw={raw} mines={lines} factoryTurns={order.factory} passes={pass + 1}");
+                    Check(raw == SuppliedRawUnits && lines == SuppliedMineLines && order.factory == SuppliedFactoryTurns,
+                        $"Заказ со снабжением шахт: сырья {raw}, линий добычи {lines}, ходов заводов {order.factory}");
+                    VerifyFactoryCapacity(order.batches, SuppliedFactoryLines);
+                    return;
+                }
+                inputs = next;
+            }
+            throw new InvalidOperationException("Спрос на материалы шахт не стабилизировался");
         }
 
         // На одну линию можно назначать разные размеры одного изделия. Партия неделима.
         // Проверяем, что для контрольного заказа достижима нижняя граница по времени работы.
-        private static void VerifyFactoryCapacity(Dictionary<Recipe, long> batches)
+        private static void VerifyFactoryCapacity(Dictionary<Recipe, long> batches, int expectedModules)
         {
             var families = batches.GroupBy(pair => CATALOG.ProductionByRecipeId[pair.Key.Id].BaseRecipeId).ToArray();
             int modules = 0;
@@ -274,7 +346,7 @@ namespace _Project.Scripts.Editor
                 }
                 modules += count;
             }
-            Check(families.Length == OrderFactoryFamilies && modules == OrderFactoryModules,
+            Check(families.Length == OrderFactoryFamilies && modules == expectedModules,
                 $"Для контрольного заказа потребовалось {modules} модулей по {families.Length} видам продукции");
         }
     }

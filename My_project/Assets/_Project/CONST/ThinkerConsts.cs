@@ -19,7 +19,8 @@ namespace _Project.Scripts.Const
         public const int StationStateFormat = 6; // Единый состав дока и только активные заявки.
         public const int StationTradeSettingsFormat = 7; // Доступ к торговле и изменения игрока на следующий ход.
         public const int FreeTradeFormat = 8; // Центр и радиус торговли, последние известные заявки.
-        public const int SaveFormat = FreeTradeFormat;
+        public const int RecipeRateFormat = 9; // Нормы входных товаров и объёмы завершённых циклов.
+        public const int SaveFormat = RecipeRateFormat;
         public const int SaveCollectionLimit = 10000000;
     }
 }

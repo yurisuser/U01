@@ -69,6 +69,7 @@ namespace _Project.Scripts.Editor
             VerifyCapacity();
             VerifyOutputLimit();
             VerifyParallelExtraction();
+            VerifyMiningInputs();
             VerifySharedMine(iceFirst: false);
             VerifySharedMine(iceFirst: true);
             VerifyMiningTechnology();
@@ -1124,6 +1125,38 @@ namespace _Project.Scripts.Editor
                 Line(station, slot).ProductionProgressTurns == 0, "Выпуск задержанной партии после изменения лимита");
         }
 
+        // Первая единица входного товара оплачивается один раз, включая цикл после загрузки.
+        private static void VerifyMiningInputs()
+        {
+            var mine = Port(1, false, Module(Storage), Mine(ECargoType.Solid));
+            var system = new StarSys { Stations = new[] { mine }, PlanetSysArr = new[] { MiningSite() } };
+            int slot = LineSlot(mine), turn = 0;
+            var recipe = CATALOG.Recipes.Single(r => r.Key == "extract_minerals");
+            var material = Goods("structural_composites");
+            var graphene = Goods("graphene");
+            Check(StationIndustry.TryBind(system, 0, 0) &&
+                StationIndustry.TryAssignMine(system, 0, slot, recipe, OreDeposit), "Назначение шахты с материалами");
+            mine.Cargo.Add(material, 1);
+            Advance(system, ref turn, recipe.CycleTurns);
+            Check(Line(mine, slot).ProductionProgressTurns == 0 && mine.Cargo.GetAmount(material) == 1 &&
+                mine.Cargo.GetAmount(Ore) == 0, "Шахта работала без графена");
+            mine.Cargo.Add(graphene, 1);
+            Advance(system, ref turn, recipe.CycleTurns);
+            Check(mine.Cargo.GetAmount(material) == 0 && mine.Cargo.GetAmount(graphene) == 0,
+                "Не списаны входы первой партии");
+            system = Reload(system, turn);
+            mine = system.Stations[0];
+            Advance(system, ref turn, recipe.CycleTurns);
+            Check(mine.Cargo.GetAmount(Ore) == InitialOreYield, "Повторное списание после загрузки");
+            Advance(system, ref turn, recipe.CycleTurns);
+            Check(mine.Cargo.GetAmount(Ore) == InitialOreYield && Line(mine, slot).ProductionProgressTurns == 0,
+                "Нет паузы на границе нормы композитов");
+            mine.Cargo.Add(material, 1);
+            Advance(system, ref turn, recipe.CycleTurns);
+            Check(mine.Cargo.GetAmount(Ore) == ThirdOreYield && mine.Cargo.GetAmount(material) == 0,
+                "После поставки шахта не продолжила выпуск");
+        }
+
         private static void VerifyParallelExtraction()
         {
             var modules = Enumerable.Range(0, MineCount).Select(_ => Mine(ECargoType.Solid))
@@ -1200,6 +1233,12 @@ namespace _Project.Scripts.Editor
         internal static int LineSlot(Station station) =>
             Array.FindIndex(station.Modules, m => m.Data is IndustryModuleData);
 
+        internal static void StockMine(in StarSys system, int index)
+        {
+            var mine = system.Stations[index];
+            StationTickService.InitializeExtraction(system, mine, LineSlot(mine), IndustrySampleTurns, 0);
+        }
+
         internal static PlanetSys MiningSite() => new()
         {
             Planet = new Planet { ResourceDeposits = new[] { new ResourceDeposit
@@ -1232,6 +1271,7 @@ namespace _Project.Scripts.Editor
             Check(!StationIndustry.TryAssignMine(system, MoonStation, iceSlot, ice, IceDeposit) &&
                 Line(ports[MoonStation], iceSlot).DepositId == 0, "Лёд доступен до улучшения технологии");
 
+            StockMine(system, PlanetStation);
             var next = ThinkerVerification.Step(new WorldSnapshot { Systems = new[] { system } }, local: 0);
             var upgraded = next.Systems[0].Stations[PlanetStation].Owner;
             Check(StationIndustry.TryLowerMiningThreshold(upgraded, DifficultDepositAvailability) &&
@@ -1270,6 +1310,8 @@ namespace _Project.Scripts.Editor
             Check(StationIndustry.TryAssignMine(system, PlanetStation, oreSlot, ore, OreDeposit) &&
                 StationIndustry.TryAssignMine(system, MoonStation, iceSlot, ice, IceDeposit) &&
                 StationIndustry.TryAssignRecipe(plant, LineSlot(plant), recipe), "Назначение линий");
+            StockMine(system, PlanetStation);
+            StockMine(system, MoonStation);
 
             int turn = 0;
             Advance(system, ref turn, ore.CycleTurns + 1); // сохраняем посреди второго цикла

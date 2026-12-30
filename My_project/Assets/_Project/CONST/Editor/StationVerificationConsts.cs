@@ -16,9 +16,16 @@ namespace _Project.Scripts.Const
         public const int OrderFactoryFamilies = 49;
         public const int OrderFactoryModules = 62;
         public const int OrderRawUnits = 11_772;
-        public const int ArmedOrderRawUnits = 11_820;
+        public const int ArmedOrderRawUnits = 11_821;
         public const int OrderRawTypes = 14;
-        public const int OrderFactoryTurns = 14_226;
+        public const int OrderFactoryTurns = 14_126;
+        // Полная потребность с учётом производства входных товаров самих шахт.
+        public const int SupplyPassLimit = 32;
+        public const float SupplyReferencePurity = 0.25f;
+        public const int SuppliedRawUnits = 16_131;
+        public const int SuppliedMineLines = 76;
+        public const int SuppliedFactoryLines = 69;
+        public const int SuppliedFactoryTurns = 17_433;
         public const int OrderHullTurns = 270;
         public const int RawMaterialCount = 18;
         public static readonly string[] RetainedHullItemKeys =
@@ -174,10 +181,11 @@ namespace _Project.Scripts.Const
         public const float IcePurity = 0.8f;
         // Ожидаемые остатки проверочной цепочки по рецептам базы.
         public const int ExtractionCycles = 2;
-        public const int InitialOreYield = 5;
-        public const int InitialIceYield = 8;
-        public const int RemainingOre = 3;
-        public const int RemainingIce = 14;
+        public const int InitialOreYield = 7;
+        public const int ThirdOreYield = 10; // Три партии по 7 при чистоте 50 %.
+        public const int InitialIceYield = 11;
+        public const int RemainingOre = 8;
+        public const int RemainingIce = 22;
         public const int PlanetStation = 0;
         public const int MoonStation = 1;
         public const int Factory = 2;

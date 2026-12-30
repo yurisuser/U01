@@ -104,16 +104,36 @@ namespace _Project.Scripts.Editor
             int turns = StationVerificationConsts.IndustrySampleTurns;
             var product = recipe.Outputs.Single();
             var category = StationStorage.Category(product.Key);
-            var mine = StationVerification.Port(1, false, StationFactory.Mine(category),
-                StationFactory.Store(category, StationVerificationConsts.MainStorage));
+            // Склад должен вместить и весь выпуск, и оба входа. Применяем склад штатной шахты.
+            var stores = recipe.Inputs.Concat(recipe.Outputs).Select(i => StationStorage.Category(i.Key))
+                .Distinct().Select(c => StationFactory.Store(c, StationConsts.StorageCapacity))
+                .Prepend(StationFactory.Mine(category)).ToArray();
+            var mine = StationVerification.Port(1, false, stores);
             mine.PlanetIndex = planet;
             mine.MoonIndex = moon;
             var test = new StarSys { PlanetSysArr = system.PlanetSysArr, Stations = new[] { mine } };
-            if ((long)(turns / recipe.CycleTurns) * product.Quantity > mine.Storage.CapacityFor(category) ||
-                !StationIndustry.TryAssignMine(test, 0, StationVerification.LineSlot(mine), recipe, deposit))
+            int slot = StationVerification.LineSlot(mine);
+            if (!StationIndustry.TryAssignMine(test, 0, slot, recipe, deposit))
                 throw new InvalidOperationException($"Не удалось проверить добычу {recipe.Key}");
+            var line = (IndustryModuleState)mine.Modules[slot].State;
+            StationTickService.InitializeExtraction(test, mine, slot, turns, 0);
+            var initial = mine.Cargo.Stock.ToDictionary(p => p.Key, p => p.Value);
             for (int turn = 1; turn <= turns; turn++) StationTickService.TickTurn(test, turn);
-            return mine.Cargo.GetAmount(product.Key);
+            if (line.ProcessedUnits != (long)(turns / recipe.CycleTurns) * product.Quantity)
+                throw new InvalidOperationException($"Остановка {recipe.Key}: обработано {line.ProcessedUnits}, " +
+                    $"на складе {mine.Storage.GetAmount(product.Key)} из {mine.Storage.Limit(product.Key)}");
+            long produced = mine.Cargo.GetAmount(product.Key);
+            if (line.ProducedUnits != produced) throw new InvalidOperationException($"Потерян выпуск {recipe.Key}");
+            for (int i = 0; i < recipe.Inputs.Length; i++)
+            {
+                var part = recipe.Inputs[i];
+                var rate = recipe.InputRates[i];
+                long volume = rate.ByOutput ? produced : line.ProcessedUnits;
+                long expected = (long)Math.Ceiling((decimal)volume * part.Quantity / rate.PerUnits);
+                if (initial[part.Key] - mine.Cargo.GetAmount(part.Key) != expected)
+                    throw new InvalidOperationException($"Неверный расход {part.Key} по рецепту {recipe.Key}");
+            }
+            return (int)produced;
         }
 
         // Потенциал территории до выбора первых ресурсов генератором. Для одной орбиты допускается

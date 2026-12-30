@@ -60,7 +60,9 @@ namespace _Project.Scripts.Stations
                         StationFactory.Module(EStationModuleType.Reactor),
                         StationFactory.Module(EStationModuleType.Trade)
                     };
-                    foreach (var category in group.Select(s => StationStorage.Category(s.Recipe.Outputs[0].Key)).Distinct())
+                    // Газовой шахте также нужен склад для твёрдых входных товаров.
+                    foreach (var category in group.SelectMany(s => s.Recipe.Inputs.Concat(s.Recipe.Outputs))
+                                 .Select(item => StationStorage.Category(item.Key)).Distinct())
                         modules.Add(StationFactory.Store(category, StationConsts.StorageCapacity));
 
                     int slot = modules.Count;
@@ -75,10 +77,8 @@ namespace _Project.Scripts.Stations
                     {
                         if (!StationIndustry.TryAssignMine(sys, index, slot, source.Recipe, source.DepositId))
                             throw new System.InvalidOperationException("Недоступное месторождение станции NPC");
-                        var output = source.Recipe.Outputs[0];
-                        int cycles = IndustryTradeConstants.InitialStockTurns / source.Recipe.CycleTurns;
-                        var line = (IndustryModuleState)modules[slot++].State;
-                        StationTickService.AddExtraction(sys.Stations[index].Storage, line, output, source.Purity, cycles);
+                        StationTickService.InitializeExtraction(sys, sys.Stations[index], slot++,
+                            IndustryTradeConstants.InitialMineInputTurns, IndustryTradeConstants.InitialStockTurns);
                     }
                 }
             }
@@ -251,7 +251,6 @@ namespace _Project.Scripts.Stations
                     PlanetIndex = planetIndex,
                     MoonIndex = moonIndex,
                     Recipe = recipe,
-                    Purity = deposit.ResourcePurity,
                     Center = moonIndex < 0
                         ? GetPlanetPosition(sys.PlanetSysArr[planetIndex])
                         : GetPlanetPosition(sys.PlanetSysArr[planetIndex]) + GetMoonPosition(planetIndex, moonIndex, sys.PlanetSysArr[planetIndex].Moons[moonIndex]),
@@ -292,7 +291,6 @@ namespace _Project.Scripts.Stations
             public int PlanetIndex;
             public int MoonIndex;
             public Recipe Recipe;
-            public float Purity;
             public Vector3 Center;
             public Vector3 ParentCenter;
             public bool IsMoon;
