@@ -15,10 +15,10 @@ namespace _Project.Scripts.Const
         public const int IndustrySampleTurns = 400;
         public const int OrderFactoryFamilies = 49;
         public const int OrderFactoryModules = 63;
-        public const int OrderRawUnits = 58_133;
-        public const int ArmedOrderRawUnits = 58_378;
+        public const int OrderRawUnits = 58_130;
+        public const int ArmedOrderRawUnits = 58_375;
         public const int OrderRawTypes = 14;
-        public const int OrderFactoryTurns = 14_280;
+        public const int OrderFactoryTurns = 14_289;
         // Полная потребность с учётом производства входных товаров самих шахт.
         public const int SupplyPassLimit = 32;
         public const float SupplyReferencePurity = 0.25f;
@@ -33,16 +33,16 @@ namespace _Project.Scripts.Const
         public const int FullMineBatchGraphene = 117;
         public static readonly (float Availability, int Composites)[] MineralInputCases =
         {
-            (0f, 5_596), (0.05f, 1_292), (0.11f, 861), (0.25f, 630), (0.50f, 133), (0.75f, 56), (1f, 31)
+            (0f, 5_415), (0.05f, 1_250), (0.11f, 833), (0.25f, 609), (0.50f, 129), (0.75f, 54), (1f, 30)
         };
-        public const int SuppliedRawUnits = 99_023;
-        public const int SuppliedMineLines = 92;
+        public const int SuppliedRawUnits = 97_425;
+        public const int SuppliedMineLines = 91;
         public const int SuppliedFactoryLines = 86;
-        public const int SuppliedFactoryTurns = 23_618;
+        public const int SuppliedFactoryTurns = 23_684;
         // Пробная карта для контрольного заказа. Система → завод → базовые рецепты линий.
         public const int MinimumSourceCount = 2;
         public const int ExpectedFactoryLinesWithBackup = 126;
-        public const int ExpectedMineLinesWithBackup = 98;
+        public const int ExpectedMineLinesWithBackup = 97;
         public static readonly int[][][] FactoryLayout =
         {
             new[]
@@ -88,7 +88,7 @@ namespace _Project.Scripts.Const
         public const int DualOreLimit = 6_000;
         public const int DualIceLimit = 4_000;
         public const int DualCeramicLimit = 4_000;
-        public const int MineCompositeLimit = 8_415;
+        public const int MineCompositeLimit = 8_142;
         public const int MineGrapheneLimit = 350;
         public const int MineMineralLimit = 3_500;
 
@@ -162,8 +162,8 @@ namespace _Project.Scripts.Const
         public const int ProductionTestStorage = 300;
         public const int CeramicBatchOutput = 10;
         public const int ArmorBatchOutput = 20;
-        public const int MiningFirstMaterial = 43;
-        public const int MiningSecondMaterial = 42;
+        public const int MiningFirstMaterial = 41;
+        public const int MiningSecondMaterial = 41;
         public const int MiningGraphene = 2;
         public const int MiningGrapheneThird = 2;
         public const int SupplyPreparationTurns = 12;

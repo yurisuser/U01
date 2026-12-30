@@ -50,12 +50,19 @@ namespace _Project.Scripts.Editor
             finally { _index = null; }
         }
 
-        private static void VerifyStations()
+        // Общие проверки фактических рецептов, цен и затрат шахт до прогона галактики.
+        internal static void VerifyIndustry()
         {
             VerifyProductionCatalog();
-            VerifyCreditPrecision();
             VerifyStoragePlan();
             VerifyAvailabilityCosts();
+            VerifyMiningInputs();
+        }
+
+        private static void VerifyStations()
+        {
+            VerifyIndustry();
+            VerifyCreditPrecision();
             VerifyJumpFuelBatch();
             VerifyFrame();
             VerifyDockRefit();
@@ -90,7 +97,6 @@ namespace _Project.Scripts.Editor
             VerifyOutputLimit();
             VerifyMiningLimits();
             VerifyParallelExtraction();
-            VerifyMiningInputs();
             VerifySharedMine(iceFirst: false);
             VerifySharedMine(iceFirst: true);
             VerifyMiningAccess();

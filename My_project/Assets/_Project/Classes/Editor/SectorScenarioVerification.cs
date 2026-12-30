@@ -10,6 +10,7 @@ using _Project.Scripts.Galaxy.Data;
 using _Project.Scripts.NPC.Fraction;
 using _Project.Scripts.NPC.Fraction.Create;
 using _Project.Scripts.Stations;
+using _Project.Scripts.Thinker;
 using UnityEngine;
 using static _Project.Scripts.Const.VerificationConsts;
 using static _Project.Scripts.Const.StationVerificationConsts;
@@ -75,7 +76,7 @@ namespace _Project.Scripts.Editor
                 .Select(line => (site.i, line))).ToArray();
             var mines = lines.Where(x => x.line.MiningCategory.HasValue).ToArray();
             var plants = lines.Where(x => !x.line.MiningCategory.HasValue).ToArray();
-            Check(mines.Length == ExpectedMineLinesWithBackup && plants.Length == FreeholdsFactoryLines &&
+            Check(mines.Length == FreeholdsMineLines && plants.Length == FreeholdsFactoryLines &&
                 mines.Select(x => x.line.RecipeId).Distinct().Count() == OrderRawTypes &&
                 plants.Select(x => x.line.RecipeId).Distinct().Count() == OrderFactoryFamilies, "Нарушен состав производства");
             var sources = lines.GroupBy(x => x.line.RecipeId)
@@ -130,6 +131,14 @@ namespace _Project.Scripts.Editor
                 Check(raw.TryGetValue(material, out long mined) && mined >= quantity,
                     $"Для выпуска резерва нужно {quantity} ед. {material}, добыча {mined}");
             ProductionCatalogVerification.VerifyFactoryCapacity(full.batches, FreeholdsFactoryLines, installed);
+            // Сопоставляем расчётный расход с заявками заводов до начала поставок.
+            var textile = StationVerification.Goods("textiles");
+            var consumers = galaxy.Where(s => s.OwnerFrac?.Id == FreeholdsId).SelectMany(s => s.Stations)
+                .Where(s => s.Modules.Any(m => m.Data is IndustryModuleData line &&
+                    line.Recipe != null && line.Recipe.Outputs.Any(o => o.Key == key))).ToArray();
+            Check(consumers.All(s => StationTradePlanner.MarketFor(s)?.OrdersBuy.ContainsKey(textile) == true),
+                "Завод композитов не запрашивает текстиль на старте");
+            Debug.Log($"SECTOR_TEXTILES demand={demand[textile]} buyers={consumers.Length} turns={IndustrySampleTurns}");
             Debug.Log($"SECTOR_RESERVE raw={order.raw.Count} products={targets.Count} dock={demand.Count - targets.Count} " +
                 $"families={installed.Count} turns={IndustrySampleTurns} factoryTurns={full.factory}");
             Debug.Log($"SECTOR_COMPOSITES mines={mineInputs[key]} total={required} capacity={capacity} surplus={surplus} " +

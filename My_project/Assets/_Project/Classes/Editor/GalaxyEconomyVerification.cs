@@ -23,6 +23,7 @@ namespace _Project.Scripts.Editor
         {
             CatalogPreloader.PreloadAll(forceReload: true);
             StarNameCatalog.Initialize();
+            StationVerification.VerifyIndustry();
             for (int sample = 1; sample <= VerificationConsts.EconomySamples; sample++)
             {
                 var galaxy = GalaxyCreator.Create();
