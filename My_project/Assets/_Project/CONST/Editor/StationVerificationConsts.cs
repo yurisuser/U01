@@ -82,9 +82,15 @@ namespace _Project.Scripts.Const
         public const int SupplyEdgeJumps = 5; // Проверяем согласованную дальность независимо от игровой настройки.
         public const float SupplyTripWarpSpeed = 200f; // В отличие от транспорта для местных закупок у этого есть варп.
         public const int SupplyTripTurnLimit = 300; // Запас времени для полного рейса через пять переходов.
-        public const int MinimumSupplyBatch = 2; // При трюме 10 проходят две единицы, при трюме 11 нужны три.
+        public const int SmallSupplyBatch = 2; // Местное предложение при заявке на одну единицу.
+        public const int SupplyNearPrice = 93; // У дальнего поставщика дешевле на один кредит.
+        public const int DistantSupplyTurns = 10; // Дальность в шагах метрического движения.
+        public const int SupplyLowerStock = 8; // При лимите 20 закупку открываем строго ниже восьми единиц.
+        public const int SupplyTargetStock = 10;
+        public const int SupplyCustomTarget = 75; // При лимите 20 нижняя граница составит 13.
+        public const int SupplyCustomLowerStock = 13;
         public const int FreighterHold = 1_000; // Рабочая вместимость грузовика M с учётом оснащения.
-        public const int FreighterMinimumBatch = 200; // Ожидаемые 20 % проверяем независимо от настройки снабжения.
+        public const int FreighterSampleBatch = 200; // Проверяем доставку на прежней границе и ниже неё.
         public const int MetalOrderOutput = 990; // Выпуск по рецепту 105 для заказа на 12 кораблей.
 
         // Пустая фабрика с двумя поставщиками. Склад делится поровну между тремя товарами.

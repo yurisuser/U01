@@ -5,6 +5,7 @@ using _Project.DataAccess;
 using _Project.Items;
 using _Project.Scripts.Const;
 using _Project.Scripts.Galaxy.Data;
+using _Project.Scripts.Ships;
 using _Project.Scripts.Simulation;
 using _Project.Scripts.Stations;
 using _Project.Scripts.Thinker;
@@ -23,6 +24,9 @@ namespace _Project.Scripts.Editor
         public static void Run()
         {
             VerifySupplierChoice();
+            VerifyChoiceAcrossGoods();
+            VerifySplitOffers();
+            VerifyProjectedSupply();
             VerifySupplyArea();
             VerifyArrivalPrice(ReducedPrice, ChainPlayerBudget);
             VerifyArrivalPrice(RaisedPrice, ChainPlayerBudget);
@@ -197,25 +201,119 @@ namespace _Project.Scripts.Editor
             Expect(stations[3]);
             (stations[2], stations[3]) = (stations[3], stations[2]);
             Market(stations[2]).OrdersSell[Ore] = new OrderSell { Key = Ore, Price = SupplierLimit, Amount = SupplyHold };
-            // Дешёвая партия выигрывает у полной вплоть до точной границы загрузки.
+            // Полный рейс по предельной цене выигрывает у дешёвой партии, которой не хватает на заявку.
             Offer(SupplyHold - 1);
-            Expect(stations[3], SupplyHold - 1);
-            Offer(MinimumSupplyBatch);
-            Expect(stations[3], MinimumSupplyBatch);
-            Offer(MinimumSupplyBatch - 1);
             Expect(stations[2]);
-
-            // При дробном пороге нельзя округлять требуемое количество вниз.
-            var ship = Berth(stations[0]).DockedShips.Single();
-            ship.Cargo.Capacity = SupplyHold + 1;
-            Offer(MinimumSupplyBatch + 1);
-            Expect(stations[3], MinimumSupplyBatch + 1);
-            Offer(MinimumSupplyBatch);
+            Offer(1);
             Expect(stations[2]);
             Market(stations[2]).OrdersSell.Remove(Ore);
+            Expect(stations[3], 1); // Единственная доступная единица лучше простоя при дефиците.
+            Offer(0);
             var dock = Berth(Step(world, 0).Systems[0].Stations[0]);
             Check(dock.DockedShips.Single().Work.Mission.Order.Type == EOrderType.None,
-                "Транспорт вылетел при превышении цены или загрузке ниже порога");
+                "Транспорт вылетел при превышении цены или пустом предложении");
+
+            // При равном объёме экономия на дальнем предложении перестаёт окупать время в пути.
+            Offer(SupplyHold);
+            Market(stations[2]).OrdersSell[Ore] = new OrderSell { Key = Ore, Price = SupplyNearPrice, Amount = SupplyHold };
+            Expect(stations[3]);
+            var ship = Berth(stations[0]).DockedShips.Single();
+            stations[3].Position = Vector3.right * ShipSpeed.GetMetricMaxSpeed(ship) * SimulationConsts.GlobalStepSeconds * DistantSupplyTurns;
+            Expect(stations[2]);
+
+            // Если обе партии неполные, сравниваем экономию на всём грузе за ход.
+            stations[3].Position = stations[2].Position;
+            Offer(1);
+            Market(stations[2]).OrdersSell[Ore] = new OrderSell { Key = Ore, Price = SupplyNearPrice, Amount = SmallSupplyBatch };
+            Expect(stations[2], SmallSupplyBatch);
+        }
+
+        // Приоритет полного рейса и экономия сравниваются по всем нужным товарам, независимо от порядка заявок.
+        private static void VerifyChoiceAcrossGoods()
+        {
+            var world = FactoryWorld(true, 1);
+            var stations = world.Systems[0].Stations;
+            var orders = Market(stations[Factory]).OrdersBuy;
+            orders.Clear();
+            orders.Add(Ore, new OrderBy { Key = Ore, Amount = SupplyHold, Price = SupplierLimit });
+            orders.Add(Ice, new OrderBy { Key = Ice, Amount = SupplyHold, Price = SupplierLimit });
+            Market(stations[PlanetStation]).OrdersSell[Ore] = new OrderSell { Key = Ore, Price = SupplyNearPrice, Amount = SupplyHold };
+            var ice = Market(stations[MoonStation]).OrdersSell;
+            ice[Ice] = new OrderSell { Key = Ice, Price = CheapOffer, Amount = SupplyHold };
+            Check(Step(world, 0).Systems[0].State.Ships.Single().Work.Mission.Order.Goods == Ice,
+                "Первая заявка скрыла более выгодный рейс за вторым товаром");
+            ice[Ice] = new OrderSell { Key = Ice, Price = CheapOffer, Amount = SupplyHold - 1 };
+            Check(Step(world, 0).Systems[0].State.Ships.Single().Work.Mission.Order.Goods == Ore,
+                "Неполная партия получила приоритет перед полным рейсом за другим товаром");
+        }
+
+        // Два частичных предложения вместе закрывают спрос. Каждое доступно обоим кораблям.
+        private static void VerifySplitOffers()
+        {
+            var world = MarketWorld(SupplierLimit, ChainPlayerBudget, CheapOffer, SupplyNearPrice);
+            var ports = world.Systems[0].Stations;
+            var other = Transport(VerificationConsts.PlayerShipId + 1, ports[0].Owner);
+            other.Cargo.Capacity = SupplyHold;
+            other.Work = SupplyFor(ports[0]);
+            Berth(ports[0]).DockedShips.Add(other);
+            int half = SupplyHold / 2;
+            foreach (var station in ports.Skip(1))
+            {
+                var offer = Market(station).OrdersSell[Ore];
+                offer.Amount = half;
+                Market(station).OrdersSell[Ore] = offer;
+            }
+            var trips = Step(world, 0).Systems[0].State.Ships.Select(s => s.Work.Mission.Order).ToArray();
+            Check(trips.Length == 2 && trips.All(t => t.Amount == half && t.Goods == Ore) &&
+                trips.Select(t => t.TargetId).Distinct().Count() == 2, "Одна и та же партия обещана двум своим транспортам");
+        }
+
+        // Склад фабрики на 20 единиц. На границе прогноз закрывает отправки, хотя до цели ещё есть недостача.
+        private static void VerifyProjectedSupply()
+        {
+            foreach (bool custom in new[] { false, true })
+            foreach (int local in new[] { 0, -1 })
+            {
+                var world = FactoryWorld(true, 2);
+                var system = world.Systems[0];
+                var home = system.Stations[Factory];
+                int lower = custom ? SupplyCustomLowerStock : SupplyLowerStock;
+                home.Cargo.Add(Ore, lower - 1);
+                if (custom) Check(StationTradePlanner.TrySetStockTargetPercent(home, Ore, SupplyCustomTarget), "Настройка цели фабрики");
+                StationTradePlanner.Refresh(system);
+                Market(system.Stations[MoonStation]).OrdersSell.Remove(Ice); // Изолируем выбор по минералам.
+                var fleet = Berth(home).DockedShips;
+                fleet[0].Cargo.Capacity = 1;
+                int demand = Market(home).OrdersBuy[Ore].Amount;
+                Check(demand == SupplyTargetStock - SupplyLowerStock + 1, "Неверная исходная потребность фабрики");
+                var next = Step(world, local).Systems[0];
+                Check(next.State.Ships.Count == 1 && next.State.Ships.Single().Work.Mission.Order.Amount == 1 &&
+                    Berth(next.Stations[Factory]).DockedShips.Count == 1, "На нижней границе отправлен лишний транспорт");
+
+                // Тот же рейс уже назначен ранее. Остаток до цели равен единице, дефицита по прогнозу нет.
+                fleet[0].Cargo.Capacity = SupplyHold;
+                var seller = system.Stations[PlanetStation];
+                fleet[0].Work.Mission.Order = ShipOrder.Deliver(seller.Uid.Id, home.Uid.Id, Ore, demand - 1);
+                next = Step(world, local).Systems[0];
+                Check(next.State.Ships.Count == 1 && next.Stations[Factory].Cargo.GetAmount(Ore) == lower - 1 &&
+                    Market(next.Stations[Factory]).OrdersBuy[Ore].Amount == demand, "Ожидаемая поставка изменила склад, рынок или вызвала второй рейс");
+
+                // Срыв возвращает потребность сразу при следующем распределении, без ожидания старой партии.
+                fleet[0].Work.Mission.Command = new ShipCommand { Type = ECommandType.Buy, Status = ECommandStatus.Failed };
+                next = Step(world, local).Systems[0];
+                Check(next.State.Ships.Single().Uid.Id == fleet[1].Uid.Id &&
+                    next.State.Ships.Single().Work.Mission.Order.Goods == Ore, "После срыва поставки заявка осталась закрытой");
+
+                // Ещё один рейс нужен, пока даже с ожидаемым грузом запас ниже границы.
+                fleet[0].Work.Mission.Command = default;
+                fleet[0].Work.Mission.Order = ShipOrder.Deliver(seller.Uid.Id, home.Uid.Id, Ore, 1);
+                home.Cargo.Remove(Ore, 1);
+                StationTradePlanner.Refresh(system);
+                Market(system.Stations[MoonStation]).OrdersSell.Remove(Ice);
+                next = Step(world, local).Systems[0];
+                Check(next.State.Ships.Count == 2 && next.State.Ships.All(s => s.Work.Mission.Order.Goods == Ore),
+                    "Прогноз ниже границы, но оставшийся спрос пропущен");
+            }
         }
 
         // На пятом переходе предложение по предельной цене, на шестом тот же товар дешевле.

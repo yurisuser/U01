@@ -120,22 +120,31 @@ namespace _Project.Scripts.Thinker
             return true;
         }
 
-        // Потребность на время одной выдачи. Без рынка собственное сырьё всё равно можно вернуть на склад.
-        internal static Dictionary<ItemKey, int> SupplyNeeds(in Station station, TradeModuleState market)
+        // Сколько не хватает до цели и до остановки отправок. Прогноз живёт только во время выдачи поручений.
+        internal static Dictionary<ItemKey, (int Amount, int UntilLower)> SupplyNeeds(in Station station, TradeModuleState market)
         {
-            Dictionary<ItemKey, int> need = null;
+            Dictionary<ItemKey, (int Amount, int UntilLower)> need = null;
             if (market != null)
             {
+                var trade = station.Module<TradeModuleData>();
                 foreach (var pair in market.OrdersBuy)
-                    if (pair.Value.Amount > 0) (need ??= new()).Add(pair.Key, pair.Value.Amount);
+                {
+                    int amount = pair.Value.Amount;
+                    if (amount <= 0) continue;
+                    // При перепродаже действует только объём заявки. У производственного входа есть ещё нижняя граница.
+                    int untilLower = RecipeUse(station, pair.Key).Consumed
+                        ? Decide(station.Storage, trade, pair.Key, true).UntilLower : amount;
+                    if (untilLower > 0) (need ??= new()).Add(pair.Key, (amount, untilLower));
+                }
             }
             else
             {
+                // Без рынка можно вернуть на склад сырьё из трюма.
                 foreach (var key in station.Storage.AssignedGoods)
                 {
                     if (!RecipeUse(station, key).Consumed) continue;
-                    int amount = Decide(station.Storage, null, key, true).Buy;
-                    if (amount > 0) (need ??= new()).Add(key, amount);
+                    var decision = Decide(station.Storage, null, key, true);
+                    if (decision.Buy > 0) (need ??= new()).Add(key, (decision.Buy, decision.UntilLower));
                 }
             }
             return need;
@@ -146,14 +155,14 @@ namespace _Project.Scripts.Thinker
             Decide(station.Storage, station.Module<TradeModuleData>(), key, RecipeUse(station, key).Consumed).Sell;
 
         // Сырьё и промежуточный продукт подчиняются одному правилу, пока есть потребляющая линия.
-        private static (int Buy, int Sell) Decide(StationStorage storage, TradeModuleData trade, ItemKey key, bool consumed)
+        private static (int Buy, int Sell, int UntilLower) Decide(StationStorage storage, TradeModuleData trade, ItemKey key, bool consumed)
         {
             int stock = storage.GetAmount(key);
             if (!consumed)
             {
                 // На перепродаже можно принять свободный объём и продать только реальный остаток.
                 int buy = trade?.Settings.Includes(key) == true ? storage.FreeFor(key) : 0;
-                return (buy, stock);
+                return (buy, stock, buy);
             }
 
             int percent = IndustryTradeConstants.StockBasePercent;
@@ -166,10 +175,14 @@ namespace _Project.Scripts.Thinker
             // Границы сравниваем до округления. Целую единицу на границе оставляем производству.
             int target = (int)Math.Ceiling((double)limit * percent / IndustryTradeConstants.FullPercent);
             if (scaled < (long)limit * lower)
-                return (Math.Min(target - stock, storage.FreeFor(key)), 0);
+            {
+                // Первый целый запас, при котором закупка уже закрыта, в том числе при дробной границе.
+                int threshold = (int)Math.Ceiling((double)limit * lower / IndustryTradeConstants.FullPercent);
+                return (Math.Min(target - stock, storage.FreeFor(key)), 0, threshold - stock);
+            }
             if (scaled > (long)limit * upper)
-                return (0, stock - target);
-            return (0, 0);
+                return (0, stock - target, 0);
+            return (0, 0, 0);
         }
 
         // Назначенный рецепт продолжает определять потребность даже во время простоя линии.

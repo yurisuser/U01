@@ -15,7 +15,8 @@ namespace _Project.Scripts.Thinker
         private readonly Dictionary<int, Ship> _pool = new();
         private readonly Dictionary<Fraction, Fraction> _owners = new();
         public readonly Dictionary<int, List<Ship>> ByOwner = new();
-        public readonly Dictionary<int, List<Ship>> BySupervisor = new();
+        // Для расчёта рейса нужна фактическая система транспорта. В переходе он только числится за станцией.
+        public readonly Dictionary<int, List<(Ship ship, int system)>> BySupervisor = new();
 
         public void Prepare(WorldSnapshot source, WorldSnapshot target)
         {
@@ -37,12 +38,12 @@ namespace _Project.Scripts.Thinker
             target.Transit.Clear();
             Array.Resize(ref target.Systems, source.Systems.Length);
             for (int i = 0; i < source.Systems.Length; i++)
-                CopySystem(source.Systems[i], ref target.Systems[i]);
+                CopySystem(source.Systems[i], ref target.Systems[i], i);
 
             foreach (var entry in source.Transit)
             {
                 var next = entry;
-                next.Ship = CopyShip(entry.Ship);
+                next.Ship = CopyShip(entry.Ship, -1);
                 target.Transit.Add(next);
             }
             _pool.Clear();
@@ -61,13 +62,13 @@ namespace _Project.Scripts.Thinker
             return copy;
         }
 
-        private static void Index(Dictionary<int, List<Ship>> index, int id, Ship ship)
+        private static void Index<T>(Dictionary<int, List<T>> index, int id, T entry)
         {
-            if (!index.TryGetValue(id, out var group)) index.Add(id, group = new List<Ship>());
-            group.Add(ship);
+            if (!index.TryGetValue(id, out var group)) index.Add(id, group = new List<T>());
+            group.Add(entry);
         }
 
-        private Ship CopyShip(Ship from)
+        private Ship CopyShip(Ship from, int system)
         {
             _pool.TryGetValue(from.Uid.Id, out var ship);
             _pool.Remove(from.Uid.Id);
@@ -93,7 +94,7 @@ namespace _Project.Scripts.Thinker
                 if (pair.Value >= _turn) ship.Threats.Add(pair.Key, pair.Value);
             ship.Cargo.CopyFrom(from.Cargo);
             if (_indexing && from.Owner != null) Index(ByOwner, from.Owner.Id, from);
-            if (_indexing && from.Work.SupervisorId != 0) Index(BySupervisor, from.Work.SupervisorId, from);
+            if (_indexing && from.Work.SupervisorId != 0) Index(BySupervisor, from.Work.SupervisorId, (from, system));
             return ship;
         }
 
@@ -105,7 +106,7 @@ namespace _Project.Scripts.Thinker
             return previous;
         }
 
-        private void CopySystem(StarSys source, ref StarSys destination)
+        private void CopySystem(StarSys source, ref StarSys destination, int number)
         {
             var old = destination;
             destination = source;
@@ -121,7 +122,7 @@ namespace _Project.Scripts.Thinker
             destination.State.Signals.Clear();
             if (source.State != null)
             {
-                foreach (var ship in source.State.Ships) destination.State.Ships.Add(CopyShip(ship));
+                foreach (var ship in source.State.Ships) destination.State.Ships.Add(CopyShip(ship, number));
                 destination.State.Signals.AddRange(source.State.Signals);
             }
 
@@ -156,7 +157,7 @@ namespace _Project.Scripts.Thinker
                 {
                     Array.Resize(ref modules, station.Modules.Length);
                     for (int j = 0; j < modules.Length; j++)
-                        modules[j] = CopyModule(station.Modules[j], modules[j]);
+                        modules[j] = CopyModule(station.Modules[j], modules[j], number);
                     station.Modules = modules;
                 }
                 destination.Stations[i] = station;
@@ -167,7 +168,7 @@ namespace _Project.Scripts.Thinker
         public void ResetLocal(WorldSnapshot source, WorldSnapshot target, int number)
         {
             _indexing = false;
-            CopySystem(source.Systems[number], ref target.Systems[number]);
+            CopySystem(source.Systems[number], ref target.Systems[number], number);
             _indexing = true;
         }
 
@@ -194,7 +195,7 @@ namespace _Project.Scripts.Thinker
                     var to = target.Systems[i].Stations[j].Modules;
                     for (int k = 0; k < from.Length; k++)
                         if (from[k]?.State is TradeModuleState or IndustryModuleState)
-                            to[k] = CopyModule(from[k], to[k]);
+                            to[k] = CopyModule(from[k], to[k], i);
                 }
             }
         }
@@ -221,7 +222,7 @@ namespace _Project.Scripts.Thinker
             }
         }
 
-        private StationModule CopyModule(StationModule from, StationModule to)
+        private StationModule CopyModule(StationModule from, StationModule to, int system)
         {
             if (from == null) return null;
             to ??= new StationModule();
@@ -247,7 +248,7 @@ namespace _Project.Scripts.Thinker
                 case DockModuleState dock:
                     var berth = to.State as DockModuleState ?? new DockModuleState();
                     berth.DockedShips.Clear();
-                    foreach (var ship in dock.DockedShips) berth.DockedShips.Add(CopyShip(ship));
+                    foreach (var ship in dock.DockedShips) berth.DockedShips.Add(CopyShip(ship, system));
                     to.State = berth;
                     break;
                 case TradeModuleState trade:
