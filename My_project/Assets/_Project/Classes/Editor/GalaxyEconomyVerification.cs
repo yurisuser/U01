@@ -221,6 +221,9 @@ namespace _Project.Scripts.Editor
         // одна станция с несколькими модулями. Координаты нужны для проверки совмещения линий.
         private static void ReportSources(StarSys[] galaxy, int[][] links, int sample)
         {
+            // Считаем путь набега от входа в созвездие и от входа на территорию владельца отдельно.
+            var sectorDepth = EntryDepths(links, (from, to) => galaxy[from].ConstellationId != galaxy[to].ConstellationId);
+            var ownerDepth = EntryDepths(links, (from, to) => galaxy[from].OwnerFrac?.Id != galaxy[to].OwnerFrac?.Id);
             var recipes = CATALOG.Recipes.Where(r => r.Type == ERecipeType.Extraction &&
                     CATALOG.ProductionByRecipeId[r.Id].Site == EProductionSite.OrbitalMine)
                 .ToDictionary(r => r.Outputs.Single().Id);
@@ -272,9 +275,24 @@ namespace _Project.Scripts.Editor
                     .Select(i => $"{i}:{distances[i]}");
                 Debug.Log($"ECON_SITE sample={sample} id={system.OwnerFrac.Id} system={index} " +
                     $"sector={system.ConstellationId} home={system.isHome} bodies={bodies} inhabited={inhabited} " +
+                    $"sectorDepth={sectorDepth[index]} ownerDepth={ownerDepth[index]} " +
                     $"orbits={free} unbound={unbound} near={string.Join(",", routes)} " +
                     $"markets={string.Join(",", markets)} sites={string.Join(",", sites)}");
             }
+        }
+
+        // Первая система после пересечения границы имеет глубину 0. Каждый новый вход начинает отсчёт заново.
+        private static int[] EntryDepths(int[][] links, Func<int, int, bool> crossesBorder)
+        {
+            var entries = new HashSet<int>();
+            for (int from = 0; from < links.Length; from++)
+                foreach (int to in links[from])
+                    if (crossesBorder(from, to)) entries.Add(to);
+
+            var depth = Distances(links, entries);
+            for (int i = 0; i < depth.Length; i++)
+                if (depth[i] == int.MaxValue) depth[i] = -1; // Нет пути от внешнего входа.
+            return depth;
         }
 
         // Кратчайшие пути от одной шахты или группы рынков, в том числе через нейтральные системы.
