@@ -1,0 +1,11 @@
+{
+  "jobs": [
+    {
+      "behavior": "Supply",
+      "scope": "Station",
+      "productionSite": "Factory",
+      "modulesPerShip": 5,
+      "rounding": "ceil"
+    }
+  ]
+}
