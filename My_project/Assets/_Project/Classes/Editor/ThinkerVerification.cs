@@ -43,6 +43,7 @@ namespace _Project.Scripts.Editor
             VerifyInterstellarTrip(-1);
             VerifyBlockedEscape();
             VerifyAssignment();
+            VerifyFreighterSupply();
             VerifyNextAssignment();
             VerifyDoublePurchase();
             VerifyWarp(201f, 3);
@@ -542,15 +543,67 @@ namespace _Project.Scripts.Editor
             Check(loaded.Count == 2 && loaded.TrueForAll(t => t.Cargo.Used == t.Cargo.Capacity),
                 "При потребности в полтора трюма оба транспорта должны получить полный груз");
 
-            // Если местный продавец не может загрузить транспорт, проверяем соседнюю систему.
-            var shortStock = World(load - 1);
+            // При равной цене местная партия на пороге выигрывает у полной из соседней системы.
+            var partial = World(StationVerificationConsts.MinimumSupplyBatch);
+            var localShip = partial.Systems[0].State.Ships[0];
+            localShip.Work = ship.Work;
+            localShip.Cargo.Capacity = StationVerificationConsts.SupplyHold;
+            // Второй корабль подходит по объёму точно, но не должен обойти первый по ID.
+            var smaller = Transport(other.Uid.Id, localShip.Owner);
+            smaller.Work = ship.Work;
+            smaller.Cargo.Capacity = StationVerificationConsts.MinimumSupplyBatch;
+            partial.Systems[0].State.Ships.Insert(0, smaller);
+            var localBuyer = (TradeModuleState)partial.Systems[0].Stations[1].Modules[1].State;
+            localBuyer.OrdersBuy[Goods] = new OrderBy { Key = Goods, Amount = 1, Price = SalePrice };
+            var dispatched = Step(partial, 0);
+            var bought = Dock(dispatched, 0).DockedShips;
+            Check(bought.Count == 1 && bought[0].Uid.Id == localShip.Uid.Id &&
+                bought[0].Cargo.GetAmount(Goods) == StationVerificationConsts.MinimumSupplyBatch &&
+                dispatched.Systems[0].State.Ships.Exists(s => s.Uid.Id == smaller.Uid.Id && s.Work.Mission.Order.Type == EOrderType.None),
+                "Нарушена очередь транспортов или неверно распределена местная партия на границе загрузки");
+
+            // Ниже порога выбираем продавца в соседней системе.
+            var shortStock = World(StationVerificationConsts.MinimumSupplyBatch - 1);
             shortStock.Systems[0].State.Ships[0].Work = ship.Work;
+            shortStock.Systems[0].State.Ships[0].Cargo.Capacity = StationVerificationConsts.SupplyHold;
             var market = (TradeModuleState)shortStock.Systems[0].Stations[1].Modules[1].State;
             market.OrdersBuy[Goods] = new OrderBy { Key = Goods, Amount = 1, Price = SalePrice };
             var trip = Step(shortStock, 0);
             var remote = (trip.Transit.Count == 0 ? trip.Systems[0].State.Ships[0] : trip.Transit[0].Ship).Work.Mission.Order;
-            Check(remote.TargetId == shortStock.Systems[1].Stations[0].Uid.Id && remote.Amount == load,
+            Check(remote.TargetId == shortStock.Systems[1].Stations[0].Uid.Id && remote.Amount == StationVerificationConsts.SupplyHold,
                 "При нехватке товара у местного продавца не выбран полный рейс к соседнему");
+        }
+
+        // Проверяем порог грузовика M и доставку неполного трюма в обеих моделях расчёта системы.
+        private static void VerifyFreighterSupply()
+        {
+            int minimum = StationVerificationConsts.FreighterMinimumBatch;
+            foreach (int amount in new[] { minimum - 1, minimum, StationVerificationConsts.MetalOrderOutput })
+            foreach (int local in new[] { 0, -1 })
+            {
+                var world = World(amount);
+                var ship = world.Systems[0].State.Ships[0];
+                var buyer = world.Systems[0].Stations[1];
+                ship.Cargo.Capacity = StationVerificationConsts.FreighterHold;
+                ship.Owner.Money = amount * SalePrice;
+                ship.Work = new ShipWork { SupervisorId = buyer.Uid.Id, Behavior = EShipBehavior.Supply };
+                var market = (TradeModuleState)buyer.Modules[1].State;
+                market.OrdersBuy[Goods] = new OrderBy { Key = Goods, Amount = amount, Price = SalePrice };
+
+                world = Step(world, local);
+                if (amount < minimum)
+                {
+                    Check(world.Systems[0].State.Ships[0].Work.Mission.Order.Type == EOrderType.None &&
+                        world.Systems[0].Stations[0].Cargo.Used == amount, "Грузовик M принял партию ниже порога");
+                    continue;
+                }
+
+                Check(Dock(world, 0).DockedShips[0].Cargo.Used == amount && world.Systems[0].Stations[0].Cargo.Used == 0,
+                    $"Грузовик M не забрал предложенные {amount} единиц");
+                while (world.Turn < DeliveryTurn) world = Step(world, local);
+                Check(world.Systems[0].Stations[1].Cargo.Used == amount && Dock(world, 1).DockedShips[0].Cargo.Used == 0,
+                    $"Грузовик M не доставил {amount} единиц до склада");
+            }
         }
 
         private static void VerifyNextAssignment()

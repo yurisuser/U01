@@ -8,7 +8,7 @@ namespace _Project.CONST
         public const int FullPercent = 100;
         public const int StockBasePercent = 50; // целевой запас потребляемого товара в процентах его лимита
         public const int StockTolerancePercent = 10; // отклонение от цели в процентных пунктах в обе стороны
-        public const int MinSupplyLoadPercent = 100; // минимальная загрузка трюма при закупке для станции
+        public const int MinSupplyLoadPercent = 20; // Нижняя граница включительно при выборе поставщика для транспорта станции.
         // Первая оценка рейса. Реальные перелёты и стыковки выполняются командами корабля.
         public const int MaxTradeRadius = 3;
         public const int PurchaseTurns = 1; // стыковка и покупка в один ход

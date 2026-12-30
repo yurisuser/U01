@@ -177,13 +177,16 @@ namespace _Project.Scripts.Editor
         {
             var world = MarketWorld(SupplierLimit, ChainPlayerBudget, ExpensiveOffer, SupplierLimit, CheapOffer);
             var stations = world.Systems[0].Stations;
-            void Expect(Station seller)
+            void Expect(Station seller, int amount = SupplyHold)
             {
                 var next = Step(world, 0).Systems[0];
                 var order = next.State.Ships.Single().Work.Mission.Order;
-                Check(order.TargetId == seller.Uid.Id && order.Goods == Ore && order.Amount == SupplyHold,
-                    $"Выбран поставщик {order.TargetId} вместо {seller.Uid.Id}");
+                Check(order.TargetId == seller.Uid.Id && order.Goods == Ore && order.Amount == amount,
+                    $"Выбрано {order.Amount} у {order.TargetId}, ожидалось {amount} у {seller.Uid.Id}");
             }
+            void Offer(int amount) =>
+                Market(stations[3]).OrdersSell[Ore] = new OrderSell { Key = Ore, Price = CheapOffer, Amount = amount };
+
             Expect(stations[3]);
             // Перестановка одинаковых предложений не меняет выбор по ID.
             Market(stations[2]).OrdersSell[Ore] = new OrderSell { Key = Ore, Price = CheapOffer, Amount = SupplyHold };
@@ -191,18 +194,25 @@ namespace _Project.Scripts.Editor
             Expect(stations[3]);
             (stations[2], stations[3]) = (stations[3], stations[2]);
             Market(stations[2]).OrdersSell[Ore] = new OrderSell { Key = Ore, Price = SupplierLimit, Amount = SupplyHold };
-            // Дешёвое предложение не покрывает трюм. Равенство предельной цене допускается.
-            Market(stations[3]).OrdersSell[Ore] = new OrderSell { Key = Ore, Price = CheapOffer, Amount = SupplyHold - 1 };
+            // Дешёвая партия выигрывает у полной вплоть до точной границы загрузки.
+            Offer(SupplyHold - 1);
+            Expect(stations[3], SupplyHold - 1);
+            Offer(MinimumSupplyBatch);
+            Expect(stations[3], MinimumSupplyBatch);
+            Offer(MinimumSupplyBatch - 1);
             Expect(stations[2]);
+
+            // При дробном пороге нельзя округлять требуемое количество вниз.
             var ship = Berth(stations[0]).DockedShips.Single();
             ship.Cargo.Capacity = SupplyHold + 1;
-            Check(Berth(Step(world, 0).Systems[0].Stations[0]).DockedShips.Single().Work.Mission.Order.Type == EOrderType.None,
-                "Транспорт отправлен за неполной партией");
-            ship.Cargo.Capacity = SupplyHold;
+            Offer(MinimumSupplyBatch + 1);
+            Expect(stations[3], MinimumSupplyBatch + 1);
+            Offer(MinimumSupplyBatch);
+            Expect(stations[2]);
             Market(stations[2]).OrdersSell.Remove(Ore);
             var dock = Berth(Step(world, 0).Systems[0].Stations[0]);
             Check(dock.DockedShips.Single().Work.Mission.Order.Type == EOrderType.None,
-                "Транспорт вылетел за дорогой или неполной партией");
+                "Транспорт вылетел при превышении цены или загрузке ниже порога");
         }
 
         // Смена цены после вылета не переназначает рейс. Платёж возможен только при наличии денег.

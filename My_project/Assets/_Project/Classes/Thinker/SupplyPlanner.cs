@@ -66,7 +66,7 @@ namespace _Project.Scripts.Thinker
             return (long)amount * IndustryTradeConstants.FullPercent >= (long)capacity * minimumPercent ? amount : 0;
         }
 
-        // Цены разных товаров несопоставимы. Для очередной потребности ищем наиболее дешёвую полную партию.
+        // Для очередной потребности ищем лучшую цену среди предложений с достаточной загрузкой.
         private static ShipOrder Select(TurnIndex index, int homeSystem, int homeId, TradeModuleState market,
             Ship ship, Dictionary<ItemKey, int> need)
         {

@@ -72,6 +72,10 @@ namespace _Project.Scripts.Const
         public const int ReducedPrice = 55;
         public const int RaisedPrice = 70;
         public const int SupplyHold = 10;
+        public const int MinimumSupplyBatch = 2; // При трюме 10 проходят две единицы, при трюме 11 нужны три.
+        public const int FreighterHold = 1_104;
+        public const int FreighterMinimumBatch = 221;
+        public const int MetalOrderOutput = 990; // Выпуск по рецепту 105 для заказа на 12 кораблей.
 
         // Пустая фабрика с двумя поставщиками. Склад делится поровну между тремя товарами.
         public const int SupplyStorage = 60;
