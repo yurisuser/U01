@@ -2,6 +2,8 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using _Project.CONST;
+using _Project.DataAccess;
+using _Project.Items;
 using _Project.Scripts.Const;
 using _Project.Scripts.Core;
 using _Project.Scripts.Galaxy.Data;
@@ -73,7 +75,7 @@ namespace _Project.Scripts.Editor
                 .Select(line => (site.i, line))).ToArray();
             var mines = lines.Where(x => x.line.MiningCategory.HasValue).ToArray();
             var plants = lines.Where(x => !x.line.MiningCategory.HasValue).ToArray();
-            Check(mines.Length == ExpectedMineLinesWithBackup && plants.Length == ExpectedFactoryLinesWithBackup &&
+            Check(mines.Length == ExpectedMineLinesWithBackup && plants.Length == FreeholdsFactoryLines &&
                 mines.Select(x => x.line.RecipeId).Distinct().Count() == OrderRawTypes &&
                 plants.Select(x => x.line.RecipeId).Distinct().Count() == OrderFactoryFamilies, "Нарушен состав производства");
             var sources = lines.GroupBy(x => x.line.RecipeId)
@@ -84,6 +86,38 @@ namespace _Project.Scripts.Editor
             Check(farthest <= IndustryTradeConstants.MaxSupplyRadius, "До нужного поставщика требуется перевалка");
             Debug.Log($"SECTOR_FREEHOLDS systems={territory.Length} entries={border.Length} depths={string.Join(",", yards.Select(i => depth[i]))} " +
                 $"factories={factories.Length} lines={plants.Length} mines={mines.Length} families={sources.Count} farthest={farthest}");
+        }
+
+        // Все шахты работают полный период. Сначала учитываем их измеренный расход и заказ на корабли,
+        // затем проверяем, возможен ли выпуск всего резерва без дефицита на предыдущих ступенях.
+        public static void VerifyCompositeReserve(StarSys[] galaxy, Dictionary<ItemKey, long> raw,
+            Dictionary<ItemKey, long> mineInputs)
+        {
+            var installed = galaxy.Where(s => s.OwnerFrac?.Id == FreeholdsId)
+                .SelectMany(s => s.Stations).SelectMany(s => s.Modules)
+                .Select(m => m.Data).OfType<IndustryModuleData>().Where(line => !line.MiningCategory.HasValue)
+                .GroupBy(line => CATALOG.ProductionByRecipeId[line.RecipeId].BaseRecipeId)
+                .ToDictionary(g => g.Key, g => g.Count());
+            var key = StationVerification.Goods("structural_composites");
+            var recipe = CATALOG.Recipes.Single(r => r.Outputs.Single().Key == key);
+            int family = CATALOG.ProductionByRecipeId[recipe.Id].BaseRecipeId;
+            long capacity = (long)installed[family] * (IndustrySampleTurns / recipe.CycleTurns) * recipe.Outputs[0].Quantity;
+            var demand = new Dictionary<ItemKey, long>();
+            ProductionCatalogVerification.CalculateOrder(0, mineInputs, demand);
+            long required = demand[key];
+            long surplus = capacity - required;
+            Check(surplus >= required * MinimumCompositeReserve,
+                $"Недостаточный запас композитов. Спрос {required}, мощность {capacity}");
+
+            var withReserve = new Dictionary<ItemKey, long>(mineInputs);
+            withReserve[key] += surplus;
+            var full = ProductionCatalogVerification.CalculateOrder(0, withReserve);
+            foreach (var (material, quantity) in full.raw)
+                Check(raw.TryGetValue(material, out long mined) && mined >= quantity,
+                    $"Для выпуска резерва нужно {quantity} ед. {material}, добыча {mined}");
+            ProductionCatalogVerification.VerifyFactoryCapacity(full.batches, FreeholdsFactoryLines, installed);
+            Debug.Log($"SECTOR_COMPOSITES mines={mineInputs[key]} total={required} capacity={capacity} surplus={surplus} " +
+                $"turns={IndustrySampleTurns} raw={full.raw.Count} families={installed.Count}");
         }
 
         // Заменяем один и тот же сектор на маленькой и большой исходной карте.

@@ -147,6 +147,8 @@ namespace _Project.Scripts.Editor
         private static void ReportMiningCapacity(StarSys[] galaxy, int sample)
         {
             var output = new Dictionary<(int owner, int item), List<(int units, float access, bool moon)>>();
+            var mineInputs = new Dictionary<ItemKey, long>();
+            var raw = new Dictionary<ItemKey, long>();
             int turns = StationVerificationConsts.IndustrySampleTurns;
             foreach (var system in galaxy)
             foreach (var station in system.Stations ?? Array.Empty<Station>())
@@ -159,11 +161,19 @@ namespace _Project.Scripts.Editor
                     var state = (IndustryModuleState)module.State;
                     var key = (station.Owner.Id, line.Recipe.Outputs.Single().Id);
                     if (!output.TryGetValue(key, out var rows)) output.Add(key, rows = new());
+                    bool freeholds = station.Owner.Id == VerificationConsts.FreeholdsId;
                     int units = MeasureMine(system, station.PlanetIndex, station.MoonIndex, line.Recipe, state.DepositId,
-                        out float availability);
+                        out float availability, freeholds ? mineInputs : null);
+                    if (freeholds)
+                    {
+                        var product = line.Recipe.Outputs.Single().Key;
+                        raw.TryGetValue(product, out long previous);
+                        raw[product] = previous + units;
+                    }
                     rows.Add((units, availability, station.MoonIndex.HasValue));
                 }
             }
+            SectorScenarioVerification.VerifyCompositeReserve(galaxy, raw, mineInputs);
             foreach (var pair in output)
             {
                 Debug.Log($"ECON_MINE sample={sample} id={pair.Key.owner} item={pair.Key.item} " +
@@ -177,7 +187,8 @@ namespace _Project.Scripts.Editor
         }
 
         // Измеряем действующие и возможные назначения одной и той же линией с пустым складом.
-        private static int MeasureMine(in StarSys system, int? planet, int? moon, Recipe recipe, int deposit, out float availability)
+        private static int MeasureMine(in StarSys system, int? planet, int? moon, Recipe recipe, int deposit,
+            out float availability, Dictionary<ItemKey, long> used = null)
         {
             int turns = StationVerificationConsts.IndustrySampleTurns;
             var product = recipe.Outputs.Single();
@@ -213,8 +224,12 @@ namespace _Project.Scripts.Editor
                 var rate = recipe.InputRates[i];
                 long volume = rate.ByOutput ? produced : line.ProcessedUnits;
                 long expected = rate.Required(part.Quantity, 0, checked((int)volume), source.Availability);
-                if (initial[part.Key] - mine.Cargo.GetAmount(part.Key) != expected)
+                long consumed = initial[part.Key] - mine.Cargo.GetAmount(part.Key);
+                if (consumed != expected)
                     throw new InvalidOperationException($"Неверный расход {part.Key} по рецепту {recipe.Key}");
+                if (used == null) continue;
+                used.TryGetValue(part.Key, out long previous);
+                used[part.Key] = previous + consumed;
             }
             return (int)produced;
         }

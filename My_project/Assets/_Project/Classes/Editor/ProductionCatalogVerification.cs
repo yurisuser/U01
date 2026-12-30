@@ -212,8 +212,8 @@ namespace _Project.Scripts.Editor
 
         // Складываем все заявки на один продукт до округления до полной партии.
         // Время по месту выпуска — сумма занятости независимых линий, без ожидания грузов.
-        private static (Dictionary<ItemKey, long> raw, Dictionary<Recipe, long> batches, long factory, long hull)
-            CalculateOrder(int missiles, Dictionary<ItemKey, long> mineInputs)
+        internal static (Dictionary<ItemKey, long> raw, Dictionary<Recipe, long> batches, long factory, long hull)
+            CalculateOrder(int missiles, Dictionary<ItemKey, long> mineInputs, Dictionary<ItemKey, long> demand = null)
         {
             var need = new Dictionary<ItemKey, long>();
             void Require(ItemKey key, long count)
@@ -254,6 +254,8 @@ namespace _Project.Scripts.Editor
             foreach (var recipe in ordered)
             {
                 var output = recipe.Outputs.Single();
+                // Сохраняем точный спрос до округления вверх до целой партии.
+                demand?.Add(output.Key, need[output.Key]);
                 long cycles = (need[output.Key] + output.Quantity - 1) / output.Quantity;
                 need.Remove(output.Key);
                 foreach (var part in recipe.Inputs) Require(part.Key, cycles * part.Quantity);
@@ -388,7 +390,8 @@ namespace _Project.Scripts.Editor
 
         // На одну линию можно назначать разные размеры одного изделия. Партия неделима.
         // Проверяем, что для контрольного заказа достижима нижняя граница по времени работы.
-        private static void VerifyFactoryCapacity(Dictionary<Recipe, long> batches, int expectedModules)
+        internal static void VerifyFactoryCapacity(Dictionary<Recipe, long> batches, int expectedModules,
+            IReadOnlyDictionary<int, int> installed = null)
         {
             var families = batches.GroupBy(pair => CATALOG.ProductionByRecipeId[pair.Key.Id].BaseRecipeId).ToArray();
             int modules = 0;
@@ -396,6 +399,9 @@ namespace _Project.Scripts.Editor
             {
                 long work = family.Sum(pair => pair.Value * pair.Key.CycleTurns);
                 int count = checked((int)((work + IndustrySampleTurns - 1) / IndustrySampleTurns));
+                // В ручном созвездии учитываем фактически размещённые линии этой специализации.
+                if (installed != null)
+                    Check(installed.TryGetValue(family.Key, out count) && count > 0, $"Нет линий рецепта {family.Key}");
                 var busy = new int[count];
                 // Сначала распределяем длинные партии. Проверка относится только к этому набору рецептов.
                 foreach (var entry in family.OrderByDescending(pair => pair.Key.CycleTurns))
