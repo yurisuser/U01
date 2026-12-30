@@ -11,6 +11,10 @@ namespace _Project.Scripts.Const
         public const int InterceptTurretCount = 12;
         public const int EquipmentFamilyCount = 24;
         public const int SampleMissileCount = 16;
+        // Расчётный интервал для сравнения мощностей, не частота заказов фракции.
+        public const int IndustrySampleTurns = 400;
+        public const int OrderFactoryFamilies = 49;
+        public const int OrderFactoryModules = 62;
         public const int OrderRawUnits = 11_772;
         public const int ArmedOrderRawUnits = 11_820;
         public const int OrderRawTypes = 14;

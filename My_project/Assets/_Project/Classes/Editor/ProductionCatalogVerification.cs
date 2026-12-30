@@ -225,6 +225,7 @@ namespace _Project.Scripts.Editor
             // Циклы и отсутствующие источники уже проверены при обходе от сырья к изделиям.
             foreach (var product in need.Keys) Visit(product);
             long factory = 0;
+            var batches = new Dictionary<Recipe, long>();
             ordered.Reverse();
             foreach (var recipe in ordered)
             {
@@ -234,13 +235,47 @@ namespace _Project.Scripts.Editor
                 foreach (var part in recipe.Inputs) Require(part.Key, cycles * part.Quantity);
                 // Местные изделия требуют деталей, но не занимают линию и не добавляют ходов.
                 if (CATALOG.ProductionByRecipeId[recipe.Id].Site == EProductionSite.Factory)
+                {
                     factory += cycles * recipe.CycleTurns;
+                    batches.Add(recipe, cycles);
+                }
             }
             Check(need.Count == OrderRawTypes && need.Values.Sum() == expectedRaw,
                 $"Заказ с {missiles} ракетами потребовал {need.Values.Sum()} ед. сырья из {need.Count} источников");
             if (missiles == 0)
+            {
                 Check(hullTurns == OrderHullTurns && factory == OrderFactoryTurns,
                     $"Загрузка линий в ходах. Корпуса {hullTurns}, фабрики {factory}");
+                VerifyFactoryCapacity(batches);
+            }
+        }
+
+        // На одну линию можно назначать разные размеры одного изделия. Партия неделима.
+        // Проверяем, что для контрольного заказа достижима нижняя граница по времени работы.
+        private static void VerifyFactoryCapacity(Dictionary<Recipe, long> batches)
+        {
+            var families = batches.GroupBy(pair => CATALOG.ProductionByRecipeId[pair.Key.Id].BaseRecipeId).ToArray();
+            int modules = 0;
+            foreach (var family in families)
+            {
+                long work = family.Sum(pair => pair.Value * pair.Key.CycleTurns);
+                int count = checked((int)((work + IndustrySampleTurns - 1) / IndustrySampleTurns));
+                var busy = new int[count];
+                // Сначала распределяем длинные партии. Проверка относится только к этому набору рецептов.
+                foreach (var entry in family.OrderByDescending(pair => pair.Key.CycleTurns))
+                {
+                    for (long batch = 0; batch < entry.Value; batch++)
+                    {
+                        int slot = Array.IndexOf(busy, busy.Min());
+                        busy[slot] += entry.Key.CycleTurns;
+                        Check(busy[slot] <= IndustrySampleTurns,
+                            $"Не удалось разместить полные партии {entry.Key.Key} на {count} линиях");
+                    }
+                }
+                modules += count;
+            }
+            Check(families.Length == OrderFactoryFamilies && modules == OrderFactoryModules,
+                $"Для контрольного заказа потребовалось {modules} модулей по {families.Length} видам продукции");
         }
     }
 }

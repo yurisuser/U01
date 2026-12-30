@@ -42,6 +42,7 @@ namespace _Project.Scripts.Editor
                 Debug.Log($"ECON_MAP sample={sample} systems={galaxy.Length} stations={stations.Length} " +
                     $"turns={VerificationConsts.EconomyProductionTurns} resources={string.Join(",", resources)}");
                 ReportRoutes(galaxy, sample);
+                ReportMiningCapacity(galaxy, sample);
                 foreach (var faction in FractionService.GetAll())
                 {
                     var territory = galaxy.Where(s => s.OwnerFrac?.Id == faction.Id).ToArray();
@@ -67,6 +68,42 @@ namespace _Project.Scripts.Editor
                 }
             }
             Debug.Log("ECONOMY_VERIFICATION_PASS");
+        }
+
+        // Для каждой действующей шахты берём её месторождение, но пустой отдельный склад.
+        // Так замер не зависит от стартового запаса и не меняет данные основного прогона.
+        private static void ReportMiningCapacity(StarSys[] galaxy, int sample)
+        {
+            var output = new Dictionary<(int owner, int item), List<int>>();
+            int turns = StationVerificationConsts.IndustrySampleTurns;
+            foreach (var system in galaxy)
+            foreach (var station in system.Stations ?? Array.Empty<Station>())
+            {
+                if (station.Owner?.FractionType != EFractionTypes.Regular) continue;
+                foreach (var module in station.Modules)
+                {
+                    if (module.Data is not IndustryModuleData line || !line.MiningCategory.HasValue ||
+                        line.Recipe == null) continue;
+                    var state = (IndustryModuleState)module.State;
+                    var category = line.MiningCategory.Value;
+                    var mine = StationVerification.Port(1, false, StationFactory.Mine(category),
+                        StationFactory.Store(category, StationVerificationConsts.MainStorage));
+                    mine.PlanetIndex = station.PlanetIndex;
+                    mine.MoonIndex = station.MoonIndex;
+                    var test = new StarSys { PlanetSysArr = system.PlanetSysArr, Stations = new[] { mine } };
+                    var product = line.Recipe.Outputs.Single();
+                    if ((long)(turns / line.Recipe.CycleTurns) * product.Quantity > mine.Storage.CapacityFor(category) ||
+                        !StationIndustry.TryAssignMine(test, 0, StationVerification.LineSlot(mine), line.Recipe, state.DepositId))
+                        throw new InvalidOperationException($"Не удалось проверить добычу {line.Recipe.Key}");
+                    for (int turn = 1; turn <= turns; turn++) StationTickService.TickTurn(test, turn);
+                    var key = (station.Owner.Id, product.Id);
+                    if (!output.TryGetValue(key, out var units)) output.Add(key, units = new List<int>());
+                    units.Add(mine.Cargo.GetAmount(product.Key));
+                }
+            }
+            foreach (var pair in output)
+                Debug.Log($"ECON_MINE sample={sample} id={pair.Key.owner} item={pair.Key.item} " +
+                    $"turns={turns} units={string.Join(",", pair.Value)}");
         }
 
         // Нижняя граница дальности между рынками двух государств. Видимость цен и спрос не предполагаются.
