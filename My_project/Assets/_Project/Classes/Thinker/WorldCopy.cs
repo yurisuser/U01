@@ -48,14 +48,14 @@ namespace _Project.Scripts.Thinker
             _pool.Clear();
         }
 
-        // В пределах снимка счёт и технологии общие для всех объектов фракции.
+        // В пределах снимка объекты фракции ссылаются на одного владельца с общим счётом.
         private Fraction Owner(Fraction from)
         {
             if (from == null) return null;
             if (!_owners.TryGetValue(from, out var copy))
             {
                 copy = new Fraction(from.Id, from.Name, from.HomeSector, from.HomeConstellationId,
-                    from.Color, from.FractionType, from.Money, from.MiningThreshold);
+                    from.Color, from.FractionType, from.Money);
                 _owners.Add(from, copy);
             }
             return copy;

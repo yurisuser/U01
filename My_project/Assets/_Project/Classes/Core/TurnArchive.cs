@@ -220,10 +220,11 @@ namespace _Project.Scripts.Core
             var color = Text(from?.Color);
             var type = (EFractionTypes)I((int)(from?.FractionType ?? default));
             long money = L(from?.Money ?? 0);
-            // В старых сохранениях уже назначенные линии продолжают работать.
-            float threshold = _version >= ThinkerConsts.MiningTechnologyFormat && type == EFractionTypes.Player
-                ? F(from?.MiningThreshold ?? default) : StationConsts.InitialMiningThreshold;
-            if (Reading) from = new Fraction(id, name, sector, group, color, type, money, threshold);
+            // Пропускаем прежний порог добычи после баланса игрока в форматах 4–9.
+            if (Reading && type == EFractionTypes.Player && _version >= ThinkerConsts.LegacyMiningThresholdFormat &&
+                _version < ThinkerConsts.UnrestrictedMiningFormat)
+                _reader.ReadSingle();
+            if (Reading) from = new Fraction(id, name, sector, group, color, type, money);
             _owners.Add(id, from);
             return from;
         }

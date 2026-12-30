@@ -14,13 +14,14 @@ namespace _Project.Scripts.Const
         public const float PatrolTolerance = 0.1f;
         public const int LegacySaveFormat = 1; // Прототип до появления личного пилота.
         public const int ModularStationFormat = 3;
-        public const int MiningTechnologyFormat = 4;
+        public const int LegacyMiningThresholdFormat = 4; // В версиях 4–9 записывали порог добычи игрока.
         public const int TradeStockFormat = 5;
         public const int StationStateFormat = 6; // Единый состав дока и только активные заявки.
         public const int StationTradeSettingsFormat = 7; // Доступ к торговле и изменения игрока на следующий ход.
         public const int FreeTradeFormat = 8; // Центр и радиус торговли, последние известные заявки.
         public const int RecipeRateFormat = 9; // Нормы входных товаров и объёмы завершённых циклов.
-        public const int SaveFormat = RecipeRateFormat;
+        public const int UnrestrictedMiningFormat = 10; // Фракция больше не хранит порог добычи.
+        public const int SaveFormat = UnrestrictedMiningFormat;
         public const int SaveCollectionLimit = 10000000;
     }
 }

@@ -1,6 +1,4 @@
-﻿using System;
-using _Project.CONST;
-using _Project.Scripts.Const;
+﻿using _Project.CONST;
 
 namespace _Project.Scripts.NPC.Fraction
 {
@@ -12,9 +10,6 @@ namespace _Project.Scripts.NPC.Fraction
         public readonly int HomeConstellationId;
         public readonly string Color;
         public readonly EFractionTypes FractionType;
-
-        // Один порог для всех месторождений и станций игрока в этом снимке.
-        public float MiningThreshold { get; internal set; }
 
         private long _money;
 
@@ -29,12 +24,8 @@ namespace _Project.Scripts.NPC.Fraction
         }
         
         public Fraction(int id, string name, int homeSector = 0, int homeConstellationId = 0,
-            string color = null, EFractionTypes fractionType = EFractionTypes.Regular, long money = 0,
-            float miningThreshold = StationConsts.InitialMiningThreshold)
+            string color = null, EFractionTypes fractionType = EFractionTypes.Regular, long money = 0)
         {
-            if (!(miningThreshold >= 0f && miningThreshold <= 1f))
-                throw new ArgumentOutOfRangeException(nameof(miningThreshold));
-            MiningThreshold = miningThreshold;
             Id = id;
             Name = name;
             HomeSector = homeSector;

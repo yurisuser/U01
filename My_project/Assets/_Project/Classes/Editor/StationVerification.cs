@@ -72,7 +72,7 @@ namespace _Project.Scripts.Editor
             VerifyMiningInputs();
             VerifySharedMine(iceFirst: false);
             VerifySharedMine(iceFirst: true);
-            VerifyMiningTechnology();
+            VerifyMiningAccess();
             VerifyChain();
             UnityEngine.Debug.Log("STATION_VERIFICATION_PASS");
         }
@@ -1243,14 +1243,14 @@ namespace _Project.Scripts.Editor
         {
             Planet = new Planet { ResourceDeposits = new[] { new ResourceDeposit
                 { DepositId = OreDeposit, ResourceId = Ore.Id, ResourcePurity = OrePurity,
-                    Availability = StationConsts.InitialMiningThreshold } } },
+                    Availability = 0f } } },
             Moons = new[] { new Moon { ResourceDeposits = new[] { new ResourceDeposit
                 { DepositId = IceDeposit, ResourceId = Ice.Id, ResourcePurity = IcePurity,
                     Availability = DifficultDepositAvailability } } } }
         };
 
-        // Две станции одного игрока. Улучшение на следующем ходу открывает лёд и сохраняет прогресс добычи руды.
-        private static void VerifyMiningTechnology()
+        // Доступность 0 % на планете и 10 % на луне не мешает назначению и добыче после загрузки.
+        private static void VerifyMiningAccess()
         {
             var system = new StarSys
             {
@@ -1265,29 +1265,28 @@ namespace _Project.Scripts.Editor
             int iceSlot = LineSlot(ports[MoonStation]);
             var ore = CATALOG.Recipes.Single(r => r.Key == "extract_minerals");
             var ice = CATALOG.Recipes.Single(r => r.Key == "extract_ice");
-            Check(StationIndustry.TryBind(system, PlanetStation, 0) && StationIndustry.TryBind(system, MoonStation, 0, 0) &&
-                StationIndustry.TryAssignMine(system, PlanetStation, oreSlot, ore, OreDeposit),
-                "Месторождение на границе доступности закрыто");
-            Check(!StationIndustry.TryAssignMine(system, MoonStation, iceSlot, ice, IceDeposit) &&
-                Line(ports[MoonStation], iceSlot).DepositId == 0, "Лёд доступен до улучшения технологии");
+            Check(StationIndustry.TryBind(system, PlanetStation, 0) && StationIndustry.TryBind(system, MoonStation, 0, 0),
+                "Привязка станций к планете и луне");
+            Check(!StationIndustry.TryAssignMine(system, PlanetStation, oreSlot, ice, OreDeposit) &&
+                Line(ports[PlanetStation], oreSlot).DepositId == 0, "Назначена добыча отсутствующего ресурса");
+            Check(StationIndustry.TryAssignMine(system, PlanetStation, oreSlot, ore, OreDeposit) &&
+                StationIndustry.TryAssignMine(system, MoonStation, iceSlot, ice, IceDeposit),
+                "Доступность не должна запрещать назначение линии игрока");
 
             StockMine(system, PlanetStation);
+            StockMine(system, MoonStation);
             var next = ThinkerVerification.Step(new WorldSnapshot { Systems = new[] { system } }, local: 0);
-            var upgraded = next.Systems[0].Stations[PlanetStation].Owner;
-            Check(StationIndustry.TryLowerMiningThreshold(upgraded, DifficultDepositAvailability) &&
-                !StationIndustry.TryLowerMiningThreshold(upgraded, StationConsts.InitialMiningThreshold) &&
-                next.Systems[0].Stations[MoonStation].Owner == upgraded &&
-                owner.MiningThreshold == StationConsts.InitialMiningThreshold, "Технология нарушила границы снимка или фракции");
-
-            next = ThinkerVerification.Step(next, local: 0);
             system = Reload(next.Systems[0], next.Turn);
             ports = system.Stations;
-            Check(ports[PlanetStation].Owner == ports[MoonStation].Owner &&
-                ports[MoonStation].Owner.MiningThreshold == DifficultDepositAvailability &&
-                StationIndustry.TryAssignMine(system, MoonStation, iceSlot, ice, IceDeposit),
-                "После смены хода и загрузки потеряна технология добычи льда");
-            Check(Line(ports[PlanetStation], oreSlot).ProductionProgressTurns == next.Turn,
-                "Улучшение технологии сбросило работающую линию");
+            Check(ports[PlanetStation].Owner?.FractionType == EFractionTypes.Player &&
+                ports[PlanetStation].Owner == ports[MoonStation].Owner &&
+                system.PlanetSysArr[0].Moons[0].ResourceDeposits[0].Availability == DifficultDepositAvailability,
+                "После загрузки потерян владелец станций или доступность месторождения");
+            int turn = next.Turn;
+            Advance(system, ref turn, ExtractionCycles * ore.CycleTurns - turn);
+            Check(ports[PlanetStation].Cargo.GetAmount(Ore) == InitialOreYield &&
+                ports[MoonStation].Cargo.GetAmount(Ice) == InitialIceYield,
+                "После загрузки остановилась добыча на труднодоступных месторождениях");
         }
 
         private static void VerifyChain()

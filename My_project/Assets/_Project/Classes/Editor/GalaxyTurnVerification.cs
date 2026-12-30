@@ -9,7 +9,6 @@ using _Project.Scripts.Galaxy.Config;
 using _Project.Scripts.Simulation.Jump;
 using _Project.Scripts.Galaxy.Generation;
 using _Project.Scripts.Galaxy.Data;
-using System.Linq;
 using _Project.Scripts.Ships;
 using _Project.Scripts.Stations;
 using _Project.Scripts.Thinker;
@@ -52,7 +51,6 @@ namespace _Project.Scripts.Editor
             }
             Debug.Log($"GALAXY_START systems={galaxy.Length} unowned={unowned} ships={starts.Count}");
 
-            ReportDeposits(galaxy);
             long initialStock = StationStock(galaxy);
             var state = new GameStateService();
             state.SetGalaxy(galaxy);
@@ -150,51 +148,6 @@ namespace _Project.Scripts.Editor
                 float radius = Vector3.Distance(center, position);
                 if (!(Mathf.Abs(radius - StarSysemConstants.SatelliteOrbitUnit) <= VerificationConsts.OrbitRadiusTolerance))
                     throw new InvalidOperationException($"Неверный радиус первой орбиты в системе {system}: {radius}");
-            }
-        }
-
-        // Только для подбора порогов добычи. В игровом ходе эти обходы не выполняются.
-        private static void ReportDeposits(StarSys[] galaxy)
-        {
-            int minerals = CATALOG.Items.Single(item => item.Key == "minerals").Id;
-            int ice = CATALOG.Items.Single(item => item.Key == "ice").Id;
-            foreach (float threshold in StationVerificationConsts.AvailabilitySamples)
-            {
-                int deposits = 0, accessible = 0, systems = 0, pairs = 0;
-                foreach (var system in galaxy)
-                {
-                    if (system.PlanetSysArr == null) continue;
-                    bool hasOre = false, hasIce = false, hasPair = false;
-                    foreach (var body in system.PlanetSysArr)
-                    {
-                        bool planetOre = false, moonIce = false;
-                        Inspect(body.Planet.ResourceDeposits, ref planetOre, ref hasIce);
-                        hasOre |= planetOre;
-                        if (body.Moons == null) continue;
-                        foreach (var moon in body.Moons)
-                            Inspect(moon.ResourceDeposits, ref hasOre, ref moonIce);
-                        hasIce |= moonIce;
-                        hasPair |= planetOre && moonIce;
-                    }
-                    if (hasOre && hasIce) systems++;
-                    if (hasPair) pairs++;
-                }
-                Debug.Log($"DEPOSIT_ACCESS min={threshold:F2} deposits={accessible}/{deposits} " +
-                    $"systemsWithBoth={systems}/{galaxy.Length} planetMoonSystems={pairs}");
-
-                void Inspect(ResourceDeposit[] source, ref bool oreFound, ref bool iceFound)
-                {
-                    if (source == null) return;
-                    foreach (var deposit in source)
-                    {
-                        if (deposit.ResourceId != minerals && deposit.ResourceId != ice) continue;
-                        deposits++;
-                        if (deposit.Availability < threshold) continue;
-                        accessible++;
-                        if (deposit.ResourceId == minerals) oreFound = true;
-                        else iceFound = true;
-                    }
-                }
             }
         }
 

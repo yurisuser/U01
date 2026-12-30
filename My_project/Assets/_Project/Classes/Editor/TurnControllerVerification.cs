@@ -140,9 +140,8 @@ namespace _Project.Scripts.Editor
                     dock.DockedShips[0].Cargo.Used == VerificationConsts.LegacyDockedStock, "Потерян транспорт из старого дока");
             }
             if (playerStation)
-                Check(station.Owner?.FractionType == EFractionTypes.Player &&
-                    station.Owner.MiningThreshold == StationConsts.InitialMiningThreshold,
-                    $"Не восстановлен начальный порог добычи из {fixture}");
+                Check(station.Owner?.FractionType == EFractionTypes.Player,
+                    $"Не восстановлен владелец станции игрока из {fixture}");
         }
 
         // Выбор системы, присутствие пилота и запись следующего хода могут различаться.

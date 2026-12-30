@@ -3,22 +3,12 @@ using _Project.DataAccess;
 using _Project.Industry.Recipes;
 using _Project.Items;
 using _Project.Scripts.Galaxy.Data;
-using _Project.Scripts.NPC.Fraction;
 using _Project.Scripts.Stations;
 
 namespace _Project.Scripts.Thinker
 {
     public static class StationIndustry
     {
-        // Технология меняет порог фракции в рабочем снимке. Назначенные линии продолжают работу.
-        public static bool TryLowerMiningThreshold(Fraction owner, float threshold)
-        {
-            if (owner?.FractionType != EFractionTypes.Player || !(threshold >= 0f && threshold < owner.MiningThreshold))
-                return false;
-            owner.MiningThreshold = threshold;
-            return true;
-        }
-
         public static bool TryBind(in StarSys system, int stationIndex, int planetIndex, int? moonIndex = null)
         {
             if (system.PlanetSysArr == null || (uint)planetIndex >= system.PlanetSysArr.Length) return false;
@@ -50,7 +40,7 @@ namespace _Project.Scripts.Thinker
         internal static bool IsOrbitalRecipe(Recipe recipe) =>
             !CATALOG.ProductionByRecipeId.TryGetValue(recipe.Id, out var route) || route.Site == EProductionSite.OrbitalMine;
 
-        // Доступность ресурса для технологий игрока проверяется при назначении.
+        // Проверяем наличие ресурса и совместимость линии при любой доступности месторождения.
         public static bool TryAssignMine(in StarSys system, int stationIndex, int slot, Recipe recipe, int depositId)
         {
             ref var station = ref system.Stations[stationIndex];
@@ -65,15 +55,11 @@ namespace _Project.Scripts.Thinker
             if (key.Type != EItemType.Item || data.MiningCategory != StationStorage.Category(key)) return false;
             foreach (var input in recipe.Inputs ?? Array.Empty<ItemStack>())
                 if (station.Storage.CapacityFor(StationStorage.Category(input.Key)) == 0) return false;
-            var deposit = Deposit(system, station, depositId, key.Id);
-            if (!deposit.HasValue) return false;
+            if (!Deposit(system, station, depositId, key.Id).HasValue) return false;
             var state = (IndustryModuleState)module.State;
             if (SameRecipe(data.Recipe, recipe) && state.DepositId == depositId) return true;
-            if (station.Owner?.FractionType == EFractionTypes.Player)
-            {
-                if (!(deposit.Value.Availability >= station.Owner.MiningThreshold)) return false;
-            }
-            else if (data.Recipe != null) return false;
+            // Только игрок может сменить уже назначенный ресурс линии.
+            if (data.Recipe != null && station.Owner?.FractionType != EFractionTypes.Player) return false;
             Assign(station, module, recipe, key.Id, depositId);
             return true;
         }

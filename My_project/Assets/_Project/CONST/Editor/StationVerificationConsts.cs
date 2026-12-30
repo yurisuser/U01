@@ -172,9 +172,6 @@ namespace _Project.Scripts.Const
         public const int CollectionTurns = 100;
         public const int ExpectedCollected = 9_900;
         public const float DifficultDepositAvailability = 0.10f;
-        // Точки измерения распределения в сгенерированной галактике, без влияния на игру.
-        public static readonly float[] AvailabilitySamples =
-            { 0f, 0.05f, DifficultDepositAvailability, StationConsts.InitialMiningThreshold, 0.20f, 0.50f };
         public const int OreDeposit = 1;
         public const int IceDeposit = 2;
         public const float OrePurity = 0.5f;
