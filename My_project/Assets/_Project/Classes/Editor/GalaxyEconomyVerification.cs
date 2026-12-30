@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using _Project.CONST;
 using _Project.DataAccess;
+using _Project.Industry.Recipes;
 using _Project.Items;
 using _Project.Scripts.Const;
 using _Project.Scripts.Galaxy.Data;
@@ -43,6 +44,7 @@ namespace _Project.Scripts.Editor
                     $"turns={VerificationConsts.EconomyProductionTurns} resources={string.Join(",", resources)}");
                 ReportRoutes(galaxy, sample);
                 ReportMiningCapacity(galaxy, sample);
+                ReportSources(galaxy, sample);
                 foreach (var faction in FractionService.GetAll())
                 {
                     var territory = galaxy.Where(s => s.OwnerFrac?.Id == faction.Id).ToArray();
@@ -85,25 +87,96 @@ namespace _Project.Scripts.Editor
                     if (module.Data is not IndustryModuleData line || !line.MiningCategory.HasValue ||
                         line.Recipe == null) continue;
                     var state = (IndustryModuleState)module.State;
-                    var category = line.MiningCategory.Value;
-                    var mine = StationVerification.Port(1, false, StationFactory.Mine(category),
-                        StationFactory.Store(category, StationVerificationConsts.MainStorage));
-                    mine.PlanetIndex = station.PlanetIndex;
-                    mine.MoonIndex = station.MoonIndex;
-                    var test = new StarSys { PlanetSysArr = system.PlanetSysArr, Stations = new[] { mine } };
-                    var product = line.Recipe.Outputs.Single();
-                    if ((long)(turns / line.Recipe.CycleTurns) * product.Quantity > mine.Storage.CapacityFor(category) ||
-                        !StationIndustry.TryAssignMine(test, 0, StationVerification.LineSlot(mine), line.Recipe, state.DepositId))
-                        throw new InvalidOperationException($"Не удалось проверить добычу {line.Recipe.Key}");
-                    for (int turn = 1; turn <= turns; turn++) StationTickService.TickTurn(test, turn);
-                    var key = (station.Owner.Id, product.Id);
+                    var key = (station.Owner.Id, line.Recipe.Outputs.Single().Id);
                     if (!output.TryGetValue(key, out var units)) output.Add(key, units = new List<int>());
-                    units.Add(mine.Cargo.GetAmount(product.Key));
+                    units.Add(MeasureMine(system, station.PlanetIndex, station.MoonIndex, line.Recipe, state.DepositId));
                 }
             }
             foreach (var pair in output)
                 Debug.Log($"ECON_MINE sample={sample} id={pair.Key.owner} item={pair.Key.item} " +
                     $"turns={turns} units={string.Join(",", pair.Value)}");
+        }
+
+        // Измеряем действующие и возможные назначения одной и той же линией с пустым складом.
+        private static int MeasureMine(in StarSys system, int? planet, int? moon, Recipe recipe, int deposit)
+        {
+            int turns = StationVerificationConsts.IndustrySampleTurns;
+            var product = recipe.Outputs.Single();
+            var category = StationStorage.Category(product.Key);
+            var mine = StationVerification.Port(1, false, StationFactory.Mine(category),
+                StationFactory.Store(category, StationVerificationConsts.MainStorage));
+            mine.PlanetIndex = planet;
+            mine.MoonIndex = moon;
+            var test = new StarSys { PlanetSysArr = system.PlanetSysArr, Stations = new[] { mine } };
+            if ((long)(turns / recipe.CycleTurns) * product.Quantity > mine.Storage.CapacityFor(category) ||
+                !StationIndustry.TryAssignMine(test, 0, StationVerification.LineSlot(mine), recipe, deposit))
+                throw new InvalidOperationException($"Не удалось проверить добычу {recipe.Key}");
+            for (int turn = 1; turn <= turns; turn++) StationTickService.TickTurn(test, turn);
+            return mine.Cargo.GetAmount(product.Key);
+        }
+
+        // Потенциал территории до выбора первых ресурсов генератором. Для одной орбиты допускается
+        // одна станция с несколькими модулями. Координаты нужны для проверки совмещения линий.
+        private static void ReportSources(StarSys[] galaxy, int sample)
+        {
+            var recipes = CATALOG.Recipes.Where(r => r.Type == ERecipeType.Extraction &&
+                    CATALOG.ProductionByRecipeId[r.Id].Site == EProductionSite.OrbitalMine)
+                .ToDictionary(r => r.Outputs.Single().Id);
+            for (int index = 0; index < galaxy.Length; index++)
+            {
+                var system = galaxy[index];
+                if (system.OwnerFrac?.FractionType != EFractionTypes.Regular) continue;
+                var sites = new List<string>();
+                void Measure(int planet, int? moon, ResourceDeposit[] deposits)
+                {
+                    if (deposits == null) return;
+                    foreach (var deposit in deposits)
+                    {
+                        if (!recipes.TryGetValue(deposit.ResourceId, out var recipe)) continue;
+                        int units = MeasureMine(system, planet, moon, recipe, deposit.DepositId);
+                        sites.Add($"{planet}:{moon ?? -1}:{deposit.DepositId}:{deposit.ResourceId}:{units}");
+                    }
+                }
+
+                for (int i = 0; i < (system.PlanetSysArr?.Length ?? 0); i++)
+                {
+                    var body = system.PlanetSysArr[i];
+                    if (!body.Planet.isHome) Measure(i, null, body.Planet.ResourceDeposits);
+                    for (int j = 0; j < (body.Moons?.Length ?? 0); j++)
+                        if (!body.Moons[j].isHome) Measure(i, j, body.Moons[j].ResourceDeposits);
+                }
+                Debug.Log($"ECON_SITE sample={sample} id={system.OwnerFrac.Id} system={index} " +
+                    $"markets={string.Join(",", NearbyMarkets(galaxy, index))} sites={string.Join(",", sites)}");
+            }
+        }
+
+        // Рынок должен быть достижим от самой шахты, в том числе через нейтральные системы.
+        private static IEnumerable<int> NearbyMarkets(StarSys[] galaxy, int start)
+        {
+            var visited = new HashSet<int> { start };
+            var pending = new Queue<(int index, int jumps)>();
+            pending.Enqueue((start, 0));
+            var owners = new HashSet<int>();
+            while (pending.Count != 0)
+            {
+                var (index, jumps) = pending.Dequeue();
+                foreach (var port in galaxy[index].Stations ?? Array.Empty<Station>())
+                    if (port.Owner?.FractionType == EFractionTypes.Regular &&
+                        StationTradePlanner.MarketFor(port) != null && owners.Add(port.Owner.Id))
+                        yield return port.Owner.Id;
+                if (jumps >= IndustryTradeConstants.MaxTradeRadius) continue;
+                foreach (int next in Neighbours(galaxy, index))
+                    if (visited.Add(next)) pending.Enqueue((next, jumps + 1));
+            }
+        }
+
+        // Для входа и выхода нужны обе точки перехода, как при расчёте рейса.
+        private static IEnumerable<int> Neighbours(StarSys[] galaxy, int current)
+        {
+            foreach (int next in galaxy[current].links ?? Array.Empty<int>())
+                if ((uint)next < galaxy.Length && JumpPoint.TryCreate(galaxy, current, next, out _) &&
+                    JumpPoint.TryCreate(galaxy, next, current, out _))
+                    yield return next;
         }
 
         // Нижняя граница дальности между рынками двух государств. Видимость цен и спрос не предполагаются.
@@ -128,12 +201,9 @@ namespace _Project.Scripts.Editor
                 while (queue.Count > 0)
                 {
                     int current = queue.Dequeue();
-                    foreach (int next in galaxy[current].links ?? Array.Empty<int>())
+                    foreach (int next in Neighbours(galaxy, current))
                     {
-                        // Для входа и выхода нужны обе точки перехода, как при расчёте рейса.
-                        if ((uint)next >= galaxy.Length || distance[next] != int.MaxValue ||
-                            !JumpPoint.TryCreate(galaxy, current, next, out _) ||
-                            !JumpPoint.TryCreate(galaxy, next, current, out _)) continue;
+                        if (distance[next] != int.MaxValue) continue;
                         distance[next] = distance[current] + 1;
                         queue.Enqueue(next);
                     }
