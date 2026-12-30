@@ -1,5 +1,6 @@
 using System;
 using _Project.Scripts.Const;
+using _Project.Scripts.Core;
 using _Project.Scripts.Galaxy.Data;
 using _Project.Scripts.NPC.Fraction.Create;
 using _Project.Scripts.Simulation;
@@ -85,9 +86,13 @@ namespace _Project.Scripts.Galaxy.Generation
             // Генерация созвездий и гиперпереходов после создания всех систем.
             ConstellationCreator.Generate(galaxy);
 
-            FractionsSpawner.SpawnAll(galaxy);
-            ResourceDepositsCreator.AssignDeposits(galaxy);
-            StationSectorSeeder.SpawnFactionStations(galaxy);
+            // Сначала обычная галактика, затем ручные территории. В индекс попадает только итоговая карта.
+            var (finalMap, authored) = SectorReplacement.Apply(galaxy);
+            galaxy = finalMap;
+            FractionsSpawner.SpawnAll(galaxy, authored);
+            ResourceDepositsCreator.AssignDeposits(galaxy, authored);
+            StationSectorSeeder.SpawnFactionStations(galaxy, authored);
+            GameBootstrap.GameState.SetConstellationList(ConstellationCreator.BuildConstellationList(galaxy));
 
             return galaxy;
         }

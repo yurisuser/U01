@@ -62,11 +62,11 @@ namespace _Project.Scripts.Galaxy.Generation
             float objectsK = 0.4f + 0.6f * density; // 0.4 .. 1.0
             return typeK * sizeK * objectsK;
         }
-        public static void AssignDeposits(StarSys[] galaxy)
+        public static void AssignDeposits(StarSys[] galaxy, ISet<int> authored = null)
         {
- 
             for (int i = 0; i < galaxy.Length; i++)
             {
+                if (authored?.Contains(galaxy[i].ConstellationId) == true) continue; // В ручной системе пустое тело тоже задано явно.
                 var starSys = galaxy[i];
                 MakeStarSys(ref starSys);
                 galaxy[i] = starSys;

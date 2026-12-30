@@ -86,13 +86,13 @@ namespace _Project.Scripts.Galaxy.Generation
             return BuildStar(forcedType, size);
         }
 
-        public static Star Create(EStarType forcedType, EStarSize forcedSize)
+        public static Star Create(EStarType forcedType, EStarSize forcedSize, UID? existingUid = null)
         {
-            return BuildStar(forcedType, forcedSize);
+            return BuildStar(forcedType, forcedSize, existingUid);
         }
 
         // === внутренние методы ===
-        private static Star BuildStar(EStarType type, EStarSize size)
+        private static Star BuildStar(EStarType type, EStarSize size, UID? existingUid = null)
         {
             float temperature = PickTemp(type);
             float mass = PickByType(type, MassRed, MassOrange, MassYellow, MassWhite, MassBlue, MassNeutron, MassBlack);
@@ -105,7 +105,7 @@ namespace _Project.Scripts.Galaxy.Generation
 
             return new Star
             {
-                Uid = UIDService.Create(EEntityType.Star),
+                Uid = existingUid ?? UIDService.Create(EEntityType.Star),
                 Name = string.Empty,
                 OldX = float.NaN,
                 OldY = float.NaN,

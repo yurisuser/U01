@@ -44,6 +44,8 @@ namespace _Project.Scripts.Editor
                 Debug.Log($"ECON_MAP sample={sample} systems={galaxy.Length} stations={stations.Length} " +
                     $"turns={VerificationConsts.EconomyProductionTurns} resources={string.Join(",", resources)}");
                 var routes = Enumerable.Range(0, galaxy.Length).Select(i => Neighbours(galaxy, i).ToArray()).ToArray();
+                SectorScenarioVerification.Verify(galaxy, routes);
+                if (sample == 1) SectorScenarioVerification.VerifyReplacement();
                 ReportRoutes(galaxy, routes, sample);
                 ReportMiningCapacity(galaxy, sample);
                 ReportSources(galaxy, routes, sample);
@@ -296,7 +298,7 @@ namespace _Project.Scripts.Editor
         }
 
         // Кратчайшие пути от одной шахты или группы рынков, в том числе через нейтральные системы.
-        private static int[] Distances(int[][] links, IEnumerable<int> starts)
+        internal static int[] Distances(int[][] links, IEnumerable<int> starts)
         {
             var distances = Enumerable.Repeat(int.MaxValue, links.Length).ToArray();
             var pending = new Queue<int>(starts);

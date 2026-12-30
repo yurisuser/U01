@@ -1,5 +1,21 @@
 {
   "fractionId": 8,
-  "constellationId": 0,
-  "systems": []
+  "constellationId": 37,
+  "network": [
+    {"role": "capital", "radial": 0.5, "angular": 0.5},
+    {"role": "mid", "radial": 0.51, "angular": 0.35, "connectTo": ["capital"]},
+    {"role": "foundry", "radial": 0.5, "angular": 0.65, "connectTo": ["capital"]},
+    {"role": "smallYard", "radial": 0.73, "angular": 0.4, "connectTo": ["mid"]},
+    {"role": "largeYard", "radial": 0.28, "angular": 0.61, "connectTo": ["foundry"]},
+    {"role": "westBelt", "radial": 0.49, "angular": 0.2, "connectTo": ["mid"]},
+    {"role": "eastBelt", "radial": 0.51, "angular": 0.81, "connectTo": ["foundry"]},
+    {"role": "westRim", "radial": 0.29, "angular": 0.19, "connectTo": ["westBelt"], "fringe": true},
+    {"role": "raider", "radial": 0.12, "angular": 0.1, "connectTo": ["westRim"], "fringe": true},
+    {"role": "westReach", "radial": 0.69, "angular": 0.16, "connectTo": ["westBelt"], "fringe": true},
+    {"role": "icePass", "radial": 0.87, "angular": 0.29, "connectTo": ["westReach"], "fringe": true},
+    {"role": "eastRim", "radial": 0.28, "angular": 0.84, "connectTo": ["eastBelt"], "fringe": true},
+    {"role": "sunPass", "radial": 0.12, "angular": 0.71, "connectTo": ["eastRim"], "fringe": true},
+    {"role": "eastReach", "radial": 0.73, "angular": 0.84, "connectTo": ["eastBelt"], "fringe": true},
+    {"role": "lastPass", "radial": 0.89, "angular": 0.91, "connectTo": ["eastReach"], "fringe": true}
+  ]
 }

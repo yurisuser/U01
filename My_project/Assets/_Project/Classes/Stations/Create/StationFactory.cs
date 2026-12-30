@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using _Project.DataAccess;
 using _Project.Industry.Recipes;
 using _Project.Items;
@@ -62,6 +63,16 @@ namespace _Project.Scripts.Stations
                 default: throw new ArgumentOutOfRangeException(nameof(type));
             }
             return module;
+        }
+
+        // Подбираем питание после установки всех потребителей, включая склады.
+        internal static void AddReactors(List<StationModule> modules)
+        {
+            long demand = 0;
+            foreach (var module in modules)
+                demand += module.Type == EStationModuleType.Reactor ? -module.Power : module.Power;
+            for (; demand > 0; demand -= StationConsts.ReactorPower)
+                modules.Add(Module(EStationModuleType.Reactor));
         }
 
         // Установленный рецепт хранит специализацию линии и в снимке, и в сохранении.

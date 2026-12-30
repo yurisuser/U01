@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using _Project.Scripts.Galaxy.Data;
 using _Project.DataAccess;
 
@@ -7,14 +8,15 @@ namespace _Project.Scripts.NPC.Fraction.Create
     {
         private const float DefaultOwnedSecurityLevel = 0.1f;
 
-        public static void SpawnAll(StarSys[] galaxy)
+        public static void SpawnAll(StarSys[] galaxy, ISet<int> authoredSectors = null)
         {
             var fractions = FractionService.GetAll();
             for (int i = 0; i < fractions.Count; i++)
-                SpawnForFraction(galaxy, fractions[i]);
+                if (authoredSectors?.Contains(fractions[i].HomeSector) != true)
+                    SpawnForFraction(galaxy, fractions[i], null);
         }
 
-        private static void SpawnForFraction(StarSys[] galaxy, Fraction fraction)
+        internal static void SpawnForFraction(StarSys[] galaxy, Fraction fraction, IReadOnlyDictionary<string, int> roles)
         {
             if (galaxy == null || galaxy.Length == 0)
                 return;
@@ -80,7 +82,7 @@ namespace _Project.Scripts.NPC.Fraction.Create
             }
 
             if (hasCatalog)
-                FractionScenarioHandler.Apply(galaxy, fraction, catalog);
+                FractionScenarioHandler.Apply(galaxy, fraction, catalog, roles);
         }
     }
 }

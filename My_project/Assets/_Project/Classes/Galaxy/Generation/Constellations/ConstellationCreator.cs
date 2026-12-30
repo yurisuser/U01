@@ -1,5 +1,4 @@
 using System.Collections.Generic;
-using _Project.Scripts.Core;
 using _Project.Scripts.Const;
 using _Project.Scripts.Galaxy.Data;
 using Delaunator;
@@ -40,8 +39,6 @@ namespace _Project.Scripts.Galaxy.Generation
             InitSectorsRows();          //Расчет диапазонов секторов  
             InitRowsSegments();         //Расчет левой границы каждого сектора внутри сегмента
             ExpansionBySegment();       //Расширение созвездий по сегментам
-            var constellationList = BuildConstellationList();
-            GameBootstrap.GameState.SetConstellationList(constellationList);
             //-----------------
             //Expansion();                // Расширение созвездий по графу
             RemoveInterSectorConnection(); // Убираем межсозвездные связи и фиксируем лучшие мосты
@@ -49,6 +46,7 @@ namespace _Project.Scripts.Galaxy.Generation
             SetMaxLinksLimit();         // Убираем лишние межзвездные связи
             LinkUnlinked();             // соединяем разорванные созвездия
             ApplyLinks();               // Запись линков в StarSys
+            _galaxy = null;             // После наложения сценариев исходная карта больше не нужна
         }
 
         // Доступ к рассчитанным границам для отладочного рендера.
@@ -368,15 +366,15 @@ namespace _Project.Scripts.Galaxy.Generation
             }
         }
 
-        private static int[][] BuildConstellationList()
+        internal static int[][] BuildConstellationList(StarSys[] galaxy)
         {
-            if (_galaxy == null || _galaxy.Length == 0)
+            if (galaxy == null || galaxy.Length == 0)
                 return System.Array.Empty<int[]>();
 
             int maxId = 0;
-            for (int i = 0; i < _galaxy.Length; i++)
+            for (int i = 0; i < galaxy.Length; i++)
             {
-                int cid = _galaxy[i].ConstellationId;
+                int cid = galaxy[i].ConstellationId;
                 if (cid > maxId)
                     maxId = cid;
             }
@@ -385,9 +383,9 @@ namespace _Project.Scripts.Galaxy.Generation
                 return System.Array.Empty<int[]>();
 
             var buckets = new List<int>[maxId + 1];
-            for (int i = 0; i < _galaxy.Length; i++)
+            for (int i = 0; i < galaxy.Length; i++)
             {
-                int cid = _galaxy[i].ConstellationId;
+                int cid = galaxy[i].ConstellationId;
                 if (cid <= 0)
                     continue;
 

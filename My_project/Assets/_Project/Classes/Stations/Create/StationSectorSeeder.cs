@@ -13,7 +13,7 @@ using UnityEngine;
 
 namespace _Project.Scripts.Stations
 {
-    /// <summary>Расставляет по одной станции фракции в каждом её секторе.</summary>
+    /// <summary>Дополняет сценарные станции базовой инфраструктурой и добычей.</summary>
     public static class StationSectorSeeder
     {
         private static readonly StationTypeDef DefaultDef = new()
@@ -31,19 +31,25 @@ namespace _Project.Scripts.Stations
             BaseHull = StationConsts.BaseHull,
         };
 
-        public static void SpawnFactionStations(StarSys[] galaxy)
+        private static readonly StationTypeDef MediumMiningDef = new()
+        {
+            Key = MiningDef.Key, PrefabKey = MiningDef.PrefabKey,
+            Frame = EStationFrame.M, BaseHull = MiningDef.BaseHull
+        };
+
+        public static void SpawnFactionStations(StarSys[] galaxy, ISet<int> authored = null)
         {
             if (galaxy == null || galaxy.Length == 0)
                 return;
 
             var fractions = FractionService.GetAll();
             for (int i = 0; i < fractions.Count; i++)
-                SpawnForFraction(galaxy, fractions[i]);
+                SpawnForFraction(galaxy, fractions[i], authored);
 
-            SpawnMiningStations(galaxy);
+            SpawnMiningStations(galaxy, authored);
         }
 
-        private static void SpawnMiningStations(StarSys[] galaxy)
+        private static void SpawnMiningStations(StarSys[] galaxy, ISet<int> authored)
         {
             for (int systemIndex = 0; systemIndex < galaxy.Length; systemIndex++)
             {
@@ -51,41 +57,62 @@ namespace _Project.Scripts.Stations
                 if (sys.OwnerFrac == null || sys.OwnerFrac.Id <= 0)
                     continue;
 
-                foreach (var group in CollectMiningSources(sys).GroupBy(s => (s.PlanetIndex, s.MoonIndex)))
-                {
-                    var first = group.First();
-                    var modules = new List<StationModule>
-                    {
-                        StationFactory.Module(EStationModuleType.Dock),
-                        StationFactory.Module(EStationModuleType.Reactor),
-                        StationFactory.Module(EStationModuleType.Trade)
-                    };
-                    // Суммируем потребности линий одной орбиты, включая твёрдые материалы газовых шахт.
-                    var storage = new ProductionStoragePlan();
-                    foreach (var source in group) storage.AddLine(source.Recipe, source.Deposit);
-                    modules.AddRange(storage.Stores());
+                if (authored?.Contains(sys.ConstellationId) == true) continue; // Включая залежи без действующих шахт.
 
-                    int firstLine = modules.Count;
-                    int slot = firstLine;
-                    foreach (var source in group)
-                        modules.Add(StationFactory.Mine(StationStorage.Category(source.Recipe.Outputs[0].Key)));
-                    var position = FindMiningStationPosition(sys, first);
-                    AppendStation(ref sys, StationCreator.Create(MiningDef, sys.OwnerFrac, position, modules.ToArray()));
-                    int index = sys.Stations.Length - 1;
-                    if (!StationIndustry.TryBind(sys, index, first.PlanetIndex, first.IsMoon ? first.MoonIndex : null))
-                        throw new System.InvalidOperationException("Орбита станции уже занята");
-                    foreach (var source in group)
-                    {
-                        if (!StationIndustry.TryAssignMine(sys, index, slot++, source.Recipe, source.Deposit.DepositId))
-                            throw new System.InvalidOperationException("Недоступное месторождение станции NPC");
-                    }
-                    storage.Apply(sys.Stations[index].Storage);
-                    // Стартовый запас задаётся в ходах отдельно от вместимости в циклах.
-                    for (int line = firstLine; line < slot; line++)
-                        StationTickService.InitializeExtraction(sys, sys.Stations[index], line,
-                            IndustryTradeConstants.InitialMineInputTurns, IndustryTradeConstants.InitialStockTurns);
-                }
+                foreach (var group in CollectMiningSources(sys).GroupBy(s => (s.PlanetIndex, s.MoonIndex)))
+                    PlaceMine(ref sys, group.ToArray());
             }
+        }
+
+        // Ручное размещение использует те же рецепты, склады и орбиты, что и автоматическое.
+        internal static void PlaceMine(ref StarSys sys, int planet, int moon, List<ResourceDeposit> lines)
+        {
+            var sources = new MiningSource[lines.Count];
+            for (int i = 0; i < sources.Length; i++)
+            {
+                var deposit = lines[i];
+                var recipe = FindExtractionRecipe(deposit.ResourceId) ??
+                    throw new System.InvalidOperationException($"{sys.Name}: нет рецепта добычи ресурса {deposit.ResourceId}");
+                sources[i] = Source(sys, planet, moon, deposit, recipe);
+            }
+            PlaceMine(ref sys, sources);
+        }
+
+        private static void PlaceMine(ref StarSys sys, MiningSource[] group)
+        {
+            var first = group[0];
+            var modules = new List<StationModule>
+            {
+                StationFactory.Module(EStationModuleType.Dock),
+                StationFactory.Module(EStationModuleType.Reactor),
+                StationFactory.Module(EStationModuleType.Trade)
+            };
+            // Суммируем потребности линий одной орбиты, включая твёрдые материалы газовых шахт.
+            var storage = new ProductionStoragePlan();
+            foreach (var source in group) storage.AddLine(source.Recipe, source.Deposit);
+            modules.AddRange(storage.Stores());
+
+            int firstLine = modules.Count;
+            int slot = firstLine;
+            foreach (var source in group)
+                modules.Add(StationFactory.Mine(StationStorage.Category(source.Recipe.Outputs[0].Key)));
+            StationFactory.AddReactors(modules);
+            var position = FindMiningStationPosition(sys, first);
+            var def = modules.Count <= StationConsts.SmallSlots ? MiningDef : MediumMiningDef;
+            AppendStation(ref sys, StationCreator.Create(def, sys.OwnerFrac, position, modules.ToArray()));
+            int index = sys.Stations.Length - 1;
+            if (!StationIndustry.TryBind(sys, index, first.PlanetIndex, first.IsMoon ? first.MoonIndex : null))
+                throw new System.InvalidOperationException("Орбита станции уже занята");
+            foreach (var source in group)
+            {
+                if (!StationIndustry.TryAssignMine(sys, index, slot++, source.Recipe, source.Deposit.DepositId))
+                    throw new System.InvalidOperationException("Недоступное месторождение станции NPC");
+            }
+            storage.Apply(sys.Stations[index].Storage);
+            // Стартовый запас задаётся в ходах отдельно от вместимости в циклах.
+            for (int line = firstLine; line < slot; line++)
+                StationTickService.InitializeExtraction(sys, sys.Stations[index], line,
+                    IndustryTradeConstants.InitialMineInputTurns, IndustryTradeConstants.InitialStockTurns);
         }
 
         private static Vector3 FindMiningStationPosition(in StarSys sys, MiningSource source)
@@ -248,20 +275,22 @@ namespace _Project.Scripts.Stations
                     continue;
 
                 resourceIds.Add(deposit.ResourceId);
-                sources.Add(new MiningSource
-                {
-                    Deposit = deposit,
-                    PlanetIndex = planetIndex,
-                    MoonIndex = moonIndex,
-                    Recipe = recipe,
-                    Center = moonIndex < 0
-                        ? GetPlanetPosition(sys.PlanetSysArr[planetIndex])
-                        : GetPlanetPosition(sys.PlanetSysArr[planetIndex]) + GetMoonPosition(planetIndex, moonIndex, sys.PlanetSysArr[planetIndex].Moons[moonIndex]),
-                    ParentCenter = GetPlanetPosition(sys.PlanetSysArr[planetIndex]),
-                    IsMoon = moonIndex >= 0,
-                    AnchorAngle = OrbitMath.SeedAngle(deposit.ResourceId, deposit.DepositId)
-                });
+                sources.Add(Source(sys, planetIndex, moonIndex, deposit, recipe));
             }
+        }
+
+        private static MiningSource Source(in StarSys sys, int planetIndex, int moonIndex, ResourceDeposit deposit, Recipe recipe)
+        {
+            var planet = sys.PlanetSysArr[planetIndex];
+            var center = GetPlanetPosition(planet);
+            bool moon = moonIndex >= 0;
+            return new MiningSource
+            {
+                Deposit = deposit, PlanetIndex = planetIndex, MoonIndex = moonIndex, Recipe = recipe,
+                Center = moon ? center + GetMoonPosition(planetIndex, moonIndex, planet.Moons[moonIndex]) : center,
+                ParentCenter = center, IsMoon = moon,
+                AnchorAngle = OrbitMath.SeedAngle(deposit.ResourceId, deposit.DepositId)
+            };
         }
 
         private static Recipe FindExtractionRecipe(int resourceId)
@@ -299,15 +328,15 @@ namespace _Project.Scripts.Stations
             public float AnchorAngle;
         }
 
-        private static void SpawnForFraction(StarSys[] galaxy, Fraction fraction)
+        private static void SpawnForFraction(StarSys[] galaxy, Fraction fraction, ISet<int> authored)
         {
-            if (fraction.HomeSector <= 0)
+            if (fraction.HomeSector <= 0 || authored?.Contains(fraction.HomeSector) == true)
                 return;
 
             for (int i = 0; i < galaxy.Length; i++)
             {
                 ref var sys = ref galaxy[i];
-                if (sys.ConstellationId != fraction.HomeSector)
+                if (sys.ConstellationId != fraction.HomeSector || sys.Stations is { Length: > 0 })
                     continue;
 
                 var station = StationSpawner.CreateForSystem(sys, DefaultDef, fraction);

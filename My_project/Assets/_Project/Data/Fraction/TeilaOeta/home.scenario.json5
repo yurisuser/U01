@@ -94,7 +94,7 @@
         ]}
       ],
       "stations": [
-        { "type": "Default", "orbit": 9 }
+        { "type": "Default", "orbit": 10 }
       ]
     }
   ]

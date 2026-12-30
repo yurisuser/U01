@@ -5,11 +5,8 @@ using System.Linq;
 using System.Text.RegularExpressions;
 using _Project.DataAccess;
 using _Project.Scripts.Const;
-using _Project.Scripts.Core;
 using _Project.Scripts.Galaxy.Data;
-using _Project.Scripts.Galaxy.Config;
 using _Project.Scripts.Galaxy.Generation;
-using _Project.Scripts.Stations;
 using UnityEngine;
 
 namespace _Project.Scripts.NPC.Fraction.Create
@@ -22,74 +19,74 @@ namespace _Project.Scripts.NPC.Fraction.Create
         private const float SecurityLevelHome = 1f;
 
         /// <summary>Точка входа для сценария конкретной фракции.</summary>
-        public static void Apply(StarSys[] galaxy, Fraction fraction, CatalogFraction catalog)
+        public static void Apply(StarSys[] galaxy, Fraction fraction, CatalogFraction catalog, IReadOnlyDictionary<string, int> fixedSystems = null)
         {
             if (galaxy == null || galaxy.Length == 0) return;
-            if (string.IsNullOrWhiteSpace(catalog.DirectoryPath)) return;
-
-            var scenarioPath = ResolveScenarioPath(catalog.DirectoryPath);
-            if (scenarioPath == null) return; // нет сценария — ничего не делаем
-
-            ScenarioDto scenario;
-            try
-            {
-                scenario = ReadScenario(scenarioPath);
-            }
-            catch (Exception ex)
-            {
-                Debug.LogWarning($"Сценарий фракции не прочитан ({scenarioPath}): {ex.Message}");
-                return;
-            }
-
             var systemsInConstellation = CollectConstellationSystems(galaxy, fraction.HomeSector);
-            if (systemsInConstellation.Count == 0) return;
+            fixedSystems ??= new Dictionary<string, int>();
+            var scenarioPath = string.IsNullOrWhiteSpace(catalog.DirectoryPath) ? null : ResolveScenarioPath(catalog.DirectoryPath);
+            if (scenarioPath == null)
+            {
+                if (fixedSystems.Count == 0) return;
+                throw new InvalidDataException($"Для ручной сети {catalog.Name} нет сценария систем");
+            }
 
-            var distancesToExternal = ComputeDistanceToExternalHyper(galaxy, systemsInConstellation);
+            var scenario = ReadScenario(scenarioPath);
+            if (scenario.systems == null || scenario.systems.Length == 0)
+                throw new InvalidDataException($"Нет систем в {scenarioPath}");
+            if (scenario.systems.Count(s => s.isHome) != 1)
+                throw new InvalidDataException($"{scenarioPath}: нужна ровно одна родная система");
+            if (fixedSystems.Count > 0)
+            {
+                // Проверяем взаимное соответствие двух файлов до создания объектов.
+                var expected = new HashSet<string>(fixedSystems.Keys);
+                foreach (var system in scenario.systems)
+                {
+                    if (!expected.Remove(system.role))
+                        throw new InvalidDataException($"{scenarioPath}: неизвестная или повторная роль '{system.role}'");
+                    var star = string.IsNullOrEmpty(system.star?.type) ? scenario.star : system.star;
+                    if (!Enum.TryParse<EStarType>(star?.type, true, out _) ||
+                        !Enum.TryParse<EStarSize>(star?.size, true, out _))
+                        throw new InvalidDataException($"{scenarioPath}: не задан класс звезды для {system.role}");
+                    foreach (var planet in system.planets ?? Array.Empty<ScenarioPlanet>())
+                    {
+                        if (planet.radius <= 0 || !Enum.TryParse<EPlanetType>(planet.type, true, out _))
+                            throw new InvalidDataException($"{system.role}: неверный тип или радиус планеты на орбите {planet.orbit}");
+                        var moonOrbits = new HashSet<int>();
+                        foreach (var moon in planet.moons ?? Array.Empty<ScenarioMoon>())
+                            if (moon.orbit <= 0 || !moonOrbits.Add(moon.orbit) ||
+                                !Enum.TryParse<EMoonType>(moon.type, true, out _) || !Enum.TryParse<EMoonSize>(moon.size, true, out _))
+                                throw new InvalidDataException($"{system.role}, планета {planet.orbit}: ошибка в описании луны {moon.orbit}");
+                    }
+                }
+                if (expected.Count > 0)
+                    throw new InvalidDataException($"{scenarioPath}: без описания остались {string.Join(", ", expected)}");
+            }
+
+            var distancesToExternal = fixedSystems.Count == 0 ? ComputeDistanceToExternalHyper(galaxy, systemsInConstellation) : null;
             var occupied = new HashSet<int>();
-
             var starNameIndexFromEnd = catalog.StarNames.Count - 1;
             var planetNameIndex = 0;
             var moonNameIndex = 0;
             int capitalIndex = -1;
-            var configuredHomeSystemsCount = 0;
-            var assignedHomeSystemsCount = 0;
-
-            if (scenario.systems == null || scenario.systems.Length == 0)
-                return;
 
             // Прогоняем сценарные системы по очереди
             foreach (var sysDto in scenario.systems)
             {
                 var configuredSecurityLevel = ResolveSecurityLevel(sysDto, catalog.Name, scenarioPath);
-                if (sysDto.isHome)
-                    configuredHomeSystemsCount++;
-
-                var targetIndex = PickSystem(galaxy, systemsInConstellation, sysDto.pick, occupied, distancesToExternal, capitalIndex);
+                if (!fixedSystems.TryGetValue(sysDto.role ?? string.Empty, out int targetIndex))
+                    targetIndex = PickSystem(galaxy, systemsInConstellation, sysDto.pick, occupied, distancesToExternal, capitalIndex);
                 if (targetIndex == -1)
-                {
-                    Debug.LogWarning($"Сценарий фракции {catalog.Name}: не нашли свободную систему под pick={sysDto.pick}");
-                    continue;
-                }
+                    throw new InvalidDataException($"{scenarioPath}: нет свободной системы под {sysDto.role}, pick={sysDto.pick}");
 
                 ref var sys = ref galaxy[targetIndex];
-                ApplySystem(ref sys, sysDto, scenario.star, fraction, catalog,
+                var star = string.IsNullOrEmpty(sysDto.star?.type) ? scenario.star : sysDto.star;
+                ApplySystem(ref sys, sysDto, star, fraction, catalog,
                     ref starNameIndexFromEnd, ref planetNameIndex, ref moonNameIndex,
-                    out var assignedIsHome, configuredSecurityLevel);
+                    configuredSecurityLevel);
                 occupied.Add(targetIndex);
-                if (capitalIndex == -1 && string.Equals(sysDto.role, "capital", StringComparison.OrdinalIgnoreCase))
-                    capitalIndex = targetIndex;
-
-                if (assignedIsHome)
-                    assignedHomeSystemsCount++;
+                if (sysDto.isHome) capitalIndex = targetIndex;
             }
-
-            if (configuredHomeSystemsCount != 1)
-                throw new InvalidOperationException(
-                    $"Сценарий фракции {catalog.Name} ({scenarioPath}) должен содержать ровно одну систему с isHome=true. Найдено: {configuredHomeSystemsCount}.");
-
-            if (assignedHomeSystemsCount != 1)
-                throw new InvalidOperationException(
-                    $"Сценарий фракции {catalog.Name} ({scenarioPath}) не смог применить единственную систему isHome=true. Найдено применённых: {assignedHomeSystemsCount}.");
         }
 
         private static string ResolveScenarioPath(string dir)
@@ -247,14 +244,18 @@ namespace _Project.Scripts.NPC.Fraction.Create
 
         private static void ApplySystem(ref StarSys sys, ScenarioSystem sysDto, ScenarioStar starDto, Fraction fraction, CatalogFraction catalog,
             ref int starNameIndexFromEnd, ref int planetNameIndex, ref int moonNameIndex,
-            out bool assignedIsHome, float configuredSecurityLevel)
+            float configuredSecurityLevel)
         {
             // звезда
             if (starDto != null)
             {
-                var star = sys.Star;
-                if (Enum.TryParse<EStarType>(starDto.type, true, out var st)) star.type = st;
-                if (Enum.TryParse<EStarSize>(starDto.size, true, out var sz)) star.size = sz;
+                // Пересоздаём физические параметры звезды вместе с классом, сохраняя её место на карте.
+                var type = Enum.TryParse<EStarType>(starDto.type, true, out var st) ? st : sys.Star.type;
+                var size = Enum.TryParse<EStarSize>(starDto.size, true, out var sz) ? sz : sys.Star.size;
+                var star = StarCreator.Create(type, size, sys.Uid);
+                star.OldX = sys.OldX;
+                star.OldY = sys.OldY;
+                star.Name = sys.Star.Name;
                 if (catalog.StarNames != null && starNameIndexFromEnd >= 0 && starNameIndexFromEnd < catalog.StarNames.Count && starDto.catalogName)
                 {
                     star.Name = catalog.StarNames[starNameIndexFromEnd];
@@ -270,9 +271,12 @@ namespace _Project.Scripts.NPC.Fraction.Create
             {
                 var planetSysArr = new PlanetSys[sysDto.planets.Length];
                 var planetOrbits = new int[sysDto.planets.Length];
+                var occupied = new HashSet<int>();
                 for (int i = 0; i < sysDto.planets.Length; i++)
                 {
                     var pDto = sysDto.planets[i];
+                    if (!occupied.Add(pDto.orbit))
+                        throw new InvalidDataException($"{sys.Name}: две планеты на орбите {pDto.orbit}");
                     // Сценарий заменяет сгенерированные орбиты, но не может выйти за пределы системы.
                     if (pDto.orbit < 1 || pDto.orbit > StarSysemConstants.OrbitSlots)
                         throw new InvalidOperationException(
@@ -296,7 +300,7 @@ namespace _Project.Scripts.NPC.Fraction.Create
                     {
                         MotherStar = sys.Star,
                         OrbitIndex = pDto.orbit,
-                        OrbitPosition = 0f,
+                        OrbitPosition = pDto.angleDegrees * Mathf.Deg2Rad,
                         Planet = planet,
                         Moons = moons
                     };
@@ -306,13 +310,25 @@ namespace _Project.Scripts.NPC.Fraction.Create
                 sys.PlanetOrbits = planetOrbits;
             }
 
-            // станции
-            sys.Stations = CreateStations(sysDto.stations, fraction, sys);
-
             if (sysDto.isHome) sys.isHome = true;
             sys.OwnerFrac = fraction;
-            assignedIsHome = sysDto.isHome;
+            sys.Stations = ScenarioStation.CreateAll(sysDto.stations, fraction, sys);
+            PlaceDeposits(ref sys, sysDto.planets);
             sys.SecurityLevel = configuredSecurityLevel;
+        }
+
+        // Координаты шахт можно вычислить только после сборки всех планет и их лун.
+        private static void PlaceDeposits(ref StarSys sys, ScenarioPlanet[] planets)
+        {
+            if (planets == null) return;
+            for (int p = 0; p < planets.Length; p++)
+            {
+                ScenarioDeposit.Place(ref sys, p, -1, planets[p].deposits);
+                var moons = planets[p].moons;
+                if (moons == null) continue;
+                for (int m = 0; m < moons.Length; m++)
+                    ScenarioDeposit.Place(ref sys, p, m, moons[m].deposits);
+            }
         }
 
         private static float ResolveSecurityLevel(ScenarioSystem sysDto, string fractionName, string scenarioPath)
@@ -383,6 +399,7 @@ namespace _Project.Scripts.NPC.Fraction.Create
         private class ScenarioSystem
         {
             public string role;
+            public ScenarioStar star;
             public string pick;
             public bool isHome;
             public float securityLevel;
@@ -397,14 +414,17 @@ namespace _Project.Scripts.NPC.Fraction.Create
             public string size;
             public int orbit;
             public float radius;
+            public float angleDegrees;
             public bool catalogName;
             public bool isHome;
             public ScenarioMoon[] moons;
+            public ScenarioDeposit[] deposits;
         }
 
         [Serializable]
         private class ScenarioMoon
         {
+            public ScenarioDeposit[] deposits;
             public string type;
             public string size;
             public int orbit;
@@ -412,39 +432,5 @@ namespace _Project.Scripts.NPC.Fraction.Create
             public bool isHome;
         }
 
-        [Serializable]
-        private class ScenarioStation
-        {
-            public string type;
-            public int orbit;
-        }
-
-        private static Station[] CreateStations(ScenarioStation[] stationsDto, Fraction owner, StarSys sys)
-        {
-            if (stationsDto == null || stationsDto.Length == 0) return Array.Empty<Station>();
-
-            var list = new List<Station>(stationsDto.Length);
-            for (int i = 0; i < stationsDto.Length; i++)
-            {
-                var dto = stationsDto[i];
-                var def = DefaultStationDef();
-                var position = OrbitMath.PlanetOrbitIndexToUnits(dto.orbit);
-                var station = StationCreator.Create(def, owner, new UnityEngine.Vector3(position, 0f, 0f));
-                list.Add(station);
-            }
-
-            return list.ToArray();
-        }
-
-        private static StationTypeDef DefaultStationDef()
-        {
-            return new StationTypeDef
-            {
-                Key = "station_default",
-                PrefabKey = "station_default",
-                DefaultModules = new[] { EStationModuleType.Storage, EStationModuleType.Dock, EStationModuleType.Trade, EStationModuleType.Reactor },
-                BaseHull = StationConsts.BaseHull
-            };
-        }
     }
 }

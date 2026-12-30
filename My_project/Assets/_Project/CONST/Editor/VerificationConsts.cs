@@ -8,6 +8,13 @@ namespace _Project.Scripts.Const
         public const int ShortRunTurns = 20;
         public const int ExtendedRunTurns = 100;
         public const int EconomySamples = 3; // Независимые генерации при проверке географии сырья.
+        // Первая ручная территория. Условия её проверки не участвуют в создании карты.
+        public const int FreeholdsId = 8;
+        public const int FreeholdsSystems = 15;
+        public const int FreeholdsFactories = 12;
+        public const int FreeholdsYardsPerSize = 2;
+        public const int FreeholdsStandaloneDocks = 2;
+        public const int AuxiliaryYardDistance = 2;
         public const int EconomyProductionTurns = 30; // Замер выпуска без вывоза и пополнения запасов извне.
         // Границы выборки для сравнения карт. Они не влияют на саму генерацию.
         public const float PoorPurity = 0.15f;
