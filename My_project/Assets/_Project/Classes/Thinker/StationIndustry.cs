@@ -1,4 +1,5 @@
 using System;
+using _Project.DataAccess;
 using _Project.Industry.Recipes;
 using _Project.Items;
 using _Project.Scripts.Galaxy.Data;
@@ -45,6 +46,10 @@ namespace _Project.Scripts.Thinker
             return null;
         }
 
+        // Старые сохранения могут содержать рецепты без таблицы мест выпуска.
+        internal static bool IsOrbitalRecipe(Recipe recipe) =>
+            !CATALOG.ProductionByRecipeId.TryGetValue(recipe.Id, out var route) || route.Site == EProductionSite.OrbitalMine;
+
         // Доступность ресурса для технологий игрока проверяется при назначении.
         public static bool TryAssignMine(in StarSys system, int stationIndex, int slot, Recipe recipe, int depositId)
         {
@@ -52,6 +57,10 @@ namespace _Project.Scripts.Thinker
             var module = station.Modules[slot];
             if (module.Data is not IndustryModuleData data || !Valid(recipe) ||
                 recipe.Type != ERecipeType.Extraction || recipe.Outputs.Length != 1 || recipe.Inputs?.Length > 0) return false;
+            if (!IsOrbitalRecipe(recipe) || !station.PlanetIndex.HasValue) return false;
+            var source = system.PlanetSysArr[station.PlanetIndex.Value];
+            if (station.MoonIndex.HasValue ? source.Moons[station.MoonIndex.Value].isHome : source.Planet.isHome)
+                return false;
             var key = recipe.Outputs[0].Key;
             if (key.Type != EItemType.Item || data.MiningCategory != StationStorage.Category(key)) return false;
             var deposit = Deposit(system, station, depositId, key.Id);
@@ -72,8 +81,24 @@ namespace _Project.Scripts.Thinker
             var module = station.Modules[slot];
             if (module.Data is not IndustryModuleData data || !Valid(recipe) ||
                 recipe.Type == ERecipeType.Extraction || data.MiningCategory.HasValue) return false;
+            if (!Compatible(data.Recipe, recipe)) return false;
             if (!SameRecipe(data.Recipe, recipe)) Assign(station, module, recipe, 0, 0);
             return true;
+        }
+
+        // Фабрика переключает размер своего изделия. Линия дока принимает разные внутренние заказы.
+        private static bool Compatible(Recipe current, Recipe next)
+        {
+            var routes = CATALOG.ProductionByRecipeId;
+            bool known = routes.TryGetValue(next.Id, out var target);
+            if (current == null) return !known || target.Site == EProductionSite.Factory;
+            if (routes.TryGetValue(current.Id, out var source) && known)
+                return source.Site == target.Site &&
+                    (source.Site == EProductionSite.EquipmentDock || source.BaseRecipeId == target.BaseRecipeId);
+
+            // У чертежа без семейства совпасть должен основной продукт. Побочный выход может отличаться.
+            return current.Outputs?.Length > 0 &&
+                current.Outputs[0].Key.Equals(next.Outputs[0].Key);
         }
 
         // После загрузки у того же рецепта каталога другой экземпляр.

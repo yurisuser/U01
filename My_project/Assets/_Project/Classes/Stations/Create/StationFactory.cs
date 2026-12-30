@@ -1,4 +1,6 @@
 using System;
+using _Project.DataAccess;
+using _Project.Industry.Recipes;
 using _Project.Items;
 using _Project.Scripts.Const;
 using _Project.Scripts.Core;
@@ -58,6 +60,17 @@ namespace _Project.Scripts.Stations
                     break;
                 default: throw new ArgumentOutOfRangeException(nameof(type));
             }
+            return module;
+        }
+
+        // Установленный рецепт хранит специализацию линии и в снимке, и в сохранении.
+        public static StationModule ProductionLine(int recipeId)
+        {
+            if (!CATALOG.ProductionByRecipeId.TryGetValue(recipeId, out var route) ||
+                route.Site is not (EProductionSite.Factory or EProductionSite.EquipmentDock))
+                throw new ArgumentException("Ожидается рецепт фабрики или дока оборудования.", nameof(recipeId));
+            var module = Module(EStationModuleType.Industry);
+            ((IndustryModuleData)module.Data).Recipe = CATALOG.RecipesById[recipeId];
             return module;
         }
 

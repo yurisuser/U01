@@ -4,7 +4,19 @@ namespace _Project.Scripts.Const
     internal static class StationVerificationConsts
     {
         // Штатные функции корпуса больше не выпускаются отдельными изделиями.
-        public const int ProductionRecipeCount = 107;
+        public const int ProductionRecipeCount = 180;
+        public const int HullRecipeCount = 12;
+        public const int FactoryDeviceCount = 40;
+        public const int DockDeviceCount = 55;
+        public const int InterceptTurretCount = 12;
+        public const int EquipmentFamilyCount = 24;
+        public const int SampleMissileCount = 16;
+        public const int OrderRawUnits = 11_772;
+        public const int ArmedOrderRawUnits = 11_820;
+        public const int OrderRawTypes = 14;
+        public const int OrderFactoryTurns = 14_226;
+        public const int OrderDockTurns = 478;
+        public const int OrderHullTurns = 270;
         public const int RawMaterialCount = 18;
         public static readonly string[] RetainedHullItemKeys =
         {

@@ -9,9 +9,8 @@ namespace _Project.Scripts.Galaxy.Generation
     public static class ResourceDepositsCreator
     {
         private static readonly Random Rng = new Random();
-        private static bool _catalogReady;
-        private static IReadOnlyDictionary<string, int> _idByName = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
-        private static IReadOnlyList<int> _mineableIds = Array.Empty<int>();
+        private static IReadOnlyList<CatalogItem> _sourceCatalog;
+        private static readonly Dictionary<string, int> IdByKey = new(StringComparer.Ordinal);
         private static readonly float PlanetSourceK = 1.0f;
         private static readonly float MoonSourceK = 0.75f;
         private static float starMetallicity = 0f;
@@ -89,78 +88,80 @@ namespace _Project.Scripts.Galaxy.Generation
         {
             EnsureCatalog();
             var candidates = new List<int>();
-            void Add(string name)
+            void Add(string key)
             {
-                if (_idByName.TryGetValue(name, out var id))
+                if (IdByKey.TryGetValue(key, out var id))
                     candidates.Add(id);
             }
 
             switch (planet.Type)
             {
                 case EPlanetType.GasGiant:
-                    Add("Noble Gases");
-                    Add("Atmospheric Gases");
-                    Add("Reactive Gases");
-                    Add("Hydrocarbons");
+                    Add("noble_gases");
+                    Add("atmospheric_gases");
+                    Add("reactive_gases");
                     break;
                 case EPlanetType.IceGiant:
-                    Add("Ice");
-                    Add("Noble Gases");
-                    Add("Atmospheric Gases");
-                    Add("Hydrocarbons");
-                    Add("Inorganic Carbon");
-                    Add("Minerals");
+                    Add("ice");
+                    Add("noble_gases");
+                    Add("atmospheric_gases");
+                    Add("hydrocarbon_ice");
+                    Add("inorganic_carbon");
+                    Add("minerals");
                     break;
                 case EPlanetType.Frozen:
-                    Add("Ice");
-                    Add("Noble Gases");
-                    Add("Atmospheric Gases");
-                    Add("Inorganic Carbon");
-                    Add("Minerals");
-                    Add("Salts");
+                    Add("hydrocarbon_ice");
+                    Add("ice");
+                    Add("noble_gases");
+                    Add("atmospheric_gases");
+                    Add("inorganic_carbon");
+                    Add("minerals");
+                    Add("salts");
                     break;
                 case EPlanetType.Ocean:
-                    Add("Salts");
-                    Add("Minerals");
-                    Add("Inorganic Carbon");
-                    Add("Ice");
+                    Add("fibers");
+                    Add("microorganisms");
+                    Add("salts");
+                    Add("minerals");
+                    Add("inorganic_carbon");
+                    Add("ice");
                     break;
                 case EPlanetType.Desert:
                 case EPlanetType.Stone:
-                    Add("Structural Metals");
-                    Add("Reactive Metals");
-                    Add("Minerals");
-                    Add("Salts");
-                    Add("Heavy Metals");
-                    Add("Precious Metals");
+                    Add("alloys_ore");
+                    Add("structural_metals");
+                    Add("reactive_metals");
+                    Add("minerals");
+                    Add("salts");
+                    Add("heavy_metals");
+                    Add("precious_metals");
                     break;
                 case EPlanetType.Lava:
-                    Add("High-Tech Metals");
-                    Add("Reactive Metals");
-                    Add("Heavy Metals");
-                    Add("Precious Metals");
-                    Add("Radioactive Elements");
+                    Add("alloys_ore");
+                    Add("high_tech_metals");
+                    Add("reactive_metals");
+                    Add("heavy_metals");
+                    Add("precious_metals");
+                    Add("radioactive_elements");
                     break;
                 case EPlanetType.Toxic:
-                    Add("Reactive Gases");
-                    Add("Reactive Metals");
-                    Add("Radioactive Elements");
-                    Add("Heavy Metals");
+                    Add("reactive_gases");
+                    Add("reactive_metals");
+                    Add("radioactive_elements");
+                    Add("heavy_metals");
                     break;
                 case EPlanetType.Blasted:
-                    Add("Radioactive Elements");
-                    Add("Heavy Metals");
-                    Add("Precious Metals");
+                    Add("radioactive_elements");
+                    Add("heavy_metals");
+                    Add("precious_metals");
                     break;
                 default:
-                    Add("Structural Metals");
-                    Add("Reactive Metals");
-                    Add("Minerals");
-                    Add("Salts");
+                    Add("structural_metals");
+                    Add("reactive_metals");
+                    Add("minerals");
+                    Add("salts");
                     break;
             }
-            if (candidates.Count == 0)
-                candidates.AddRange(_mineableIds);
             return GenerateDeposits(candidates, fullness, PlanetSourceK);
         }
 
@@ -168,58 +169,61 @@ namespace _Project.Scripts.Galaxy.Generation
         {
             EnsureCatalog();
             var candidates = new List<int>();
-            void Add(string name)
+            void Add(string key)
             {
-                if (_idByName.TryGetValue(name, out var id))
+                if (IdByKey.TryGetValue(key, out var id))
                     candidates.Add(id);
             }
 
             switch (moon.Type)
             {
                 case EMoonType.Ice:
-                    Add("Ice");
-                    Add("Noble Gases");
-                    Add("Atmospheric Gases");
-                    Add("Inorganic Carbon");
-                    Add("Salts");
+                    Add("hydrocarbon_ice");
+                    Add("ice");
+                    Add("noble_gases");
+                    Add("atmospheric_gases");
+                    Add("inorganic_carbon");
+                    Add("salts");
                     break;
                 case EMoonType.Ocean:
-                    Add("Salts");
-                    Add("Minerals");
-                    Add("Inorganic Carbon");
-                    Add("Ice");
+                    Add("fibers");
+                    Add("microorganisms");
+                    Add("salts");
+                    Add("minerals");
+                    Add("inorganic_carbon");
+                    Add("ice");
                     break;
                 case EMoonType.Desert:
                 case EMoonType.Stone:
-                    Add("Structural Metals");
-                    Add("Reactive Metals");
-                    Add("Minerals");
-                    Add("Salts");
+                    Add("alloys_ore");
+                    Add("structural_metals");
+                    Add("reactive_metals");
+                    Add("minerals");
+                    Add("salts");
                     break;
                 case EMoonType.Lava:
-                    Add("High-Tech Metals");
-                    Add("Reactive Metals");
-                    Add("Heavy Metals");
-                    Add("Precious Metals");
+                    Add("alloys_ore");
+                    Add("high_tech_metals");
+                    Add("reactive_metals");
+                    Add("heavy_metals");
+                    Add("precious_metals");
                     break;
                 case EMoonType.Toxic:
-                    Add("Reactive Gases");
-                    Add("Reactive Metals");
-                    Add("Radioactive Elements");
+                    Add("reactive_gases");
+                    Add("reactive_metals");
+                    Add("radioactive_elements");
                     break;
                 case EMoonType.Blasted:
-                    Add("Radioactive Elements");
-                    Add("Heavy Metals");
+                    Add("radioactive_elements");
+                    Add("heavy_metals");
                     break;
                 default:
-                    Add("Minerals");
-                    Add("Structural Metals");
-                    Add("Reactive Metals");
+                    Add("minerals");
+                    Add("structural_metals");
+                    Add("reactive_metals");
                     break;
             }
 
-            if (candidates.Count == 0)
-                candidates.AddRange(_mineableIds);
 
             return GenerateDeposits(candidates, fullness, MoonSourceK);
         }
@@ -240,25 +244,15 @@ namespace _Project.Scripts.Galaxy.Generation
 
         private static void EnsureCatalog()
         {
-            if (_catalogReady)
-                return;
+            if (ReferenceEquals(_sourceCatalog, CATALOG.Items)) return;
 
+            // При перезагрузке каталога ID могут измениться. Локализация на выбор залежей не влияет.
             CATALOG.LoadAll();
-            var itemsList = CATALOG.Items;
-            var ids = new List<int>();
-            var map = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
-            for (int i = 0; i < itemsList.Count; i++)
-            {
-                var item = itemsList[i];
-                if (!map.ContainsKey(item.Name))
-                    map[item.Name] = item.Id;
+            IdByKey.Clear();
+            foreach (var item in CATALOG.Items)
                 if (item.IsMineable && !item.IsLootOnly)
-                    ids.Add(item.Id);
-            }
-
-            _mineableIds = ids;
-            _idByName = map;
-            _catalogReady = true;
+                    IdByKey.Add(item.Key, item.Id);
+            _sourceCatalog = CATALOG.Items;
         }
 
         private static ResourceDeposit[] GenerateDeposits(IReadOnlyList<int> candidates, float fullness, float k)

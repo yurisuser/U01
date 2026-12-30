@@ -385,7 +385,7 @@ FROM recipes ORDER BY id";
             return list;
         }
 
-        private static IDbConnection OpenConnection()
+        internal static IDbConnection OpenConnection()
         {
             var path = ResolvePath();
             EnsureDatabase(path);

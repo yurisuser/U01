@@ -26,7 +26,7 @@ namespace _Project.Scripts.Editor
     internal static class StationVerification
     {
         // ID берём из загруженной базы, как и рецепты.
-        private static ItemKey Goods(string key) => new(EItemType.Item, CATALOG.Items.Single(x => x.Key == key).Id);
+        internal static ItemKey Goods(string key) => new(EItemType.Item, CATALOG.Items.Single(x => x.Key == key).Id);
         internal static ItemKey Ore => Goods("minerals");
         internal static ItemKey Ice => Goods("ice");
         internal static ItemKey Ceramic => Goods("ceramics");
@@ -108,6 +108,7 @@ namespace _Project.Scripts.Editor
             }
 
             components.ExceptWith(products);
+            ProductionCatalogVerification.VerifyShipOrders(components, products);
             Check(products.Count == ProductionRecipeCount && components.Count == RawMaterialCount,
                 $"В каталоге {products.Count} продуктов и {components.Count} видов сырья");
             // Сохраняем старые ID товаров, но исключаем встроенные системы из производственных цепочек.

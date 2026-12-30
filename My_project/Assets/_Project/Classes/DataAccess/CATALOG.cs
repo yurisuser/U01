@@ -38,6 +38,9 @@ namespace _Project.DataAccess
 
         public static IReadOnlyList<Recipe> Recipes { get; private set; } = Array.Empty<Recipe>();
         public static IReadOnlyDictionary<int, Recipe> RecipesById { get; private set; } = EmptyIndex<Recipe>();
+        public static IReadOnlyDictionary<int, RecipeProduction> ProductionByRecipeId { get; private set; } = new Dictionary<int, RecipeProduction>();
+        public static IReadOnlyDictionary<string, HullRecipe> HullRecipes { get; private set; } = new Dictionary<string, HullRecipe>();
+        public static IReadOnlyDictionary<string, ShipLoadout> ShipLoadouts { get; private set; } = new Dictionary<string, ShipLoadout>();
 
         public static IReadOnlyList<string> StarPrefixes { get; private set; } = Array.Empty<string>();
 
@@ -76,6 +79,10 @@ namespace _Project.DataAccess
 
             Recipes = RecipeCatalogReader.GetAll(forceReload);
             RecipesById = BuildIndex(Recipes, x => x.Id);
+            ProductionCatalogReader.Load(out var production, out var hulls, out var loadouts);
+            ProductionByRecipeId = production;
+            HullRecipes = hulls;
+            ShipLoadouts = loadouts;
 
             StarPrefixes = StarPrefixCatalogReader.GetAll(starPrefixLanguage);
 
@@ -115,6 +122,9 @@ namespace _Project.DataAccess
 
             Recipes = Array.Empty<Recipe>();
             RecipesById = EmptyIndex<Recipe>();
+            ProductionByRecipeId = new Dictionary<int, RecipeProduction>();
+            HullRecipes = new Dictionary<string, HullRecipe>();
+            ShipLoadouts = new Dictionary<string, ShipLoadout>();
 
             StarPrefixes = Array.Empty<string>();
         }

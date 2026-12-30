@@ -210,12 +210,14 @@ namespace _Project.Scripts.Stations
             for (int planetIndex = 0; planetIndex < sys.PlanetSysArr.Length; planetIndex++)
             {
                 var planetSys = sys.PlanetSysArr[planetIndex];
-                AddDeposits(sys, planetSys.Planet.ResourceDeposits, planetIndex, -1, sources, resourceIds);
+                if (!planetSys.Planet.isHome)
+                    AddDeposits(sys, planetSys.Planet.ResourceDeposits, planetIndex, -1, sources, resourceIds);
 
                 if (planetSys.Moons == null)
                     continue;
                 for (int moonIndex = 0; moonIndex < planetSys.Moons.Length; moonIndex++)
-                    AddDeposits(sys, planetSys.Moons[moonIndex].ResourceDeposits, planetIndex, moonIndex, sources, resourceIds);
+                    if (!planetSys.Moons[moonIndex].isHome)
+                        AddDeposits(sys, planetSys.Moons[moonIndex].ResourceDeposits, planetIndex, moonIndex, sources, resourceIds);
             }
 
             return sources;
@@ -270,6 +272,7 @@ namespace _Project.Scripts.Stations
                 var recipe = CATALOG.Recipes[i];
                 if (recipe == null || recipe.Type != ERecipeType.Extraction || recipe.Outputs == null)
                     continue;
+                if (!StationIndustry.IsOrbitalRecipe(recipe)) continue;
 
                 for (int j = 0; j < recipe.Outputs.Length; j++)
                 {
