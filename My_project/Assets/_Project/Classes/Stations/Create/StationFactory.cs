@@ -123,6 +123,9 @@ namespace _Project.Scripts.Stations
                     case EStationModuleType.Industry:
                         if (module.State is not IndustryModuleState || module.Data is not IndustryModuleData line) return false;
                         if (line.MiningCategory.HasValue && !Enum.IsDefined(typeof(ECargoType), line.MiningCategory.Value)) return false;
+                        // Сохраняем свои назначения. Новые шахты привязываются к залежи только через TryAssignMine.
+                        if (line.MiningCategory.HasValue && line.RecipeId != 0 &&
+                            (station.Modules == null || Array.IndexOf(station.Modules, module) < 0)) return false;
                         break;
                     case EStationModuleType.Trade:
                         if (trade || module.State is not TradeModuleState || module.Data is not TradeModuleData) return false;

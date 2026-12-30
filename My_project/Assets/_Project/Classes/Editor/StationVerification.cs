@@ -88,6 +88,7 @@ namespace _Project.Scripts.Editor
             VerifyReturnAfterCancellation();
             VerifyCapacity();
             VerifyOutputLimit();
+            VerifyMiningLimits();
             VerifyParallelExtraction();
             VerifyMiningInputs();
             VerifySharedMine(iceFirst: false);
@@ -1290,6 +1291,53 @@ namespace _Project.Scripts.Editor
                 "После поставки шахта не продолжила выпуск");
         }
 
+        // Два ресурса одной планеты делят станцию, у каждого свой предел даже при простое.
+        private static void VerifyMiningLimits()
+        {
+            foreach (var sample in MiningLimitCases)
+                Check(new ResourceDeposit { Abundance = sample.Abundance }.MiningModuleLimit == sample.Limit,
+                    $"Предел модулей при распространённости {sample.Abundance:P3}");
+
+            var body = MiningSite();
+            var minerals = body.Planet.ResourceDeposits[0];
+            var water = body.Moons[0].ResourceDeposits[0];
+            minerals.Abundance = LimitedOreAbundance;
+            water.Abundance = LimitedIceAbundance;
+            body.Planet.ResourceDeposits = new[] { minerals, water };
+            body.Moons = Array.Empty<Moon>();
+            var port = Port(1, true, Module(Storage), Module(Reactor));
+            port.Frame = EStationFrame.M;
+            var system = new StarSys { Stations = new[] { port }, PlanetSysArr = new[] { body } };
+            var modules = port.Modules.Concat(Enumerable.Range(0, ExpectedOreLines + ExpectedIceLines + 1)
+                .Select(_ => Mine(ECargoType.Solid))).ToArray();
+            Check(TryRefit(ref system, 0, modules) && StationIndustry.TryBind(system, 0, 0), "Станция с запасной линией");
+            var ore = CATALOG.Recipes.Single(r => r.Key == "extract_minerals");
+            var ice = CATALOG.Recipes.Single(r => r.Key == "extract_ice");
+            int first = LineSlot(system.Stations[0]);
+            int next = first + ExpectedOreLines;
+            int spare = next + ExpectedIceLines;
+            for (int i = first; i < next; i++)
+                Check(StationIndustry.TryAssignMine(system, 0, i, ore, OreDeposit), "Не заняты обе линии минералов");
+            Check(!StationIndustry.TryAssignMine(system, 0, next, ore, OreDeposit), "Третья линия при 22 %");
+            for (int i = next; i < spare; i++)
+                Check(StationIndustry.TryAssignMine(system, 0, i, ice, IceDeposit), "Не заняты шесть линий льда");
+
+            // Загрузка сохраняет занятость. Неудачная замена оставляет прежнюю привязку.
+            system = Reload(system, 1);
+            Check(StationIndustry.TryAssignMine(system, 0, first, ore, OreDeposit) &&
+                !StationIndustry.TryAssignMine(system, 0, first, ice, IceDeposit) &&
+                Line(system.Stations[0], first).DepositId == OreDeposit &&
+                !StationIndustry.TryAssignMine(system, 0, spare, ore, OreDeposit) &&
+                !StationIndustry.TryAssignMine(system, 0, spare, ice, IceDeposit), "Пределы после загрузки и отказа");
+            var parts = system.Stations[0].Modules.ToArray();
+            parts[spare] = modules[first]; // Чужое готовое назначение нельзя внести переоснащением.
+            Check(!TryRefit(ref system, 0, parts), "Превышен предел через переоснащение");
+            parts[spare] = Mine(ECargoType.Solid);
+            parts[first] = Mine(ECargoType.Solid);
+            Check(TryRefit(ref system, 0, parts) && StationIndustry.TryAssignMine(system, 0, next, ore, OreDeposit) &&
+                StationIndustry.TryAssignMine(system, 0, spare, ice, IceDeposit), "Освобождение места при смене ресурса");
+        }
+
         private static void VerifyParallelExtraction()
         {
             var modules = Enumerable.Range(0, MineCount).Select(_ => Mine(ECargoType.Solid))
@@ -1298,7 +1346,7 @@ namespace _Project.Scripts.Editor
             {
                 Stations = new[] { Port(1, false, modules) },
                 PlanetSysArr = new[] { new PlanetSys { Planet = new Planet { ResourceDeposits = new[]
-                    { new ResourceDeposit { ResourceId = Ore.Id, DepositId = OreDeposit, ResourcePurity = MinePurity } } } } }
+                    { new ResourceDeposit { ResourceId = Ore.Id, DepositId = OreDeposit, ResourcePurity = MinePurity, Abundance = ParallelAbundance } } } } }
             };
             var recipe = TestRecipe(new Recipe { Type = ERecipeType.Extraction, CycleTurns = 1,
                 Outputs = new[] { new ItemStack(Ore, MineOutput) } });

@@ -55,11 +55,24 @@ namespace _Project.Scripts.Thinker
             if (key.Type != EItemType.Item || data.MiningCategory != StationStorage.Category(key)) return false;
             foreach (var input in recipe.Inputs ?? Array.Empty<ItemStack>())
                 if (station.Storage.CapacityFor(StationStorage.Category(input.Key)) == 0) return false;
-            if (!Deposit(system, station, depositId, key.Id).HasValue) return false;
+            var deposit = Deposit(system, station, depositId, key.Id);
+            if (!deposit.HasValue) return false;
             var state = (IndustryModuleState)module.State;
             if (data.RecipeId == recipe.Id && state.DepositId == depositId) return true;
             // Только игрок может сменить уже назначенный ресурс линии.
             if (data.Recipe != null && station.Owner?.FractionType != EFractionTypes.Player) return false;
+            // Орбита закреплена за одной станцией. Занятые места считаем и при простое без сырья.
+            int remaining = deposit.Value.MiningModuleLimit;
+            for (int i = 0; i < station.Modules.Length; i++)
+            {
+                if (i == slot) continue; // Проверяем замену до снятия прежнего назначения.
+                var other = station.Modules[i];
+                if (other.Data is not IndustryModuleData line || !line.MiningCategory.HasValue || line.RecipeId == 0)
+                    continue;
+                var assigned = (IndustryModuleState)other.State;
+                if (assigned.DepositId == depositId && assigned.ResourceId == key.Id && --remaining == 0)
+                    return false;
+            }
             Assign(station, module, recipe, key.Id, depositId);
             return true;
         }

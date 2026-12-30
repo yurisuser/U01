@@ -11,6 +11,9 @@ namespace _Project.CONST
         {
             (0, 0), (0.02, 0.03), (0.10, 0.065), (0.50, 0.13), (0.925, 0.25), (0.975, 0.50), (1, 1)
         };
+        public const int MiningModulesAtFullAbundance = 10; // По одному модулю за полные 10 %.
+        public const int MinimumMiningModules = 1; // Даже самую малую залежь можно разрабатывать.
+        public const int AbundanceDisplayScale = 10_000; // Две цифры после запятой в процентах.
         public const double AbundanceExponent = 0.4; // Большие месторождения встречаются реже мелких.
         public const float LegacyAbundance = 0.50f; // Старые карты не перегенерируем при чтении.
 

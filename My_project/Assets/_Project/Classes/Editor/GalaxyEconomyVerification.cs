@@ -109,7 +109,8 @@ namespace _Project.Scripts.Editor
             int rich = rows.Count(d => d.ResourcePurity >= VerificationConsts.RichPurity && d.Availability <= VerificationConsts.HardAccess);
             int rare = rows.Count(d => d.ResourcePurity >= VerificationConsts.RichPurity &&
                 d.Availability >= VerificationConsts.EasyAccess && d.Abundance >= VerificationConsts.HighAbundance);
-            Debug.Log(FormattableString.Invariant($"ECON_DEPOSITS sample={sample} count={rows.Length} pa={pa:F5} pb={pb:F5} ab={ab:F5} poorEasy={poor} richHard={rich} rare={rare}"));
+            var belowStep = rows.Count(d => d.Abundance * DepositConstants.MiningModulesAtFullAbundance < 1);
+            Debug.Log(FormattableString.Invariant($"ECON_DEPOSITS sample={sample} count={rows.Length} pa={pa:F5} pb={pb:F5} ab={ab:F5} poorEasy={poor} richHard={rich} rare={rare} belowStep={belowStep} modules={rows.Sum(d => d.MiningModuleLimit)} maxModules={rows.Max(d => d.MiningModuleLimit)}"));
         }
 
         // После основных замеров доводим общие склады реальных станций до конца стартового периода.
@@ -235,7 +236,7 @@ namespace _Project.Scripts.Editor
                     {
                         if (!recipes.TryGetValue(deposit.ResourceId, out var recipe)) continue;
                         int units = MeasureMine(system, planet, moon, recipe, deposit.DepositId, out _);
-                        sites.Add($"{planet}:{moon ?? -1}:{deposit.DepositId}:{deposit.ResourceId}:{units}");
+                        sites.Add($"{planet}:{moon ?? -1}:{deposit.DepositId}:{deposit.ResourceId}:{units}:{deposit.MiningModuleLimit}");
                     }
                 }
 

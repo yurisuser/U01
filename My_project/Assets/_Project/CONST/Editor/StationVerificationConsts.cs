@@ -210,6 +210,17 @@ namespace _Project.Scripts.Const
 
         // Добыча на одном месторождении и цепочка с планетой и луной.
         public const int MineCount = 5;
+        public const float ParallelAbundance = 0.50f;
+        public const float LimitedOreAbundance = 0.22f;
+        public const float LimitedIceAbundance = 0.65f;
+        public const int ExpectedOreLines = 2;
+        public const int ExpectedIceLines = 6;
+        public static readonly (float Abundance, int Limit)[] MiningLimitCases =
+        {
+            (0f, 1), (0.0999f, 1), (0.10f, 1), (0.19999f, 1), (0.20f, 2),
+            (0.30f, 3), (0.40f, 4), (0.50f, 5), (0.60f, 6), (0.70f, 7),
+            (0.80f, 8), (0.90f, 9), (0.99999f, 9), (1f, 10)
+        };
         public const int MineCapacity = 450;
         public const int MineOutput = 100;
         public const float MinePurity = 0.3f;

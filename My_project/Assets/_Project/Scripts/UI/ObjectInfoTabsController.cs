@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using System.Text;
+using _Project.CONST;
 using _Project.DataAccess;
 using _Project.Items;
 using _Project.Trade;
@@ -777,7 +778,13 @@ namespace _Project.Scripts.UI
                 valueList.Append(d.Availability.ToString("P2")).Append('\n');
 
                 paramList.Append("abundance:").Append('\n');
-                valueList.Append(d.Abundance.ToString("P2")).Append('\n');
+                // Не округляем значение до следующего порога, пока дополнительный модуль недоступен.
+                var abundance = System.Math.Floor((decimal)d.Abundance * DepositConstants.AbundanceDisplayScale)
+                    / DepositConstants.AbundanceDisplayScale;
+                valueList.Append(abundance.ToString("P2")).Append('\n');
+
+                paramList.Append("mining module limit:").Append('\n');
+                valueList.Append(d.MiningModuleLimit).Append('\n');
 
                 if (i < deposits.Length - 1)
                 {
