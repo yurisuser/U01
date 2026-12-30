@@ -9,8 +9,9 @@ namespace _Project.CONST
         public const int StockBasePercent = 50; // целевой запас потребляемого товара в процентах его лимита
         public const int StockTolerancePercent = 10; // отклонение от цели в процентных пунктах в обе стороны
         public const int MinSupplyLoadPercent = 20; // Нижняя граница включительно при выборе поставщика для транспорта станции.
+        public const int MaxSupplyRadius = 5; // От станции-покупателя до поставщика, в гиперпереходах включительно.
         // Первая оценка рейса. Реальные перелёты и стыковки выполняются командами корабля.
-        public const int MaxTradeRadius = 3;
+        public const int MaxTradeRadius = 3; // От центра области свободного торговца.
         public const int PurchaseTurns = 1; // стыковка и покупка в один ход
         public const int SaleTurns = 2; // стыковка, затем продажа
         public const int ThroughSystemTurns = 1;

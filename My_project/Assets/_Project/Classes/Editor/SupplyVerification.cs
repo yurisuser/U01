@@ -23,6 +23,7 @@ namespace _Project.Scripts.Editor
         public static void Run()
         {
             VerifySupplierChoice();
+            VerifySupplyArea();
             VerifyArrivalPrice(ReducedPrice, ChainPlayerBudget);
             VerifyArrivalPrice(RaisedPrice, ChainPlayerBudget);
             VerifyArrivalPrice(RaisedPrice, DispatchPrice * SupplyHold);
@@ -213,6 +214,60 @@ namespace _Project.Scripts.Editor
             var dock = Berth(Step(world, 0).Systems[0].Stations[0]);
             Check(dock.DockedShips.Single().Work.Mission.Order.Type == EOrderType.None,
                 "Транспорт вылетел при превышении цены или загрузке ниже порога");
+        }
+
+        // На пятом переходе предложение по предельной цене, на шестом тот же товар дешевле.
+        private static void VerifySupplyArea()
+        {
+            var world = MarketWorld(SupplierLimit, ChainPlayerBudget, SupplierLimit, CheapOffer);
+            var ports = world.Systems[0].Stations;
+            Berth(ports[0]).DockedShips.Single().Stats.WarpSpeed = SupplyTripWarpSpeed;
+            Array.Resize(ref world.Systems, SupplyEdgeJumps + 2);
+            world.Systems[0].Stations = new[] { ports[0] };
+            world.Systems[0].links = new[] { 1 };
+            for (int i = 1; i < world.Systems.Length; i++)
+            {
+                ref var system = ref world.Systems[i];
+                system.State = new LocalSysRuntimeContext();
+                system.GalaxyPosition = Vector3.right * i;
+                system.links = i <= SupplyEdgeJumps ? new[] { i - 1, i + 1 } : new[] { i - 1 };
+                system.Stations = i < SupplyEdgeJumps ? Array.Empty<Station>() : new[] { ports[i - SupplyEdgeJumps + 1] };
+            }
+
+            // Сравниваем полный рейс с локальным расчётом системы покупателя и без него.
+            foreach (int local in new[] { 0, -1 })
+            {
+                var trip = Step(world, local);
+                var order = trip.Systems[0].State.Ships.Single().Work.Mission.Order;
+                Check(order.TargetId == ports[1].Uid.Id && order.Amount == SupplyHold,
+                    "Снабженец не выбрал продавца на границе пяти переходов");
+                while (trip.Turn < SupplyTripTurnLimit && trip.Systems[0].Stations[0].Cargo.GetAmount(Ore) == 0)
+                    trip = Step(trip, local);
+                var home = trip.Systems[0].Stations[0];
+                Check(home.Cargo.GetAmount(Ore) == SupplyHold && home.Owner.Money == ChainPlayerBudget - SupplyHold * SupplierLimit &&
+                    trip.Systems[SupplyEdgeJumps].Stations[0].Cargo.GetAmount(Ore) == 0 &&
+                    trip.Systems[SupplyEdgeJumps + 1].Stations[0].Cargo.GetAmount(Ore) == SupplyHold,
+                    $"Нарушена доставка или оплата дальнего рейса. Ход {trip.Turn}, склад {home.Cargo.GetAmount(Ore)}, баланс {home.Owner.Money}");
+                Debug.Log($"Снабжение за {SupplyEdgeJumps} переходов. Локальная система {local}, разгрузка на ходу {trip.Turn}");
+            }
+
+            // Шестой переход недоступен даже при отсутствии других предложений.
+            Market(ports[1]).OrdersSell.Remove(Ore);
+            var idle = Berth(Step(world, 0).Systems[0].Stations[0]).DockedShips.Single();
+            Check(idle.Work.Mission.Order.Type == EOrderType.None, "Снабженец вышел за предел закупки");
+
+            // Отправная точка поиска остаётся у станции, даже если транспорт рядом с продавцом.
+            var dock = Berth(ports[0]);
+            world.Systems[SupplyEdgeJumps].State.Ships.Add(dock.DockedShips.Single());
+            dock.DockedShips.Clear();
+            var nearby = Step(world, 0).Systems[SupplyEdgeJumps].State.Ships.Single();
+            Check(nearby.Work.Mission.Order.Type == EOrderType.None, "Радиус закупки сместился вместе с транспортом");
+
+            // Новый коридор сокращает путь до пяти переходов. Пересчитываем область по новому снимку.
+            world.Systems[0].links = new[] { 1, 2 };
+            world.Systems[2].links = new[] { 1, 3, 0 };
+            var rerouted = Step(world, 0).Systems[SupplyEdgeJumps].State.Ships.Single();
+            Check(rerouted.Work.Mission.Order.TargetId == ports[2].Uid.Id, "Короткий путь к поставщику не учтён");
         }
 
         // Смена цены после вылета не переназначает рейс. Платёж возможен только при наличии денег.

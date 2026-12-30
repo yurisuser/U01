@@ -44,6 +44,24 @@ namespace _Project.Scripts.Thinker
         public int DockOf(Ship ship) => _docks.TryGetValue(ship.Uid.Id, out int id) ? id : 0;
         public bool Find(int id, out (int system, Station station) station) => _stations.TryGetValue(id, out station);
 
+        // Обход в ширину от центра рынка. Через пустые системы тоже можно проложить маршрут.
+        public IEnumerable<int> StationSystemsWithin(int center, int radius)
+        {
+            var systems = Source.Systems;
+            if ((uint)center >= systems.Length) yield break;
+            var visited = new HashSet<int> { center };
+            var queue = new Queue<(int system, int distance)>();
+            queue.Enqueue((center, 0));
+            while (queue.Count > 0)
+            {
+                var (system, distance) = queue.Dequeue();
+                if (systems[system].Stations?.Length > 0) yield return system;
+                if (distance >= radius) continue; // Станции на границе доступны, дальше не идём.
+                foreach (int next in systems[system].links ?? Array.Empty<int>())
+                    if ((uint)next < systems.Length && visited.Add(next)) queue.Enqueue((next, distance + 1));
+            }
+        }
+
         public bool Gate(int start, int end, out JumpPoint gate)
         {
             gate = default;

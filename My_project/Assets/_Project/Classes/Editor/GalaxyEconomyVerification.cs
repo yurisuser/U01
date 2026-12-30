@@ -159,11 +159,10 @@ namespace _Project.Scripts.Editor
                 for (int orbit = StationConsts.MinimumOrbit; orbit <= StarSysemConstants.OrbitSlots; orbit++)
                     if (!occupied.Contains(orbit)) free++;
                 int unbound = system.Stations?.Count(s => !s.PlanetIndex.HasValue) ?? 0;
-                // Пишем все расстояния для сравнения радиусов на одной карте. Список рынков
-                // для контрольной проверки по-прежнему ограничен текущим радиусом игры.
+                // Все расстояния нужны для сравнения. Рынки отбираем по радиусу закупки станций.
                 var distances = Distances(links, new[] { index });
                 var systems = Enumerable.Range(0, galaxy.Length);
-                var markets = systems.Where(i => distances[i] <= IndustryTradeConstants.MaxTradeRadius)
+                var markets = systems.Where(i => distances[i] <= IndustryTradeConstants.MaxSupplyRadius)
                     .SelectMany(i => galaxy[i].Stations ?? Array.Empty<Station>())
                     .Where(p => p.Owner?.FractionType == EFractionTypes.Regular && StationTradePlanner.MarketFor(p) != null)
                     .Select(p => p.Owner.Id).Distinct();
@@ -227,7 +226,7 @@ namespace _Project.Scripts.Editor
                     if (destination.Key <= origin.Key) continue;
                     int jumps = destination.Value.Min(i => distance[i]);
                     Debug.Log($"ECON_ROUTE sample={sample} from={origin.Key} to={destination.Key} " +
-                        $"jumps={(jumps == int.MaxValue ? -1 : jumps)} radius={IndustryTradeConstants.MaxTradeRadius}");
+                        $"jumps={(jumps == int.MaxValue ? -1 : jumps)} radius={IndustryTradeConstants.MaxSupplyRadius}");
                 }
             }
         }

@@ -12,6 +12,8 @@ namespace _Project.Scripts.Thinker
         public static Dictionary<int, ShipOrder> Assign(TurnIndex index, Dictionary<int, List<Ship>> groups)
         {
             var result = new Dictionary<int, ShipOrder>();
+            // На время распределения переиспользуем только географию. Доступ к продавцам проверяем для каждого владельца.
+            var areas = new Dictionary<int, List<int>>();
             foreach (var group in groups)
             {
                 if (!index.Find(group.Key, out var home)) continue;
@@ -27,7 +29,16 @@ namespace _Project.Scripts.Thinker
                     if (!ShipDecisions.RequestsSupply(ship, index)) continue;
                     ShipOrder order;
                     if (ship.Cargo.Stock.Count > 0) order = ReturnCargo(station, ship, need);
-                    else if (market != null) order = Select(index, home.system, station.Uid.Id, market, ship, need);
+                    else if (market != null)
+                    {
+                        // Один обход на систему заказчиков, только когда есть пустой транспорт для закупки.
+                        if (!areas.TryGetValue(home.system, out var area))
+                        {
+                            area = new List<int>(index.StationSystemsWithin(home.system, IndustryTradeConstants.MaxSupplyRadius));
+                            areas.Add(home.system, area);
+                        }
+                        order = Select(index, home, area, market, ship, need);
+                    }
                     else continue;
 
                     if (order.Type == EOrderType.None) continue;
@@ -67,35 +78,31 @@ namespace _Project.Scripts.Thinker
         }
 
         // Для очередной потребности ищем лучшую цену среди предложений с достаточной загрузкой.
-        private static ShipOrder Select(TurnIndex index, int homeSystem, int homeId, TradeModuleState market,
-            Ship ship, Dictionary<ItemKey, int> need)
+        private static ShipOrder Select(TurnIndex index, in (int system, Station station) home, List<int> area,
+            TradeModuleState market, Ship ship, Dictionary<ItemKey, int> need)
         {
             if (ship.Cargo.Capacity <= 0) return default;
             foreach (var request in market.OrdersBuy)
             {
                 if (!need.ContainsKey(request.Key)) continue;
-                var order = FindSupplier(index, homeSystem, homeId, ship, request.Key, request.Value.Price);
+                var order = FindSupplier(index, home, area, ship, request.Key, request.Value.Price);
                 if (order.Type != EOrderType.None) return order;
             }
             return default;
         }
 
         // Предел действует при назначении. В приказ цена не записывается, при покупке её заново читает Settlement.
-        private static ShipOrder FindSupplier(TurnIndex index, int homeSystem, int homeId, Ship ship, ItemKey key, int limit)
+        private static ShipOrder FindSupplier(TurnIndex index, in (int system, Station station) home, List<int> area,
+            Ship ship, ItemKey key, int limit)
         {
             ShipOrder best = default;
             int bestPrice = limit;
             bool bestLocal = false;
-            var galaxy = index.Source.Systems;
-            // Область поиска снабженца — система станции и её прямые соседи.
-            var links = galaxy[homeSystem].links ?? System.Array.Empty<int>();
-            for (int i = -1; i < links.Length; i++)
+            int homeId = home.station.Uid.Id;
+            // Сравниваем цены во всей области закупки независимо от текущего положения транспорта.
+            foreach (int number in area)
             {
-                int number = i < 0 ? homeSystem : links[i];
-                if ((uint)number >= galaxy.Length) continue;
-                var system = galaxy[number];
-                if (system.Stations == null) continue;
-                foreach (var seller in system.Stations)
+                foreach (var seller in index.Source.Systems[number].Stations)
                 {
                     if (seller.Uid.Id == homeId) continue;
                     var offers = StationTradePlanner.MarketFor(seller, ship.Owner)?.OrdersSell;
@@ -103,7 +110,7 @@ namespace _Project.Scripts.Thinker
                     int load = SupplyLoad(ship.Cargo.Capacity, sale.Amount, IndustryTradeConstants.MinSupplyLoadPercent);
                     if (load <= 0) continue;
                     // При равной цене предпочитаем рейс без перехода, затем меньший ID станции.
-                    bool local = number == homeSystem;
+                    bool local = number == home.system;
                     if (best.Type != EOrderType.None && sale.Price == bestPrice)
                     {
                         if (bestLocal && !local) continue;

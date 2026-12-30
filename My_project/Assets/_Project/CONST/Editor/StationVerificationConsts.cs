@@ -72,6 +72,9 @@ namespace _Project.Scripts.Const
         public const int ReducedPrice = 55;
         public const int RaisedPrice = 70;
         public const int SupplyHold = 10;
+        public const int SupplyEdgeJumps = 5; // Проверяем согласованную дальность независимо от игровой настройки.
+        public const float SupplyTripWarpSpeed = 200f; // В отличие от транспорта для местных закупок у этого есть варп.
+        public const int SupplyTripTurnLimit = 300; // Запас времени для полного рейса через пять переходов.
         public const int MinimumSupplyBatch = 2; // При трюме 10 проходят две единицы, при трюме 11 нужны три.
         public const int FreighterHold = 1_104;
         public const int FreighterMinimumBatch = 221;

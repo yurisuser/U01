@@ -20,10 +20,10 @@ namespace _Project.Scripts.Thinker
             var best = new List<ShipOrder>();
             decimal score = 0;
             int center = ship.Work.TradeCenter ?? system;
-            foreach (int area in Area(index, center, ship.Work.TradeRadius))
+            int radius = Math.Min(ship.Work.TradeRadius, IndustryTradeConstants.MaxTradeRadius);
+            foreach (int area in index.StationSystemsWithin(center, radius))
             {
                 var stations = index.Source.Systems[area].Stations;
-                if (stations == null) continue;
                 foreach (var station in stations)
                 {
                     if (!index.Markets.TryGetValue((ship.Owner.Id, station.Uid.Id), out var report)) continue;
@@ -83,24 +83,6 @@ namespace _Project.Scripts.Thinker
                     .CompareTo((b.TargetId, b.DestinationId, b.Goods.Id)));
                 int key = unchecked((index.Source.Turn + 1) * ThinkerConsts.SeedMultiplier ^ ship.Uid.Id ^ seed);
                 return best[new Random(key).Next(best.Count)];
-            }
-        }
-
-        private static IEnumerable<int> Area(TurnIndex index, int center, int radius)
-        {
-            var systems = index.Source.Systems;
-            if ((uint)center >= systems.Length) yield break;
-            radius = Math.Min(radius, IndustryTradeConstants.MaxTradeRadius);
-            var visited = new HashSet<int> { center };
-            var queue = new Queue<(int system, int distance)>();
-            queue.Enqueue((center, 0));
-            while (queue.Count > 0)
-            {
-                var (system, distance) = queue.Dequeue();
-                yield return system;
-                if (distance >= radius) continue;
-                foreach (int next in systems[system].links ?? Array.Empty<int>())
-                    if ((uint)next < systems.Length && visited.Add(next)) queue.Enqueue((next, distance + 1));
             }
         }
     }
