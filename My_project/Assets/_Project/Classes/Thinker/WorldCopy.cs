@@ -234,7 +234,7 @@ namespace _Project.Scripts.Thinker
                 null => null,
                 DockModuleData d => new DockModuleData { DockingRange = d.DockingRange,
                     Anchors = Values(d.Anchors, (to.Data as DockModuleData)?.Anchors) },
-                IndustryModuleData i => new IndustryModuleData { Recipe = i.Recipe, MiningCategory = i.MiningCategory },
+                IndustryModuleData i => new IndustryModuleData { RecipeId = i.RecipeId, MiningCategory = i.MiningCategory },
                 TradeModuleData t => new TradeModuleData { PriceBuyMultiplier = t.PriceBuyMultiplier, PriceSellMultiplier = t.PriceSellMultiplier,
                     Settings = t.Settings,
                     StockTargetPercent = t.StockTargetPercent == null ? null : new(t.StockTargetPercent) },

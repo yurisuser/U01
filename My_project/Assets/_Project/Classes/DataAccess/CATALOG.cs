@@ -44,6 +44,20 @@ namespace _Project.DataAccess
 
         public static IReadOnlyList<string> StarPrefixes { get; private set; } = Array.Empty<string>();
 
+#if UNITY_EDITOR
+        // Сценарии с особыми партиями используют отдельный индекс и не меняют игровую базу.
+        public static void WithRecipeIndexForVerification(IReadOnlyDictionary<int, Recipe> index, Action run)
+        {
+            var original = RecipesById;
+            try
+            {
+                RecipesById = index;
+                run();
+            }
+            finally { RecipesById = original; }
+        }
+#endif
+
         /// <summary>Грузит все каталоги и строит индексы. Вызывать один раз на старте.</summary>
         public static void LoadAll(bool forceReload = false, string starPrefixLanguage = "en")
         {
@@ -78,7 +92,11 @@ namespace _Project.DataAccess
             ConstellationNamesById = BuildIndex(ConstellationNames, x => x.Id);
 
             Recipes = RecipeCatalogReader.GetAll(forceReload);
-            RecipesById = BuildIndex(Recipes, x => x.Id);
+            // Ноль зарезервирован для линии без задания.
+            RecipesById = BuildIndex(Recipes, x => x.Id > 0 ? x.Id :
+                throw new InvalidOperationException($"Некорректный ID рецепта {x.Key}: {x.Id}"));
+            if (RecipesById.Count != Recipes.Count)
+                throw new InvalidOperationException("Повторяющийся ID рецепта.");
             ProductionCatalogReader.Load(out var production, out var hulls, out var loadouts);
             ProductionByRecipeId = production;
             HullRecipes = hulls;

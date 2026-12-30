@@ -4,6 +4,7 @@ using System.IO;
 using System.Linq;
 using System.Text;
 using _Project.CONST;
+using _Project.DataAccess;
 using _Project.Industry.Recipes;
 using _Project.Items;
 using _Project.Scripts.Const;
@@ -25,6 +26,7 @@ namespace _Project.Scripts.Core
         private readonly BinaryReader _reader;
         private readonly BinaryWriter _writer;
         private readonly Dictionary<int, Fraction> _owners = new();
+        private readonly HashSet<int> _missingRecipes = new();
         private readonly Dictionary<int, Ship> _ships = new();
         private bool Reading => _reader != null;
         private int _version;
@@ -87,8 +89,52 @@ namespace _Project.Scripts.Core
         private Vector3 Point(Vector3 v) => new(F(v.x), F(v.y), F(v.z));
         private Quaternion Rotation(Quaternion v) => new(F(v.x), F(v.y), F(v.z), F(v.w));
         private ItemKey Key(ItemKey v) => new((EItemType)I((int)v.Type), I(v.Id));
-        private ItemStack Stack(ItemStack v) => new(Key(v.Key), I(v.Quantity));
-        private RecipeInputRate InputRate(RecipeInputRate rate) => new(I(rate.PerUnits), B(rate.ByOutput));
+        // В новом формате 0 означает свободную линию. Неизвестный ID остаётся у простаивающей линии.
+        private int LineRecipeId(int current)
+        {
+            int id = _version >= ThinkerConsts.RecipeIdFormat ? I(current) : ReadLegacyRecipeId();
+            if (id < 0) throw new InvalidDataException($"Некорректный ID рецепта {id}");
+            if (Reading && id != 0 && !CATALOG.RecipesById.ContainsKey(id) && _missingRecipes.Add(id))
+                UnityEngine.Debug.LogWarning($"В каталоге нет рецепта {id}. Линии с этим заданием приостановлены.");
+            return id;
+        }
+
+        // В форматах 1–10 за ID записывалось полное описание. Читаем поля для выравнивания потока.
+        private int ReadLegacyRecipeId()
+        {
+            if (!_reader.ReadBoolean()) return 0;
+            Text(null); // Ключ.
+            _reader.ReadInt32(); // Фракция.
+            int id = _reader.ReadInt32();
+            Text(null); // Название.
+            Text(null); // Описание.
+            _reader.ReadInt32(); // Тип.
+            _reader.ReadInt32(); // Длительность.
+            SkipStacks();
+            SkipStacks();
+            if (_version >= ThinkerConsts.RecipeRateFormat && _reader.ReadBoolean())
+            {
+                int count = Count(0);
+                for (int i = 0; i < count; i++)
+                {
+                    _reader.ReadInt32();
+                    _reader.ReadBoolean();
+                }
+            }
+            return id;
+        }
+
+        // Старые входы и выходы пропускаем без создания массивов и объектов рецептов.
+        private void SkipStacks()
+        {
+            if (!_reader.ReadBoolean()) return;
+            int count = Count(0);
+            for (int i = 0; i < count; i++)
+            {
+                Key(default);
+                _reader.ReadInt32();
+            }
+        }
 
         // В форматах 3–6 хранился только ассортимент. Для них оставляем прежний открытый рынок.
         private StationTradeSettings TradeSettings(StationTradeSettings settings)
@@ -319,8 +365,6 @@ namespace _Project.Scripts.Core
             if (Reading) s.Storage = new StationStorage();
             if (LegacyStation) UpgradeStation(ref s);
             else Hold(s.Storage);
-            if (Reading && !StationFactory.TryConfigure(ref s, s.Modules))
-                throw new InvalidDataException("Недопустимая комплектация станции");
             if (!LegacyStation)
             {
                 int count = Count(s.Storage.Shares.Count);
@@ -335,10 +379,13 @@ namespace _Project.Scripts.Core
                         group.Add(key, D(0));
                     }
                     foreach (var group in shares)
-                        if (!s.Storage.SetShares(group.Key, group.Value)) throw new InvalidDataException("Доли склада");
+                        if (!s.Storage.RestoreShares(group.Value)) throw new InvalidDataException("Доли склада");
                 }
                 else foreach (var pair in s.Storage.Shares) { Key(pair.Key); D(pair.Value); }
             }
+            // Применяем прежние доли к актуальному ассортименту, как при смене задания.
+            if (Reading && !StationFactory.TryConfigure(ref s, s.Modules))
+                throw new InvalidDataException("Недопустимая комплектация станции");
             return s;
         }
 
@@ -357,9 +404,9 @@ namespace _Project.Scripts.Core
                     }
                     module.State = null;
                 }
-                if (module.Data is IndustryModuleData line && line.Recipe?.Type == ERecipeType.Extraction)
+                if (module.Data is IndustryModuleData line && line.Recipe is { Type: ERecipeType.Extraction } recipe)
                 {
-                    line.MiningCategory = StationStorage.Category(line.Recipe.Outputs[0].Key);
+                    line.MiningCategory = StationStorage.Category(recipe.Outputs[0].Key);
                     categories.Add(line.MiningCategory.Value);
                 }
             }
@@ -433,17 +480,12 @@ namespace _Project.Scripts.Core
                             StockTargetPercent = TradeTargets(trade?.StockTargetPercent) };
                         break;
                     case EStationModuleType.Industry:
-                        var r = (source?.Data as IndustryModuleData)?.Recipe;
                         var line = source?.Data as IndustryModuleData;
-                        definition = new IndustryModuleData {
-                            MiningCategory = !LegacyStation && B(line?.MiningCategory != null) ? (ECargoType)I((int)(line?.MiningCategory ?? default)) : null,
-                            Recipe = !B(r != null) ? null : new Recipe
+                        definition = new IndustryModuleData
                         {
-                            Key = Text(r?.Key), FactionId = I(r?.FactionId ?? 0), Id = I(r?.Id ?? 0),
-                            Name = Text(r?.Name), Description = Text(r?.Description), Type = (ERecipeType)I((int)(r?.Type ?? default)),
-                            CycleTurns = I(r?.CycleTurns ?? 0), Inputs = Sequence(r?.Inputs, Stack), Outputs = Sequence(r?.Outputs, Stack),
-                            InputRates = _version >= ThinkerConsts.RecipeRateFormat ? Sequence(r?.InputRates, InputRate) : null
-                        }};
+                            MiningCategory = !LegacyStation && B(line?.MiningCategory != null) ? (ECargoType)I((int)(line?.MiningCategory ?? default)) : null,
+                            RecipeId = LineRecipeId(line?.RecipeId ?? 0)
+                        };
                         break;
                     default: throw new InvalidDataException(type.ToString());
                 }

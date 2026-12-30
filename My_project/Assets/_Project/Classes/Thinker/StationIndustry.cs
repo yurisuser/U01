@@ -57,7 +57,7 @@ namespace _Project.Scripts.Thinker
                 if (station.Storage.CapacityFor(StationStorage.Category(input.Key)) == 0) return false;
             if (!Deposit(system, station, depositId, key.Id).HasValue) return false;
             var state = (IndustryModuleState)module.State;
-            if (SameRecipe(data.Recipe, recipe) && state.DepositId == depositId) return true;
+            if (data.RecipeId == recipe.Id && state.DepositId == depositId) return true;
             // Только игрок может сменить уже назначенный ресурс линии.
             if (data.Recipe != null && station.Owner?.FractionType != EFractionTypes.Player) return false;
             Assign(station, module, recipe, key.Id, depositId);
@@ -70,7 +70,7 @@ namespace _Project.Scripts.Thinker
             if (module.Data is not IndustryModuleData data || !Valid(recipe) ||
                 recipe.Type == ERecipeType.Extraction || data.MiningCategory.HasValue) return false;
             if (!Compatible(data.Recipe, recipe)) return false;
-            if (!SameRecipe(data.Recipe, recipe)) Assign(station, module, recipe, 0, 0);
+            if (data.RecipeId != recipe.Id) Assign(station, module, recipe, 0, 0);
             return true;
         }
 
@@ -89,13 +89,11 @@ namespace _Project.Scripts.Thinker
                 current.Outputs[0].Key.Equals(next.Outputs[0].Key);
         }
 
-        // После загрузки у того же рецепта каталога другой экземпляр.
-        private static bool SameRecipe(Recipe current, Recipe next) =>
-            current == next || (current != null && current.Id > 0 && current.Id == next.Id && current.FactionId == next.FactionId);
-
         private static bool Valid(Recipe recipe)
         {
-            if (recipe == null || recipe.Type == ERecipeType.None || recipe.CycleTurns <= 0 ||
+            // Допускаем только описание из действующего каталога.
+            if (recipe == null || !CATALOG.RecipesById.TryGetValue(recipe.Id, out var current) ||
+                !ReferenceEquals(current, recipe) || recipe.Type == ERecipeType.None || recipe.CycleTurns <= 0 ||
                 recipe.Outputs == null || recipe.Outputs.Length == 0) return false;
             foreach (var item in recipe.Inputs ?? Array.Empty<ItemStack>())
                 if (item.Key.IsEmpty || item.Quantity <= 0) return false;
@@ -112,7 +110,7 @@ namespace _Project.Scripts.Thinker
 
         private static void Assign(in Station station, StationModule module, Recipe recipe, int resource, int deposit)
         {
-            ((IndustryModuleData)module.Data).Recipe = recipe;
+            ((IndustryModuleData)module.Data).RecipeId = recipe.Id;
             var state = (IndustryModuleState)module.State;
             state.ResourceId = resource;
             state.DepositId = deposit;

@@ -18,11 +18,10 @@ namespace _Project.Scripts.Thinker
                 if (station.Modules == null) continue;
                 foreach (var module in station.Modules)
                 {
-                    if (module?.Data is not IndustryModuleData data || data.Recipe == null) continue;
+                    if (module?.Data is not IndustryModuleData data || data.Recipe is not { } recipe) continue;
                     var state = (IndustryModuleState)module.State;
                     if (turn <= state.LastProductionTurn) continue;
                     state.LastProductionTurn = turn;
-                    var recipe = data.Recipe;
                     if (recipe.Type == ERecipeType.Extraction)
                     {
                         var deposit = StationIndustry.Deposit(system, station, state.DepositId, state.ResourceId);
@@ -120,7 +119,8 @@ namespace _Project.Scripts.Thinker
                 if (storage.GetAmount(input.Key) < Quantity(inputs, input.Key)) return false;
 
             if (state.ProductionProgressTurns < cycleTurns) state.ProductionProgressTurns++;
-            if (state.ProductionProgressTurns != cycleTurns) return false;
+            // После сокращения цикла накопленных ходов уже может хватить на одну партию.
+            if (state.ProductionProgressTurns < cycleTurns) return false;
 
             foreach (var output in outputs)
             {

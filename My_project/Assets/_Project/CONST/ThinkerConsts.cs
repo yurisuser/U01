@@ -21,7 +21,8 @@ namespace _Project.Scripts.Const
         public const int FreeTradeFormat = 8; // Центр и радиус торговли, последние известные заявки.
         public const int RecipeRateFormat = 9; // Нормы входных товаров и объёмы завершённых циклов.
         public const int UnrestrictedMiningFormat = 10; // Фракция больше не хранит порог добычи.
-        public const int SaveFormat = UnrestrictedMiningFormat;
+        public const int RecipeIdFormat = 11; // Линия хранит только ID рецепта из каталога.
+        public const int SaveFormat = RecipeIdFormat;
         public const int SaveCollectionLimit = 10000000;
     }
 }

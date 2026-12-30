@@ -55,10 +55,10 @@ namespace _Project.Scripts.Stations
                     _capacity[(int)store.Category] = checked(_capacity[(int)store.Category] + store.Capacity);
                     Capacity = checked(Capacity + store.Capacity);
                 }
-                if (module.Data is IndustryModuleData industry && industry.Recipe != null)
+                if (module.Data is IndustryModuleData industry && industry.Recipe is { } recipe)
                 {
-                    AddGoods(goods, industry.Recipe.Inputs);
-                    AddGoods(goods, industry.Recipe.Outputs);
+                    AddGoods(goods, recipe.Inputs);
+                    AddGoods(goods, recipe.Outputs);
                 }
                 if (module.Data is TradeModuleData trade)
                     foreach (var key in trade.Settings.Resale) if (!key.IsEmpty) goods.Add(key);
@@ -99,20 +99,39 @@ namespace _Project.Scripts.Stations
                 if (!stack.Key.IsEmpty && stack.Quantity > 0) goods.Add(stack.Key);
         }
 
+        // Для каждой категории сумма долей равна единице с учётом погрешности округления.
+        private static bool ValidShares(IReadOnlyDictionary<ItemKey, double> shares, out double sum)
+        {
+            sum = 0;
+            if (shares == null || shares.Count == 0) return false;
+            foreach (var pair in shares)
+            {
+                if (pair.Key.IsEmpty || !(pair.Value >= 0 && pair.Value <= 1)) return false;
+                sum += pair.Value;
+            }
+            return Math.Abs(sum - 1) <= StationConsts.ShareSumTolerance;
+        }
+
+        // При загрузке набор товаров мог измениться. Configure сохранит пропорции оставшихся товаров.
+        internal bool RestoreShares(IReadOnlyDictionary<ItemKey, double> shares)
+        {
+            if (!ValidShares(shares, out _)) return false;
+            foreach (var pair in shares) _shares.Add(pair.Key, pair.Value);
+            return true;
+        }
+
         // При ручной настройке все доли одной категории подтверждаются вместе.
         internal bool SetShares(ECargoType category, IReadOnlyDictionary<ItemKey, double> shares)
         {
-            if (shares == null || shares.Count == 0) return false;
+            if (!ValidShares(shares, out double sum)) return false;
             int count = 0;
-            double sum = 0;
             foreach (var pair in _shares)
             {
                 if (Category(pair.Key) != category) continue;
-                if (!shares.TryGetValue(pair.Key, out double part) || !(part >= 0 && part <= 1)) return false;
-                sum += part;
+                if (!shares.ContainsKey(pair.Key)) return false;
                 count++;
             }
-            if (count != shares.Count || Math.Abs(sum - 1) > StationConsts.ShareSumTolerance) return false;
+            if (count != shares.Count) return false;
             foreach (var pair in shares) _shares[pair.Key] = pair.Value / sum;
             Allocate(category);
             return true;

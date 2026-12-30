@@ -178,9 +178,9 @@ namespace _Project.Scripts.Thinker
             bool consumed = false, produced = false;
             foreach (var module in station.Modules)
             {
-                if (module?.Data is not IndustryModuleData line || line.Recipe == null) continue;
-                consumed |= Contains(line.Recipe.Inputs, key);
-                produced |= Contains(line.Recipe.Outputs, key);
+                if (module?.Data is not IndustryModuleData line || line.Recipe is not { } recipe) continue;
+                consumed |= Contains(recipe.Inputs, key);
+                produced |= Contains(recipe.Outputs, key);
                 if (consumed && produced) break;
             }
             return (consumed, produced);

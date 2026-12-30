@@ -32,9 +32,26 @@ namespace _Project.Scripts.Editor
         internal static ItemKey Ceramic => Goods("ceramics");
         private static ItemKey Other => Goods("inorganic_carbon");
 
+        // Тестовые рецепты существуют только в локальном каталоге этой проверки.
+        private static Dictionary<int, Recipe> _index;
+
+        private static Recipe TestRecipe(Recipe recipe)
+        {
+            recipe.Id = checked(_index.Keys.Max() + 1);
+            _index.Add(recipe.Id, recipe);
+            return recipe;
+        }
+
         public static void Run()
         {
             CatalogPreloader.PreloadAll(forceReload: true);
+            _index = CATALOG.Recipes.ToDictionary(r => r.Id);
+            try { CATALOG.WithRecipeIndexForVerification(_index, VerifyStations); }
+            finally { _index = null; }
+        }
+
+        private static void VerifyStations()
+        {
             VerifyProductionCatalog();
             VerifyJumpFuelBatch();
             VerifyFrame();
@@ -74,6 +91,8 @@ namespace _Project.Scripts.Editor
             VerifySharedMine(iceFirst: true);
             VerifyMiningAccess();
             VerifyChain();
+            VerifyLegacyRecipes();
+            VerifyRecipeArchive();
             UnityEngine.Debug.Log("STATION_VERIFICATION_PASS");
         }
 
@@ -399,12 +418,12 @@ namespace _Project.Scripts.Editor
                 "Транспорт направлен к закрытому продавцу");
         }
 
-        private static Recipe BatchRecipe(int turns) => new()
+        private static Recipe BatchRecipe(int turns) => TestRecipe(new Recipe
         {
             Type = ERecipeType.Manufacturing, CycleTurns = turns,
             Inputs = new[] { new ItemStack(Ore, BatchOre), new ItemStack(Ice, BatchIce) },
             Outputs = new[] { new ItemStack(Ceramic, 1) }
-        };
+        });
 
         // Фабрика сама не добывает ни минералы, ни лёд. На входе одновременно есть дефицит и избыток.
         private static void VerifyRawMaterialTrade(bool player)
@@ -446,8 +465,8 @@ namespace _Project.Scripts.Editor
                 "После поставки минералов и вывоза льда остались прежние заявки");
 
             // При смене рецепта минералы остаются на складе, но больше не участвуют в торговле этой линии.
-            var replacement = new Recipe { Type = ERecipeType.Manufacturing, CycleTurns = ShortCycle,
-                Inputs = new[] { new ItemStack(Ice, 1) }, Outputs = new[] { new ItemStack(Ceramic, 1) } };
+            var replacement = TestRecipe(new Recipe { Type = ERecipeType.Manufacturing, CycleTurns = ShortCycle,
+                Inputs = new[] { new ItemStack(Ice, 1) }, Outputs = new[] { new ItemStack(Ceramic, 1) } });
             Check(StationIndustry.TryAssignRecipe(station, LineSlot(station), replacement), "Замена рецепта фабрики");
             StationTradePlanner.Refresh(system);
             Check(!market.OrdersSell.ContainsKey(Ore) && !market.OrdersBuy.ContainsKey(Ore) &&
@@ -665,10 +684,10 @@ namespace _Project.Scripts.Editor
 
         private static void SetProductionChain(Station station)
         {
-            var first = new Recipe { Type = ERecipeType.Manufacturing, CycleTurns = ShortCycle,
-                Inputs = new[] { new ItemStack(Ore, 1) }, Outputs = new[] { new ItemStack(Other, 1) } };
-            var second = new Recipe { Type = ERecipeType.Manufacturing, CycleTurns = ShortCycle,
-                Inputs = new[] { new ItemStack(Other, 1) }, Outputs = new[] { new ItemStack(Ceramic, 1) } };
+            var first = TestRecipe(new Recipe { Type = ERecipeType.Manufacturing, CycleTurns = ShortCycle,
+                Inputs = new[] { new ItemStack(Ore, 1) }, Outputs = new[] { new ItemStack(Other, 1) } });
+            var second = TestRecipe(new Recipe { Type = ERecipeType.Manufacturing, CycleTurns = ShortCycle,
+                Inputs = new[] { new ItemStack(Other, 1) }, Outputs = new[] { new ItemStack(Ceramic, 1) } });
             Check(StationIndustry.TryAssignRecipe(station, LineSlot(station), first) &&
                 StationIndustry.TryAssignRecipe(station, Array.FindLastIndex(station.Modules, m => m.Data is IndustryModuleData), second) &&
                 station.Storage.Limit(Other) == TradeLimit, "Лимит промежуточного товара");
@@ -868,8 +887,8 @@ namespace _Project.Scripts.Editor
             parts.Add(Module(EStationModuleType.Industry));
             Check(TryRefit(ref system, 1, parts.ToArray()), "Изменение комплектации до разгрузки");
             var home = system.Stations[1];
-            var recipe = new Recipe { Type = ERecipeType.Manufacturing, CycleTurns = ShortCycle,
-                Inputs = new[] { new ItemStack(Other, ReturnInput) }, Outputs = new[] { new ItemStack(Ceramic, 1) } };
+            var recipe = TestRecipe(new Recipe { Type = ERecipeType.Manufacturing, CycleTurns = ShortCycle,
+                Inputs = new[] { new ItemStack(Other, ReturnInput) }, Outputs = new[] { new ItemStack(Ceramic, 1) } });
             Check(StationIndustry.TryAssignRecipe(home, LineSlot(home), recipe), "Настройка расхода сырья");
             while (world.Turn < VerificationConsts.DeliveryTurn - 1) world = ThinkerVerification.Step(world, local: 0);
             long money = home.Owner.Money;
@@ -1063,8 +1082,8 @@ namespace _Project.Scripts.Editor
             var station = Port(1, true, Module(EStationModuleType.Industry), Store(ECargoType.Solid, FactoryCapacity));
             var system = new StarSys { Stations = new[] { station } };
             int slot = LineSlot(station);
-            var recipe = new Recipe { Type = ERecipeType.Manufacturing, CycleTurns = FactoryCycle,
-                Inputs = new[] { new ItemStack(Ore, FactoryInput) }, Outputs = new[] { new ItemStack(Ceramic, FactoryOutput) } };
+            var recipe = TestRecipe(new Recipe { Type = ERecipeType.Manufacturing, CycleTurns = FactoryCycle,
+                Inputs = new[] { new ItemStack(Ore, FactoryInput) }, Outputs = new[] { new ItemStack(Ceramic, FactoryOutput) } });
             Check(StationIndustry.TryAssignRecipe(station, slot, recipe), "Рецепт керамики");
             station.Cargo.Add(Ore, FactoryOre);
             station.Cargo.Add(Other, FactoryOther);
@@ -1083,9 +1102,9 @@ namespace _Project.Scripts.Editor
 
             // Списание твёрдого сырья не освобождает место для жидкой продукции.
             var liquid = Goods("industrial_chemicals");
-            var mixed = new Recipe { Type = ERecipeType.Chemistry, CycleTurns = 1,
+            var mixed = TestRecipe(new Recipe { Type = ERecipeType.Chemistry, CycleTurns = 1,
                 Inputs = new[] { new ItemStack(Ore, FactoryInput) },
-                Outputs = new[] { new ItemStack(Ceramic, MixedOutput), new ItemStack(liquid, MixedOutput) } };
+                Outputs = new[] { new ItemStack(Ceramic, MixedOutput), new ItemStack(liquid, MixedOutput) } });
             Check(StationIndustry.TryAssignRecipe(station, slot, mixed), "Смешанная партия");
             StationTickService.TickTurn(system, ++turn);
             Check(station.Cargo.GetAmount(Ore) == 160 && station.Cargo.GetAmount(Ceramic) == 100,
@@ -1101,8 +1120,8 @@ namespace _Project.Scripts.Editor
             var station = Port(1, true, Module(EStationModuleType.Industry), Store(ECargoType.Solid, FactoryCapacity));
             var system = new StarSys { Stations = new[] { station } };
             int slot = LineSlot(station);
-            var recipe = new Recipe { Type = ERecipeType.Manufacturing, CycleTurns = FactoryCycle,
-                Inputs = new[] { new ItemStack(Ore, FactoryInput) }, Outputs = new[] { new ItemStack(Ceramic, FactoryOutput) } };
+            var recipe = TestRecipe(new Recipe { Type = ERecipeType.Manufacturing, CycleTurns = FactoryCycle,
+                Inputs = new[] { new ItemStack(Ore, FactoryInput) }, Outputs = new[] { new ItemStack(Ceramic, FactoryOutput) } });
             Check(StationIndustry.TryAssignRecipe(station, slot, recipe), "Настройка лимита выпуска");
 
             void Limit(int quantity)
@@ -1167,8 +1186,8 @@ namespace _Project.Scripts.Editor
                 PlanetSysArr = new[] { new PlanetSys { Planet = new Planet { ResourceDeposits = new[]
                     { new ResourceDeposit { ResourceId = Ore.Id, DepositId = OreDeposit, ResourcePurity = MinePurity } } } } }
             };
-            var recipe = new Recipe { Type = ERecipeType.Extraction, CycleTurns = 1,
-                Outputs = new[] { new ItemStack(Ore, MineOutput) } };
+            var recipe = TestRecipe(new Recipe { Type = ERecipeType.Extraction, CycleTurns = 1,
+                Outputs = new[] { new ItemStack(Ore, MineOutput) } });
             Check(StationIndustry.TryBind(system, 0, 0), "Орбита для добычи");
             var station = system.Stations[0];
             for (int i = 0; i < station.Modules.Length; i++)
@@ -1201,10 +1220,10 @@ namespace _Project.Scripts.Editor
             int first = LineSlot(station);
             int last = Array.FindLastIndex(station.Modules, m => m.Data is IndustryModuleData);
             int oreSlot = iceFirst ? last : first, iceSlot = iceFirst ? first : last;
-            var ore = new Recipe { Type = ERecipeType.Extraction, CycleTurns = ShortCycle,
-                Outputs = new[] { new ItemStack(Ore, MineOutput) } };
-            var ice = new Recipe { Type = ERecipeType.Extraction, CycleTurns = ShortCycle,
-                Outputs = new[] { new ItemStack(Ice, MineOutput) } };
+            var ore = TestRecipe(new Recipe { Type = ERecipeType.Extraction, CycleTurns = ShortCycle,
+                Outputs = new[] { new ItemStack(Ore, MineOutput) } });
+            var ice = TestRecipe(new Recipe { Type = ERecipeType.Extraction, CycleTurns = ShortCycle,
+                Outputs = new[] { new ItemStack(Ice, MineOutput) } });
             Check(StationIndustry.TryBind(system, 0, 0) &&
                 StationIndustry.TryAssignMine(system, 0, oreSlot, ore, OreDeposit) &&
                 StationIndustry.TryAssignMine(system, 0, iceSlot, ice, IceDeposit) &&
@@ -1356,10 +1375,83 @@ namespace _Project.Scripts.Editor
             destination.Cargo.Add(key, amount);
         }
 
+        // Настоящий файл формата 10 содержит две шахты и фабрику на четвёртом ходу.
+        private static void VerifyLegacyRecipes()
+        {
+            var state = new GameStateService();
+            using var calc = new TurnCalculation();
+            var controller = new TurnController(state, calc);
+            using var file = File.OpenRead(Path.Combine(UnityEngine.Application.dataPath,
+                VerificationConsts.SaveFixtures, "StationV10.bytes"));
+            controller.Load(file);
+            var system = state.Current.Systems[0];
+            var ports = system.Stations;
+            bool Uses(int station, string key)
+            {
+                var data = (IndustryModuleData)ports[station].Modules[LineSlot(ports[station])].Data;
+                var recipe = CATALOG.Recipes.Single(r => r.Key == key);
+                return data.RecipeId == recipe.Id && ReferenceEquals(data.Recipe, recipe);
+            }
+            Check(file.Position == file.Length && Uses(PlanetStation, "extract_minerals") &&
+                Uses(MoonStation, "extract_ice") && Uses(Factory, "manufacture_ceramics"),
+                "Старые линии не привязаны к каталогу");
+            int turn = state.CurrentTurnNumber;
+            Advance(system, ref turn, MineTestTurns - turn);
+            Check(ports[PlanetStation].Cargo.GetAmount(Ore) == InitialOreYield &&
+                ports[MoonStation].Cargo.GetAmount(Ice) == InitialIceYield, "Потерян прогресс добычи из формата 10");
+        }
+
+        // Между записью и чтением меняем вход, длительность и выход в отдельном проверочном каталоге.
+        private static void VerifyRecipeArchive()
+        {
+            var original = BatchRecipe(BatchTurns);
+            original.Description = "recipe_description_must_stay_in_catalog";
+            var station = Port(1, true, Module(EStationModuleType.Industry), Module(Storage));
+            int slot = LineSlot(station);
+            Check(StationIndustry.TryAssignRecipe(station, slot, original), "Подготовка смены каталога");
+            station.Cargo.Add(Ore, BatchOre);
+            station.Cargo.Add(Ice, BatchIce);
+            var system = new StarSys { Stations = new[] { station } };
+            int turn = 0;
+            Advance(system, ref turn, TurnsBeforeInterruption);
+            var world = new WorldSnapshot { Systems = new[] { system }, Turn = turn };
+            var updated = new Recipe { Id = original.Id, Type = original.Type, CycleTurns = ShortCycle,
+                Inputs = new[] { new ItemStack(Other, FactoryInput) }, Outputs = new[] { new ItemStack(Ceramic, FactoryOutput) } };
+            var loaded = Reload(world, stream =>
+            {
+                Check(!System.Text.Encoding.UTF8.GetString(stream.ToArray()).Contains(original.Description),
+                    "В файл попало описание рецепта");
+                _index[original.Id] = updated;
+            });
+            system = loaded.Systems[0];
+            station = system.Stations[0];
+            var data = (IndustryModuleData)station.Modules[slot].Data;
+            Check(ReferenceEquals(data.Recipe, updated) && data.RecipeId == original.Id &&
+                Line(station, slot).ProductionProgressTurns == TurnsBeforeInterruption &&
+                station.Storage.Limit(Other) < station.Storage.CapacityFor(ECargoType.Solid),
+                "При изменении рецепта потеряны назначение, прогресс или место для нового сырья");
+            Advance(system, ref turn, 1);
+            Check(station.Cargo.GetAmount(Ceramic) == 0, "Выпуск без нового сырья");
+            station.Cargo.Add(Other, FactoryInput);
+            Advance(system, ref turn, 1);
+            Check(station.Cargo.GetAmount(Ceramic) == FactoryOutput && station.Cargo.GetAmount(Other) == 0 &&
+                station.Cargo.GetAmount(Ore) == BatchOre && station.Cargo.GetAmount(Ice) == BatchIce,
+                "Сокращённый цикл не завершён или потеряно прежнее сырьё");
+
+            station.Cargo.Add(Other, FactoryInput);
+            loaded.Turn = turn;
+            var missing = Reload(loaded, _ => _index.Remove(updated.Id)).Systems[0];
+            Advance(missing, ref turn, 1);
+            var idle = missing.Stations[0];
+            var line = (IndustryModuleData)idle.Modules[slot].Data;
+            Check(line.RecipeId == updated.Id && line.Recipe == null && idle.Cargo.GetAmount(Other) == FactoryInput &&
+                idle.Cargo.GetAmount(Ceramic) == FactoryOutput, "Неизвестный рецепт заменён или списал материалы");
+        }
+
         private static StarSys Reload(StarSys system, int turn) =>
             Reload(new WorldSnapshot { Systems = new[] { system }, Turn = turn }).Systems[0];
 
-        internal static WorldSnapshot Reload(WorldSnapshot world)
+        internal static WorldSnapshot Reload(WorldSnapshot world, Action<MemoryStream> beforeLoad = null)
         {
             using var calc = new TurnCalculation(patrolOnly: true);
             var state = new GameStateService();
@@ -1368,6 +1460,7 @@ namespace _Project.Scripts.Editor
                 "Нет готового следующего хода");
             using var stream = new MemoryStream();
             controller.Save(stream);
+            beforeLoad?.Invoke(stream);
             stream.Position = 0;
             controller.Load(stream);
             return state.Current;

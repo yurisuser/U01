@@ -71,7 +71,7 @@ namespace _Project.Scripts.Stations
                 route.Site != EProductionSite.Factory)
                 throw new ArgumentException("Для линии нужен заводской рецепт.", nameof(recipeId));
             var module = Module(EStationModuleType.Industry);
-            ((IndustryModuleData)module.Data).Recipe = CATALOG.RecipesById[recipeId];
+            ((IndustryModuleData)module.Data).RecipeId = recipeId;
             return module;
         }
 
