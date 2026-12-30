@@ -42,9 +42,10 @@ namespace _Project.Scripts.Editor
 
                 Debug.Log($"ECON_MAP sample={sample} systems={galaxy.Length} stations={stations.Length} " +
                     $"turns={VerificationConsts.EconomyProductionTurns} resources={string.Join(",", resources)}");
-                ReportRoutes(galaxy, sample);
+                var routes = Enumerable.Range(0, galaxy.Length).Select(i => Neighbours(galaxy, i).ToArray()).ToArray();
+                ReportRoutes(galaxy, routes, sample);
                 ReportMiningCapacity(galaxy, sample);
-                ReportSources(galaxy, sample);
+                ReportSources(galaxy, routes, sample);
                 foreach (var faction in FractionService.GetAll())
                 {
                     var territory = galaxy.Where(s => s.OwnerFrac?.Id == faction.Id).ToArray();
@@ -117,7 +118,7 @@ namespace _Project.Scripts.Editor
 
         // Потенциал территории до выбора первых ресурсов генератором. Для одной орбиты допускается
         // одна станция с несколькими модулями. Координаты нужны для проверки совмещения линий.
-        private static void ReportSources(StarSys[] galaxy, int sample)
+        private static void ReportSources(StarSys[] galaxy, int[][] links, int sample)
         {
             var recipes = CATALOG.Recipes.Where(r => r.Type == ERecipeType.Extraction &&
                     CATALOG.ProductionByRecipeId[r.Id].Site == EProductionSite.OrbitalMine)
@@ -138,36 +139,61 @@ namespace _Project.Scripts.Editor
                     }
                 }
 
+                // Места на орбитах звезды считаем отдельно от станций над планетами и лунами.
+                var occupied = new HashSet<int>();
+                int bodies = 0, inhabited = 0;
                 for (int i = 0; i < (system.PlanetSysArr?.Length ?? 0); i++)
                 {
                     var body = system.PlanetSysArr[i];
+                    occupied.Add(body.OrbitIndex);
+                    bodies += 1 + (body.Moons?.Length ?? 0);
                     if (!body.Planet.isHome) Measure(i, null, body.Planet.ResourceDeposits);
+                    else inhabited++;
                     for (int j = 0; j < (body.Moons?.Length ?? 0); j++)
+                    {
                         if (!body.Moons[j].isHome) Measure(i, j, body.Moons[j].ResourceDeposits);
+                        else inhabited++;
+                    }
                 }
+                int free = 0;
+                for (int orbit = StationConsts.MinimumOrbit; orbit <= StarSysemConstants.OrbitSlots; orbit++)
+                    if (!occupied.Contains(orbit)) free++;
+                int unbound = system.Stations?.Count(s => !s.PlanetIndex.HasValue) ?? 0;
+                // Пишем все расстояния для сравнения радиусов на одной карте. Список рынков
+                // для контрольной проверки по-прежнему ограничен текущим радиусом игры.
+                var distances = Distances(links, new[] { index });
+                var systems = Enumerable.Range(0, galaxy.Length);
+                var markets = systems.Where(i => distances[i] <= IndustryTradeConstants.MaxTradeRadius)
+                    .SelectMany(i => galaxy[i].Stations ?? Array.Empty<Station>())
+                    .Where(p => p.Owner?.FractionType == EFractionTypes.Regular && StationTradePlanner.MarketFor(p) != null)
+                    .Select(p => p.Owner.Id).Distinct();
+                var routes = systems.Where(i => distances[i] != int.MaxValue &&
+                        galaxy[i].OwnerFrac?.FractionType == EFractionTypes.Regular)
+                    .Select(i => $"{i}:{distances[i]}");
                 Debug.Log($"ECON_SITE sample={sample} id={system.OwnerFrac.Id} system={index} " +
-                    $"markets={string.Join(",", NearbyMarkets(galaxy, index))} sites={string.Join(",", sites)}");
+                    $"sector={system.ConstellationId} home={system.isHome} bodies={bodies} inhabited={inhabited} " +
+                    $"orbits={free} unbound={unbound} near={string.Join(",", routes)} " +
+                    $"markets={string.Join(",", markets)} sites={string.Join(",", sites)}");
             }
         }
 
-        // Рынок должен быть достижим от самой шахты, в том числе через нейтральные системы.
-        private static IEnumerable<int> NearbyMarkets(StarSys[] galaxy, int start)
+        // Кратчайшие пути от одной шахты или группы рынков, в том числе через нейтральные системы.
+        private static int[] Distances(int[][] links, IEnumerable<int> starts)
         {
-            var visited = new HashSet<int> { start };
-            var pending = new Queue<(int index, int jumps)>();
-            pending.Enqueue((start, 0));
-            var owners = new HashSet<int>();
+            var distances = Enumerable.Repeat(int.MaxValue, links.Length).ToArray();
+            var pending = new Queue<int>(starts);
+            foreach (int i in pending) distances[i] = 0;
             while (pending.Count != 0)
             {
-                var (index, jumps) = pending.Dequeue();
-                foreach (var port in galaxy[index].Stations ?? Array.Empty<Station>())
-                    if (port.Owner?.FractionType == EFractionTypes.Regular &&
-                        StationTradePlanner.MarketFor(port) != null && owners.Add(port.Owner.Id))
-                        yield return port.Owner.Id;
-                if (jumps >= IndustryTradeConstants.MaxTradeRadius) continue;
-                foreach (int next in Neighbours(galaxy, index))
-                    if (visited.Add(next)) pending.Enqueue((next, jumps + 1));
+                int current = pending.Dequeue();
+                foreach (int next in links[current])
+                {
+                    if (distances[next] != int.MaxValue) continue;
+                    distances[next] = distances[current] + 1;
+                    pending.Enqueue(next);
+                }
             }
+            return distances;
         }
 
         // Для входа и выхода нужны обе точки перехода, как при расчёте рейса.
@@ -180,7 +206,7 @@ namespace _Project.Scripts.Editor
         }
 
         // Нижняя граница дальности между рынками двух государств. Видимость цен и спрос не предполагаются.
-        private static void ReportRoutes(StarSys[] galaxy, int sample)
+        private static void ReportRoutes(StarSys[] galaxy, int[][] links, int sample)
         {
             var ports = new Dictionary<int, HashSet<int>>();
             for (int i = 0; i < galaxy.Length; i++)
@@ -195,19 +221,7 @@ namespace _Project.Scripts.Editor
 
             foreach (var origin in ports)
             {
-                var distance = Enumerable.Repeat(int.MaxValue, galaxy.Length).ToArray();
-                var queue = new Queue<int>(origin.Value);
-                foreach (int i in origin.Value) distance[i] = 0;
-                while (queue.Count > 0)
-                {
-                    int current = queue.Dequeue();
-                    foreach (int next in Neighbours(galaxy, current))
-                    {
-                        if (distance[next] != int.MaxValue) continue;
-                        distance[next] = distance[current] + 1;
-                        queue.Enqueue(next);
-                    }
-                }
+                var distance = Distances(links, origin.Value);
                 foreach (var destination in ports)
                 {
                     if (destination.Key <= origin.Key) continue;
