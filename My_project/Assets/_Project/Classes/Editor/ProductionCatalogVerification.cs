@@ -365,19 +365,26 @@ namespace _Project.Scripts.Editor
                 lines += plant.Length;
             }
 
-            // При потере любой одной станции должна оставаться другая с тем же направлением.
+            // Если все заводы окажутся в одной системе, их суммарной мощности всё равно хватит.
+            // Проверяем, что такое размещение не проходит проверку резервирования.
+            var oneSystem = new[] { FactoryLayout.SelectMany(system => system).ToArray() };
             foreach (var (id, work) in required)
             {
-                int sources = FactoryLayout.Sum(s => s.Count(plant => plant.Contains(id)));
+                int systems = CountSourceSystems(FactoryLayout, id);
                 int count = FactoryLayout.Sum(s => s.Sum(plant => plant.Count(recipe => recipe == id)));
                 long minimum = (work + IndustrySampleTurns - 1) / IndustrySampleTurns;
-                Check(sources >= MinimumSourceCount && count >= minimum,
-                    $"Рецепт {id}: {sources} заводов, {count} линий, требуется минимум {minimum} линий");
+                Check(systems >= MinimumSourceCount && count >= minimum,
+                    $"Рецепт {id}: систем {systems}, линий {count}, требуется минимум {MinimumSourceCount} систем и {minimum} линий");
+                Check(CountSourceSystems(oneSystem, id) == 1, $"Рецепт {id}: заводы одной системы посчитаны раздельно");
             }
             Check(lines == ExpectedFactoryLinesWithBackup, $"Изменилось число линий с резервом: {lines}");
             UnityEngine.Debug.Log($"INDUSTRY_LAYOUT systems={FactoryLayout.Length} factories={factories} " +
                 $"families={required.Count} lines={lines} maxSlots={maxSlots}");
         }
+
+        // Потеря системы сразу лишает покупателей всех расположенных в ней заводов.
+        private static int CountSourceSystems(int[][][] layout, int recipeId) =>
+            layout.Count(system => system.Any(plant => plant.Contains(recipeId)));
 
         // На одну линию можно назначать разные размеры одного изделия. Партия неделима.
         // Проверяем, что для контрольного заказа достижима нижняя граница по времени работы.
