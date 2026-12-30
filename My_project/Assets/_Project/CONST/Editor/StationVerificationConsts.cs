@@ -76,8 +76,8 @@ namespace _Project.Scripts.Const
         public const float SupplyTripWarpSpeed = 200f; // В отличие от транспорта для местных закупок у этого есть варп.
         public const int SupplyTripTurnLimit = 300; // Запас времени для полного рейса через пять переходов.
         public const int MinimumSupplyBatch = 2; // При трюме 10 проходят две единицы, при трюме 11 нужны три.
-        public const int FreighterHold = 1_104;
-        public const int FreighterMinimumBatch = 221;
+        public const int FreighterHold = 1_000; // Рабочая вместимость грузовика M с учётом оснащения.
+        public const int FreighterMinimumBatch = 200; // Ожидаемые 20 % проверяем независимо от настройки снабжения.
         public const int MetalOrderOutput = 990; // Выпуск по рецепту 105 для заказа на 12 кораблей.
 
         // Пустая фабрика с двумя поставщиками. Склад делится поровну между тремя товарами.
