@@ -128,7 +128,7 @@
         {"type": "GasGiant", "orbit": 12, "radius": 9, "angleDegrees": 163, "catalogName": true, "moons": [
           {"type": "Ice", "orbit": 3, "catalogName": true, "size": "Small", "deposits": [
             {"resource": "ice", "purity": 0.325, "availability": 0.11, "abundance": 0.36, "lines": 2},
-            {"resource": "hydrocarbon_ice", "purity": 0.25, "availability": 0.11, "abundance": 0.26, "lines": 1}
+            {"resource": "hydrocarbon_ice", "purity": 0.35, "availability": 0.11, "abundance": 0.26, "lines": 2}
           ]}
         ]}
       ],
@@ -150,7 +150,7 @@
         ]},
         {"type": "Frozen", "orbit": 14, "radius": 1.28, "angleDegrees": 214, "catalogName": true, "deposits": [
           {"resource": "ice", "purity": 0.275, "availability": 0.11, "abundance": 0.24, "lines": 2},
-          {"resource": "hydrocarbon_ice", "purity": 0.25, "availability": 0.11, "abundance": 0.2, "lines": 1}
+            {"resource": "hydrocarbon_ice", "purity": 0.35, "availability": 0.11, "abundance": 0.2, "lines": 2}
         ]}
       ],
       "stations": [

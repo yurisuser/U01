@@ -94,8 +94,8 @@ namespace _Project.Scripts.Editor
         public static void VerifyProductionReserve(StarSys[] galaxy, Dictionary<ItemKey, long> raw,
             Dictionary<ItemKey, long> mineInputs)
         {
-            var installed = galaxy.Where(s => s.OwnerFrac?.Id == FreeholdsId)
-                .SelectMany(s => s.Stations).SelectMany(s => s.Modules)
+            var stations = galaxy.Where(s => s.OwnerFrac?.Id == FreeholdsId).SelectMany(s => s.Stations).ToArray();
+            var installed = stations.SelectMany(s => s.Modules)
                 .Select(m => m.Data).OfType<IndustryModuleData>().Where(line => !line.MiningCategory.HasValue)
                 .GroupBy(line => CATALOG.ProductionByRecipeId[line.RecipeId].BaseRecipeId)
                 .ToDictionary(g => g.Key, g => g.Count());
@@ -131,18 +131,28 @@ namespace _Project.Scripts.Editor
                 Check(raw.TryGetValue(material, out long mined) && mined >= quantity,
                     $"Для выпуска резерва нужно {quantity} ед. {material}, добыча {mined}");
             ProductionCatalogVerification.VerifyFactoryCapacity(full.batches, FreeholdsFactoryLines, installed);
-            // Сопоставляем расчётный расход с заявками заводов до начала поставок.
-            var textile = StationVerification.Goods("textiles");
-            var consumers = galaxy.Where(s => s.OwnerFrac?.Id == FreeholdsId).SelectMany(s => s.Stations)
-                .Where(s => s.Modules.Any(m => m.Data is IndustryModuleData line &&
-                    line.Recipe != null && line.Recipe.Outputs.Any(o => o.Key == key))).ToArray();
-            Check(consumers.All(s => StationTradePlanner.MarketFor(s)?.OrdersBuy.ContainsKey(textile) == true),
-                "Завод композитов не запрашивает текстиль на старте");
-            Debug.Log($"SECTOR_TEXTILES demand={demand[textile]} buyers={consumers.Length} turns={IndustrySampleTurns}");
+            VerifyInputOrders(stations, demand);
             Debug.Log($"SECTOR_RESERVE raw={order.raw.Count} products={targets.Count} dock={demand.Count - targets.Count} " +
                 $"families={installed.Count} turns={IndustrySampleTurns} factoryTurns={full.factory}");
             Debug.Log($"SECTOR_COMPOSITES mines={mineInputs[key]} total={required} capacity={capacity} surplus={surplus} " +
                 $"turns={IndustrySampleTurns} raw={full.raw.Count} families={installed.Count}");
+        }
+
+        // Расход за период и наличие стартовых заявок проверяем раздельно. Несколько линий делят один склад.
+        private static void VerifyInputOrders(Station[] stations, IReadOnlyDictionary<ItemKey, long> demand)
+        {
+            foreach (var (name, expected, buyers) in FreeholdsFactoryInputs)
+            {
+                var item = StationVerification.Goods(name);
+                Check(demand.TryGetValue(item, out long units) && units == expected,
+                    $"Расход {name} за {IndustrySampleTurns} ходов составил {units}, ожидалось {expected}");
+                var consumers = stations.Where(s => s.Modules.Any(m => m.Data is IndustryModuleData line &&
+                    line.Recipe != null && line.Recipe.Inputs.Any(input => input.Key == item))).ToArray();
+                int orders = consumers.Count(s => StationTradePlanner.MarketFor(s)?.OrdersBuy.ContainsKey(item) == true);
+                Check(consumers.Length == buyers && orders == buyers,
+                    $"На старте {name} требуется {consumers.Length} заводам, заявок {orders}, ожидалось {buyers}");
+                Debug.Log($"SECTOR_INPUT item={name} demand={units} buyers={orders} turns={IndustrySampleTurns}");
+            }
         }
 
         // Заменяем один и тот же сектор на маленькой и большой исходной карте.

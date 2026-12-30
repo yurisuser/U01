@@ -14,11 +14,11 @@ namespace _Project.Scripts.Const
         // Расчётный интервал для сравнения мощностей, не частота заказов фракции.
         public const int IndustrySampleTurns = 400;
         public const int OrderFactoryFamilies = 49;
-        public const int OrderFactoryModules = 63;
-        public const int OrderRawUnits = 58_130;
-        public const int ArmedOrderRawUnits = 58_375;
+        public const int OrderFactoryModules = 66;
+        public const int OrderRawUnits = 63_950;
+        public const int ArmedOrderRawUnits = 64_165;
         public const int OrderRawTypes = 14;
-        public const int OrderFactoryTurns = 14_289;
+        public const int OrderFactoryTurns = 15_732;
         // Полная потребность с учётом производства входных товаров самих шахт.
         public const int SupplyPassLimit = 32;
         public const float SupplyReferencePurity = 0.25f;
@@ -35,14 +35,14 @@ namespace _Project.Scripts.Const
         {
             (0f, 5_415), (0.05f, 1_250), (0.11f, 833), (0.25f, 609), (0.50f, 129), (0.75f, 54), (1f, 30)
         };
-        public const int SuppliedRawUnits = 97_425;
-        public const int SuppliedMineLines = 91;
-        public const int SuppliedFactoryLines = 86;
-        public const int SuppliedFactoryTurns = 23_684;
+        public const int SuppliedRawUnits = 105_655;
+        public const int SuppliedMineLines = 98;
+        public const int SuppliedFactoryLines = 90;
+        public const int SuppliedFactoryTurns = 25_698;
         // Пробная карта для контрольного заказа. Система → завод → базовые рецепты линий.
         public const int MinimumSourceCount = 2;
         public const int ExpectedFactoryLinesWithBackup = 126;
-        public const int ExpectedMineLinesWithBackup = 97;
+        public const int ExpectedMineLinesWithBackup = 102;
         public static readonly int[][][] FactoryLayout =
         {
             new[]
