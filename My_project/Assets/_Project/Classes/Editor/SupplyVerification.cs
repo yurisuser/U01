@@ -170,6 +170,25 @@ namespace _Project.Scripts.Editor
                 calc.Revise(null);
                 Finish(calc);
                 CheckResult();
+                if (restored && playerBuys) // Закрываем рынок после расчёта успешной продажи.
+                {
+                    // Готовим настройки отдельно, чтобы не менять исходный снимок хода.
+                    int id = source.Systems[0].Stations[buyer].Uid.Id;
+                    var trade = Module(EStationModuleType.Trade);
+                    var port = Port(id, true, Module(Storage), trade);
+                    Check(StationTradePlanner.TrySetTradeSettings(port, false), "Не удалось закрыть рынок покупателя");
+                    var closed = ((TradeModuleData)trade.Data).Settings;
+                    calc.Revise(null);
+                    Finish(calc, new Dictionary<int, StationTradeSettings> { [id] = closed });
+                    var revised = Supplier(target);
+                    var refused = revised.Work.Mission.Command;
+                    var buyerPort = target.Systems[0].Stations[buyer];
+                    Check(refused.Type == ECommandType.Sell && refused.Status == ECommandStatus.Failed &&
+                        refused.TradeAmount == 0 && refused.TradeTotalCents == 0 && refused.Available == 0 &&
+                        !string.IsNullOrEmpty(refused.Reason) && !target.Events.Any(e => e.Command == ECommandType.Sell) &&
+                        revised.Cargo.GetAmount(Ice) == SupplyHold && buyerPort.Cargo.GetAmount(Ice) == 0 &&
+                        buyerPort.Owner.Money == ChainPlayerBudget, "После пересчёта остались последствия отменённой продажи");
+                }
             }
             if (!restored)
             {
@@ -185,7 +204,8 @@ namespace _Project.Scripts.Editor
                 var command = ship.Work.Mission.Command;
                 int amount = restored ? SupplyHold : 0;
                 long total = (long)amount * (buyer == 1 ? SupplierLimit : CheapOffer);
-                Check(command.Type == ECommandType.Sell && ship.Work.SupervisorId == ports[0].Uid.Id &&
+                Check(command.Type == ECommandType.Sell && command.TradeAmount == amount && command.TradeTotalCents == total &&
+                    ship.Work.SupervisorId == ports[0].Uid.Id &&
                     ship.Cargo.GetAmount(Ice) == SupplyHold - amount && ports[buyer].Cargo.GetAmount(Ice) == amount &&
                     ports[0].Owner.Money == (playerBuys ? EconomyConstants.NpcInfiniteMoney : ChainPlayerBudget + total) &&
                     ports[buyer].Owner.Money == (playerBuys ? ChainPlayerBudget - total : EconomyConstants.NpcInfiniteMoney),
@@ -612,6 +632,8 @@ namespace _Project.Scripts.Editor
                 int bought = paid ? SupplyHold : 0;
                 Check(ship.Work.Mission.Command.Type == ECommandType.Buy &&
                     ship.Work.Mission.Command.Status == (paid ? ECommandStatus.Success : ECommandStatus.Failed) &&
+                    ship.Work.Mission.Command.Available == SupplyHold && ship.Work.Mission.Command.TradeAmount == bought &&
+                    ship.Work.Mission.Command.TradeTotalCents == (long)price * bought &&
                     stations[0].Owner.Money == budget - price * bought && ship.Cargo.GetAmount(Ore) == bought &&
                     stations[1].Cargo.GetAmount(Ore) == SupplyHold - bought, $"Неверная сделка по цене прибытия {price}");
                 return;

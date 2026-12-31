@@ -46,6 +46,7 @@ namespace _Project.Scripts.Editor
             VerifyLegacySave("StationV4.bytes", playerStation: true);
             VerifyLegacySave("StationV5.bytes", playerStation: true, docked: true);
             VerifyLegacySave("StationV6.bytes", playerStation: true, docked: true);
+            VerifyLegacyPurchase();
             VerifyPlayerTransit();
             VerifyOrders(1);
             VerifyOrders(2);
@@ -142,6 +143,27 @@ namespace _Project.Scripts.Editor
             if (playerStation)
                 Check(station.Owner?.FractionType == EFractionTypes.Player,
                     $"Не восстановлен владелец станции игрока из {fixture}");
+        }
+
+        // Снимок версии 13 сделан сразу после покупки, до обработки успеха на следующем ходу.
+        private static void VerifyLegacyPurchase()
+        {
+            var state = new GameStateService();
+            using var calc = new TurnCalculation();
+            var controller = new TurnController(state, calc);
+            using var file = File.OpenRead(Path.Combine(Application.dataPath, VerificationConsts.SaveFixtures, "TradeV13.bytes"));
+            controller.Load(file);
+            var port = state.Current.Systems[0].Stations[0];
+            var dock = (DockModuleState)Array.Find(port.Modules, m => m.Type == EStationModuleType.Dock).State;
+            var ship = dock.DockedShips[0];
+            var purchase = ship.Work.Mission.Command;
+            Check(file.Position == file.Length && purchase.Type == ECommandType.Buy && purchase.Status == ECommandStatus.Success &&
+                purchase.Available == VerificationConsts.DeliveryQuantity && purchase.TradeAmount == 0 && purchase.TradeTotalCents == 0,
+                "Неверное восстановление покупки из версии 13");
+            var next = ThinkerVerification.Step(state.Current, 0);
+            Check(next.Events.TrueForAll(e => e.Command != ECommandType.Buy) && next.Systems[0].OwnerFrac.Money == ship.Owner.Money &&
+                next.Systems[0].State.Ships[0].Cargo.Used == VerificationConsts.DeliveryQuantity,
+                "После загрузки версии 13 повторена покупка или потерян груз");
         }
 
         // Выбор системы, присутствие пилота и запись следующего хода могут различаться.

@@ -42,16 +42,12 @@ namespace _Project.Trade
             if (!result.Success)
                 return result;
 
-            result = CheckBuyerMoney(offer); //Проверяет, что у покупателя хватает денег.
-            if (!result.Success)
-                return result;
-
-            return TradeResult.Ok(offer.Amount);
+            return CheckBuyerMoney(offer); // Проверка не выполняет обмен.
         }
 
         private static TradeResult CheckOffer(TradeOffer offer) // базовая валидность входа
         {
-            if (offer.Seller == null || offer.Buyer == null)
+            if (offer.Seller?.Owner == null || offer.Buyer?.Owner == null) // До передачи груза нужны обе стороны оплаты.
                 return TradeResult.Fail(ETradeFailReason.InvalidInput);
 
             if (offer.Amount <= 0 || offer.Key.IsEmpty)
@@ -60,7 +56,7 @@ namespace _Project.Trade
             if (offer.UnitPrice < 0)
                 return TradeResult.Fail(ETradeFailReason.InvalidInput);
 
-            return TradeResult.Ok(offer.Amount);
+            return TradeResult.Validated();
         }
 
         private static TradeResult CheckSellerStock(TradeOffer offer) // хватает ли товара у продавца
@@ -73,7 +69,7 @@ namespace _Project.Trade
             if (have < offer.Amount)
                 return TradeResult.Fail(ETradeFailReason.NotEnoughStock);
 
-            return TradeResult.Ok(offer.Amount);
+            return TradeResult.Validated();
         }
 
         private static TradeResult CheckBuyerCapacity(TradeOffer offer) // есть ли место у покупателя
@@ -85,20 +81,16 @@ namespace _Project.Trade
             if (!cargo.CanAdd(offer.Key, offer.Amount))
                 return TradeResult.Fail(ETradeFailReason.NotEnoughCargoSpace);
 
-            return TradeResult.Ok(offer.Amount);
+            return TradeResult.Validated();
         }
 
         /// <summary>Проверяет, что у покупателя хватает денег.</summary>
         private static TradeResult CheckBuyerMoney(TradeOffer offer) // проверка денег покупателя
         {
-            if (offer.UnitPrice < 0 || offer.Amount <= 0)
-                return TradeResult.Fail(ETradeFailReason.InvalidInput);
-
-            long total = (long)offer.UnitPrice * offer.Amount;
-            if (offer.Buyer.Money < total)
+            if (offer.Buyer.Money < offer.TotalCents)
                 return TradeResult.Fail(ETradeFailReason.NotEnougMoney);
 
-            return TradeResult.Ok(offer.Amount);
+            return TradeResult.Validated();
         }
     }
 }

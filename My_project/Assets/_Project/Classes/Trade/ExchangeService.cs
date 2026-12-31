@@ -3,7 +3,7 @@ using _Project.Scripts.Thinker;
 
 namespace _Project.Trade
 {
-    /// <summary>Торговые операции (перенос товара) без участия денег у NPC.</summary>
+    /// <summary>Исполнение обмена по проверенному предложению.</summary>
     public static class ExchangeService
     {
         /// <summary>Исполняет сделку: проверка, перенос товара, списание/начисление денег.</summary>
@@ -41,23 +41,14 @@ namespace _Project.Trade
                 else orders.Remove(offer.Key);
             }
 
-            return TradeResult.Ok(offer.Amount);
+            return TradeResult.Executed(offer);
         }
 
-        /// <summary>Применяет оплату: всегда начисляем продавцу, у NPC- покупателя деньги безлимитные.</summary>
+        /// <summary>Баланс NPC фиксирован, сумма сделки для него учитывается на общих основаниях.</summary>
         private static void ApplyMoney(TradeOffer offer) // перенос денег между владельцами
         {
-            var sellerOwner = offer.Seller?.Owner;
-            var buyerOwner = offer.Buyer?.Owner;
-            if (sellerOwner == null || buyerOwner == null)
-                return;
-
-            long total = (long)offer.UnitPrice * offer.Amount;
-            if (total <= 0)
-                return;
-
-            buyerOwner.Money -= total;
-            sellerOwner.Money += total;
+            offer.Buyer.Owner.Money -= offer.TotalCents;
+            offer.Seller.Owner.Money += offer.TotalCents;
         }
     }
 }

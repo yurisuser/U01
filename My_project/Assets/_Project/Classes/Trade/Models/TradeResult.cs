@@ -4,26 +4,20 @@ namespace _Project.Trade
     {
         public bool Success;
         public int MovedAmount;
+        public long TotalCents;
         public ETradeFailReason FailReason;
 
-        public static TradeResult Ok(int moved)
-        {
-            return new TradeResult
-            {
-                Success = true,
-                MovedAmount = moved,
-                FailReason = ETradeFailReason.None
-            };
-        }
+        // Разрешение на обмен ещё не означает передачу товара или оплату.
+        public static TradeResult Validated() => new() { Success = true };
 
-        public static TradeResult Fail(ETradeFailReason reason)
+        // Вызывается после передачи всей согласованной партии.
+        public static TradeResult Executed(in TradeOffer offer) => new()
         {
-            return new TradeResult
-            {
-                Success = false,
-                MovedAmount = 0,
-                FailReason = reason
-            };
-        }
+            Success = true,
+            MovedAmount = offer.Amount,
+            TotalCents = offer.TotalCents
+        };
+
+        public static TradeResult Fail(ETradeFailReason reason) => new() { FailReason = reason };
     }
 }

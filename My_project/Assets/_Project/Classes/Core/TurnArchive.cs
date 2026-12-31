@@ -679,6 +679,12 @@ namespace _Project.Scripts.Core
                 Type = (ECommandType)I((int)c.Type), Status = (ECommandStatus)I((int)c.Status), Target = I(c.Target),
                 Point = Point(c.Point), Reason = Text(c.Reason), Available = I(c.Available)
             };
+            // У прежних версий остаётся исходный статус. Восстанавливать сумму по текущей цене нельзя.
+            if (_version >= ThinkerConsts.TradeResultFormat && (command.Type is ECommandType.Buy or ECommandType.Sell))
+            {
+                command.TradeAmount = I(c.TradeAmount);
+                command.TradeTotalCents = L(c.TradeTotalCents);
+            }
             if (_version < ThinkerConsts.StationStateFormat) B(false); // Прежний признак покупки после стыковки.
             return new TaskFrame { Order = order, Step = step, Command = command };
         }

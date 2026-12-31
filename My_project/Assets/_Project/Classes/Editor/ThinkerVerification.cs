@@ -106,9 +106,9 @@ namespace _Project.Scripts.Editor
         private static DockModuleState Dock(WorldSnapshot world, int station, int system = 0) =>
             (DockModuleState)world.Systems[system].Stations[station].Modules[2].State;
 
-        internal static void Finish(TurnCalculation calc)
+        internal static void Finish(TurnCalculation calc, IReadOnlyDictionary<int, StationTradeSettings> trade = null)
         {
-            calc.CloseInput();
+            calc.CloseInput(trade);
             Check(SpinWait.SpinUntil(calc.TryCompleteTurn, TimeSpan.FromSeconds(TimeoutSeconds)), "Расчёт не завершён");
             Check(calc.TryCompleteTurn(), "Результат не удержан");
         }
@@ -164,6 +164,10 @@ namespace _Project.Scripts.Editor
         {
             var start = World();
             var purchased = Step(start, local);
+            var purchase = Dock(purchased, 0).DockedShips[0].Work.Mission.Command;
+            Check(purchase.Type == ECommandType.Buy && purchase.Status == ECommandStatus.Success &&
+                purchase.Available == DeliveryQuantity && purchase.TradeAmount == DeliveryQuantity &&
+                purchase.TradeTotalCents == (long)DeliveryQuantity * SalePrice, "Потерян результат покупки при стыковке");
             Check(purchased.Systems[0].OwnerFrac.Money == 100 && Dock(purchased, 0).DockedShips[0].Cargo.Used == 100,
                 "Стыковка и точная покупка должны пройти в 18");
             Check(start.Systems[0].OwnerFrac.Money == 300 && start.Systems[0].Stations[0].Cargo.Used == 100 &&
@@ -197,6 +201,9 @@ namespace _Project.Scripts.Editor
                 .Work.Current.Command.Type == ECommandType.Move, "Прерывание чужой задачи");
             VerifySave(refuge, local);
             var unload = Step(refuge, local, flight);
+            var delivery = Dock(unload, 1).DockedShips[0].Work.Mission.Command;
+            Check(delivery.Type == ECommandType.Unload && delivery.Status == ECommandStatus.Success &&
+                delivery.TradeAmount == 0 && delivery.TradeTotalCents == 0, "Своя разгрузка учтена как сделка");
             Check(unload.Systems[0].Stations[1].Cargo.Used == 100 && Dock(unload, 1).DockedShips[0].Cargo.Used == 0,
                 "Разгрузка в 22");
             var final = Step(unload, local, attack);
@@ -256,6 +263,7 @@ namespace _Project.Scripts.Editor
             var next = Step(World(60), 0);
             var ship = Dock(next, 0).DockedShips[0];
             Check(ship.Work.Mission.Command.Status == ECommandStatus.Failed && ship.Work.Mission.Command.Available == 60 &&
+                ship.Work.Mission.Command.TradeAmount == 0 && ship.Work.Mission.Command.TradeTotalCents == 0 &&
                 ship.Owner.Money == 300 && ship.Cargo.Used == 0 && next.Systems[0].Stations[0].Cargo.Used == 60,
                 "Частичная покупка при нехватке товара");
             Check(Dock(Step(next, 0), 0).DockedShips[0].Work.Failure != null, "Потеряна причина отказа");

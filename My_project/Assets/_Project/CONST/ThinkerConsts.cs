@@ -24,7 +24,8 @@ namespace _Project.Scripts.Const
         public const int RecipeIdFormat = 11; // Линия хранит только ID рецепта из каталога.
         public const int MoneyInCentsFormat = 12; // Баланс игрока, цены станций и отчёты рынка в копейках.
         public const int DepositAbundanceFormat = 13; // Распространённость на планетах и лунах.
-        public const int SaveFormat = DepositAbundanceFormat;
+        public const int TradeResultFormat = 14; // Количество и сумма исполненной сделки в команде.
+        public const int SaveFormat = TradeResultFormat;
         public const int SaveCollectionLimit = 10000000;
     }
 }

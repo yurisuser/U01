@@ -123,10 +123,22 @@ namespace _Project.Scripts.Editor
             var buyer = ThinkerVerification.Transport(VerificationConsts.PlayerShipId,
                 new Fraction(ChainTraderId, "Покупатель", fractionType: EFractionTypes.Player, money: GrapheneTotal - 1));
             var offer = new TradeOffer(seller, buyer, graphene, GrapheneSale, price, 0);
-            Check(!ExchangeService.Execute(offer).Success && seller.Owner.Money == 0 &&
+            var rejected = ExchangeService.Execute(offer);
+            Check(!rejected.Success && rejected.MovedAmount == 0 && rejected.TotalCents == 0 && seller.Owner.Money == 0 &&
                 buyer.Owner.Money == GrapheneTotal - 1 && seller.Cargo.Used == GrapheneSale, "Покупка при нехватке копейки");
             buyer.Owner.Money++;
-            Check(ExchangeService.Execute(offer).Success && buyer.Owner.Money == 0 && seller.Owner.Money == GrapheneTotal &&
+            var missingOwner = seller; // Копия станции с тем же складом, но без получателя оплаты.
+            missingOwner.Owner = null;
+            var invalid = ExchangeService.Execute(new TradeOffer(missingOwner, buyer, graphene, GrapheneSale, price, 0));
+            Check(invalid.FailReason == ETradeFailReason.InvalidInput && seller.Cargo.Used == GrapheneSale &&
+                buyer.Cargo.Used == 0 && buyer.Owner.Money == GrapheneTotal, "Передача груза без владельца станции");
+            var check = CheckTradeService.Check(offer);
+            Check(check.Success && check.MovedAmount == 0 && check.TotalCents == 0 &&
+                buyer.Cargo.Used == 0 && seller.Cargo.Used == GrapheneSale &&
+                buyer.Owner.Money == GrapheneTotal && seller.Owner.Money == 0, "Предварительная проверка отчиталась о передаче груза");
+            var paid = ExchangeService.Execute(offer);
+            Check(paid.Success && paid.MovedAmount == GrapheneSale && paid.TotalCents == GrapheneTotal &&
+                buyer.Owner.Money == 0 && seller.Owner.Money == GrapheneTotal &&
                 buyer.Cargo.GetAmount(graphene) == GrapheneSale, "Цена округлена после умножения на количество");
 
             // В версиях 11 и 12 расположение полей совпадает. Записываем в них значения в старых единицах.
@@ -656,7 +668,7 @@ namespace _Project.Scripts.Editor
                 actor.Owner.FractionType == EFractionTypes.Player ? actor.Money + change : EconomyConstants.NpcInfiniteMoney;
             long sellerBalance = ExpectedBalance(seller, cost), buyerBalance = ExpectedBalance(buyer, -cost);
             var result = ExchangeService.Execute(new TradeOffer(seller, buyer, key, amount, price, 0));
-            Check(price > 0 && result.Success && result.MovedAmount == amount &&
+            Check(price > 0 && result.Success && result.MovedAmount == amount && result.TotalCents == cost &&
                 seller.Cargo.GetAmount(key) == sent - amount && buyer.Cargo.GetAmount(key) == received + amount &&
                 seller.Money == sellerBalance && buyer.Money == buyerBalance,
                 $"Неверная поставка или оплата товара {key.Id}, количество {amount}, цена {price}, отказ {result.FailReason}");

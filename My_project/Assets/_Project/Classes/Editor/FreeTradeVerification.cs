@@ -27,6 +27,7 @@ namespace _Project.Scripts.Editor
             VerifyTradeArea();
             VerifyNpcTrip();
             VerifyCompetition();
+            VerifySale(ExtraDemand);
             VerifySale(PartialDemand);
             VerifySale(0);
             foreach (int local in new[] { 0, -1 }) VerifyIndustry(local, true);
@@ -168,10 +169,19 @@ namespace _Project.Scripts.Editor
             {
                 world = Step(world, 0);
                 crossed |= world.Transit.Any(t => t.Ship.Uid.Id == FreeTraderId && t.Ship.Cargo.GetAmount(Ore) == SupplyHold);
-                if (!world.Events.Any(e => e.Command == ECommandType.Sell && e.ShipId == FreeTraderId)) continue;
+                var sales = world.Events.FindAll(e => e.Command == ECommandType.Sell && e.ShipId == FreeTraderId);
+                if (sales.Count == 0) continue;
                 var buyer = world.Systems[1].Stations[0];
-                Check(crossed && buyer.Cargo.GetAmount(Ore) == SupplyHold &&
-                    Berth(buyer).DockedShips.Single().Work.TradeCenter == 0, "Потерян груз или центр торговли при переходе");
+                var seller = Berth(buyer).DockedShips.Single();
+                Check(crossed && buyer.Cargo.GetAmount(Ore) == SupplyHold && seller.Cargo.GetAmount(Ore) == 0 &&
+                    seller.Work.TradeCenter == 0, "Потерян груз или центр торговли при переходе");
+                // У обоих NPC баланс неизменен, хотя у проданной партии есть стоимость.
+                var sale = seller.Work.Mission.Command;
+                Check(sale.Type == ECommandType.Sell && sale.Status == ECommandStatus.Success &&
+                    sale.TradeAmount == SupplyHold && sale.TradeTotalCents == (long)SupplyHold * RaisedPrice &&
+                    sales.Count == 1 && sales[0].Value == sale.TradeAmount &&
+                    seller.Owner.Money == EconomyConstants.NpcInfiniteMoney && buyer.Owner.Money == EconomyConstants.NpcInfiniteMoney,
+                    "Неверная стоимость партии или изменение баланса NPC в межсистемном рейсе");
                 return;
             }
             throw new InvalidOperationException("Торговец NPC не завершил межсистемный рейс");
@@ -201,9 +211,15 @@ namespace _Project.Scripts.Editor
             var ports = world.Systems[0].Stations;
             var ship = Trader(world);
             long afterPurchase = ChainPlayerBudget - SupplyHold * DispatchPrice;
+            int sold = Math.Min(demand, SupplyHold);
+            long revenue = (long)sold * ReducedPrice;
             Check(ship.Work.Mission.Order.DestinationId == ports[1].Uid.Id && ship.Cargo.GetAmount(Ore) == SupplyHold &&
                 ship.Owner.Money == afterPurchase, "Не выбран ближний рейс с большей прибылью за ход");
             world = Reload(world);
+            var purchase = Trader(world).Work.Mission.Command;
+            Check(purchase.Type == ECommandType.Buy && purchase.Status == ECommandStatus.Success &&
+                purchase.TradeAmount == SupplyHold && purchase.TradeTotalCents == ChainPlayerBudget - afterPurchase,
+                "Загрузка потеряла результат покупки");
             ports = world.Systems[0].Stations;
             Demand(ports[1], ReducedPrice, demand);
             Demand(ports[2], ReducedPrice, SupplyHold);
@@ -213,15 +229,24 @@ namespace _Project.Scripts.Editor
                 ship = Trader(world);
                 var command = ship.Work.Mission.Command;
                 if (command.Type != ECommandType.Sell) continue;
+                var sales = world.Events.FindAll(e => e.Command == ECommandType.Sell && e.ShipId == ship.Uid.Id);
                 Check(command.Status == (demand > 0 ? ECommandStatus.Success : ECommandStatus.Failed) &&
-                    world.Systems[0].Stations[1].Cargo.GetAmount(Ore) == demand &&
-                    ship.Cargo.GetAmount(Ore) == SupplyHold - demand && ship.Owner.Money == afterPurchase + demand * ReducedPrice,
+                    command.Available == demand && command.TradeAmount == sold && command.TradeTotalCents == revenue &&
+                    (sold == 0 ? sales.Count == 0 : sales.Count == 1 && sales[0].Value == sold) &&
+                    string.IsNullOrEmpty(command.Reason) == (sold > 0) &&
+                    world.Systems[0].Stations[1].Cargo.GetAmount(Ore) == sold &&
+                    ship.Cargo.GetAmount(Ore) == SupplyHold - sold && ship.Owner.Money == afterPurchase + revenue,
                     "Продажа по изменившейся заявке");
-                var next = Step(Reload(world), 0);
+                var loaded = Reload(world);
+                var saved = Trader(loaded).Work.Mission.Command;
+                Check(saved.Type == ECommandType.Sell && saved.Status == command.Status &&
+                    saved.Reason == command.Reason && saved.Available == demand &&
+                    saved.TradeAmount == sold && saved.TradeTotalCents == revenue, "Загрузка изменила результат продажи");
+                var next = Step(loaded, 0);
                 ship = Trader(next);
                 var order = ship.Work.Mission.Order;
-                Check(ship.Owner.Money == afterPurchase + demand * ReducedPrice && ship.Work.TradeCenter == 0 &&
-                    order.TargetId == 0 && order.DestinationId == ports[2].Uid.Id && order.Amount == SupplyHold - demand &&
+                Check(ship.Owner.Money == afterPurchase + revenue && ship.Work.TradeCenter == 0 &&
+                    (sold == SupplyHold || (order.TargetId == 0 && order.DestinationId == ports[2].Uid.Id && order.Amount == SupplyHold - sold)) &&
                     !next.Events.Any(e => e.Command == ECommandType.Sell), "Повтор сделки или потеря остатка после загрузки");
                 return;
             }

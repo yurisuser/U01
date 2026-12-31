@@ -10,6 +10,7 @@ namespace _Project.Trade
         public readonly ItemKey Key;
         public readonly int Amount;
         public readonly int UnitPrice;
+        public readonly long TotalCents; // Одна сумма для проверки средств, оплаты и результата.
         public readonly int SystemIndex;
 
         public TradeOffer(
@@ -25,6 +26,7 @@ namespace _Project.Trade
             Key = key;
             Amount = amount;
             UnitPrice = unitPrice;
+            TotalCents = (long)unitPrice * amount;
             SystemIndex = systemIndex;
         }
     }

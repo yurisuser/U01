@@ -29,61 +29,70 @@ namespace _Project.Scripts.Thinker
             ref var command = ref task.Command;
             command = request.Command;
             command.Status = ECommandStatus.Failed;
+            command.Reason = null;
+            command.Available = 0;
+            command.TradeAmount = 0;
+            command.TradeTotalCents = 0;
             if (station.Cargo == null || order.Amount <= 0 || order.Goods.IsEmpty)
             {
                 command.Reason = "Некорректная партия или нет склада";
                 return;
             }
-            // Прямой приказ меняет рейс, но транспорт по-прежнему торгует от имени своей станции.
-            int homeId = ship.Work.SupervisorId;
-            if (homeId != 0 && (command.Type is ECommandType.Buy or ECommandType.Sell) &&
-                (!index.Find(homeId, out var home) || home.station.Module<TradeModuleState>() == null))
+            int transferred;
+            if (command.Type is ECommandType.Buy or ECommandType.Sell)
             {
-                command.Reason = "У станции-заказчика нет торгового модуля";
-                return;
-            }
+                // Прямой приказ меняет рейс, но транспорт по-прежнему торгует от имени своей станции.
+                int homeId = ship.Work.SupervisorId;
+                if (homeId != 0 && (!index.Find(homeId, out var home) || home.station.Module<TradeModuleState>() == null))
+                {
+                    command.Reason = "У станции-заказчика нет торгового модуля";
+                    return;
+                }
+                var market = StationTradePlanner.MarketFor(station, ship.Owner);
+                if (market == null)
+                {
+                    command.Reason = "Торговля недоступна";
+                    return;
+                }
 
-            int transferred = order.Amount;
-            if (command.Type == ECommandType.Buy)
-            {
-                var market = StationTradePlanner.MarketFor(station, ship.Owner);
-                if (market == null || !market.OrdersSell.TryGetValue(order.Goods, out var offer))
+                TradeOffer offer;
+                if (command.Type == ECommandType.Buy) // Закупка требует всей указанной партии.
                 {
-                    command.Reason = market == null ? "Торговля недоступна" : "Нет предложения";
-                    return;
+                    if (!market.OrdersSell.TryGetValue(order.Goods, out var sale))
+                    {
+                        command.Reason = "Нет предложения";
+                        return;
+                    }
+                    command.Available = Math.Min(sale.Amount, StationTradePlanner.AvailableForSale(station, order.Goods));
+                    if (command.Available < order.Amount)
+                    {
+                        command.Reason = "Недостаточно товара";
+                        return;
+                    }
+                    offer = new TradeOffer(station, ship, order.Goods, order.Amount, sale.Price, system);
                 }
-                command.Available = Math.Min(offer.Amount, StationTradePlanner.AvailableForSale(station, order.Goods));
-                if (command.Available < order.Amount)
+                else // Спрос мог измениться за время полёта.
                 {
-                    command.Reason = "Недостаточно товара";
-                    return;
+                    if (!market.OrdersBuy.TryGetValue(order.Goods, out var bid) || bid.Amount <= 0)
+                    {
+                        command.Reason = "Нет спроса";
+                        return;
+                    }
+                    command.Available = bid.Amount;
+                    offer = new TradeOffer(ship, station, order.Goods, Math.Min(order.Amount, bid.Amount), bid.Price, system);
                 }
-                var result = ExchangeService.Execute(new TradeOffer(station, ship, order.Goods, order.Amount, offer.Price, system));
+
+                var result = ExchangeService.Execute(offer);
                 if (!result.Success)
                 {
                     command.Reason = result.FailReason.ToString();
                     return;
                 }
+                command.TradeAmount = result.MovedAmount;
+                command.TradeTotalCents = result.TotalCents;
+                transferred = result.MovedAmount;
             }
-            else if (command.Type == ECommandType.Sell)
-            {
-                // За время полёта другой поставщик мог закрыть часть спроса. Остаток остаётся у торговца.
-                var market = StationTradePlanner.MarketFor(station, ship.Owner);
-                if (market == null || !market.OrdersBuy.TryGetValue(order.Goods, out var bid) || bid.Amount <= 0)
-                {
-                    command.Reason = market == null ? "Торговля недоступна" : "Нет спроса";
-                    return;
-                }
-                command.Available = bid.Amount;
-                transferred = Math.Min(order.Amount, bid.Amount);
-                var result = ExchangeService.Execute(new TradeOffer(ship, station, order.Goods, transferred, bid.Price, system));
-                if (!result.Success)
-                {
-                    command.Reason = result.FailReason.ToString();
-                    return;
-                }
-            }
-            else
+            else // Своя разгрузка меняет запасы без продажи и оплаты.
             {
                 transferred = Math.Min(order.Amount, Math.Min(ship.Cargo.GetAmount(order.Goods), station.Storage.FreeFor(order.Goods)));
                 if (transferred == 0)
