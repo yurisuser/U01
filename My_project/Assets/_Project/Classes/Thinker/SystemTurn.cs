@@ -117,6 +117,7 @@ namespace _Project.Scripts.Thinker
                 RouteProgram.ContinueAfterDock(ref task);
             }
 
+            // Сохраняем порядок станций снимка. У каждого дока свой непрерывный участок списка заявок.
             foreach (var station in stations)
             {
                 var dock = station.Module<DockModuleState>();
@@ -133,11 +134,10 @@ namespace _Project.Scripts.Thinker
                     }
                     else if (task.Command.Type == ECommandType.Buy || task.Command.Type == ECommandType.Unload ||
                         task.Command.Type == ECommandType.Sell)
-                        Trades.Add(new TradeRequest(ship, turn));
+                        Trades.Add(new TradeRequest(ship));
                 }
             }
             playback?.Record(state.Ships);
-            Trades.Sort((a,b) => a.Priority != b.Priority ? a.Priority.CompareTo(b.Priority) : a.Ship.Uid.Id.CompareTo(b.Ship.Uid.Id));
             return player;
         }
 

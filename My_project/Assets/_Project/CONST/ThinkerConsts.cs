@@ -7,9 +7,10 @@ namespace _Project.Scripts.Const
         public const int SignalTurns = 15;
         public const float DetectionRadius = 200f;
         public const float DistressVisitRadius = DetectionRadius * 0.5f;
-        public const int SeedMultiplier = 397; // связывает ID корабля и номер хода
+        public const int SeedMultiplier = 397; // Номер хода в ключе воспроизводимого выбора.
         public const int GuardTargetSeed = 79; // Выбор нарушителя при начале преследования.
         public const int GuardDefenseSeed = 83; // Выбор нападавшего для самообороны патруля.
+        public const int TradeQueueSeed = 89; // Жеребьёвка команд в доке одной станции.
         public const int PatrolOrbit = 7; // Граница стартовых позиций и точек обхода тестового патруля.
         public const int ThreatTurns = 15;
         public const int OutlawTurns = 15;

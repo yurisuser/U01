@@ -29,6 +29,7 @@ namespace _Project.Scripts.Editor
             VerifySplitOffers();
             VerifyProjectedSupply();
             VerifySupplyArea();
+            VerifyDeliveryQueue();
             foreach (int local in new[] { 0, -1 })
             {
                 VerifyMarketKnowledge(local);
@@ -79,6 +80,80 @@ namespace _Project.Scripts.Editor
                 stations[i + 1] = seller;
             }
             return new WorldSnapshot { Systems = new[] { new StarSys { Stations = stations, State = new LocalSysRuntimeContext() } } };
+        }
+
+        // Внешний продавец и свои снабженцы уже в доке. Проверяем оба порядка жребия и пересчёт из N.
+        private static void VerifyDeliveryQueue()
+        {
+            const int demand = VerificationConsts.QueueDemand;
+            const int price = VerificationConsts.QueuePriceCents;
+            foreach (int delivered in new[] { demand, VerificationConsts.SmallDelivery })
+            {
+                var source = MarketWorld(price, ChainPlayerBudget, CheapOffer);
+                var home = source.Systems[0].Stations[0];
+                int initial = home.Storage.FreeFor(Ore) - demand;
+                home.Cargo.Add(Ore, initial);
+                Market(home).OrdersBuy[Ore] = new OrderBy { Key = Ore, Amount = demand, Price = price };
+                var dock = Berth(home).DockedShips;
+                var own = dock.Single();
+                own.Cargo.Capacity = demand;
+                own.Cargo.Add(Ore, delivered);
+                own.Work.Mission = RouteProgram.Start(ShipOrder.DeliverFromHold(home.Uid.Id, Ore, demand));
+                var seller = Transport(FreeTraderId, source.Systems[0].Stations[1].Owner);
+                seller.Cargo.Add(Ore, demand);
+                seller.Work.Mission = RouteProgram.Start(new ShipOrder
+                {
+                    Type = EOrderType.Trade, DestinationId = home.Uid.Id, Goods = Ore, Amount = demand
+                });
+                dock.Add(seller);
+                source.InitializeStationContacts();
+
+                var target = new WorldSnapshot();
+                foreach (int turn in new[] { 0, 1 })
+                {
+                    source.Turn = turn;
+                    Verify(Step(source, 0, target), delivered);
+                    dock.Reverse();
+                    Verify(Step(source, -1, target), delivered);
+                    Verify(Step(source, 0, target, manual: (own.Uid.Id, new ShipOrder { Type = EOrderType.Hold })), 0);
+                }
+
+                // У второго снабженца пустой трюм. Его отказ не блокирует встречную сделку.
+                var empty = Transport(own.Uid.Id + 1, home.Owner);
+                empty.Work = own.Work;
+                dock.Add(empty);
+                for (int turn = 0; turn < 4; turn++)
+                {
+                    source.Turn = turn;
+                    Verify(Step(source, -1, target), delivered);
+                    var failed = Berth(target.Systems[0].Stations[0]).DockedShips.Single(s => s.Uid.Id == empty.Uid.Id);
+                    Check(failed.Work.Current.Command.Status == ECommandStatus.Failed, "Зачтена поставка из пустого трюма");
+                }
+
+                void Verify(WorldSnapshot result, int accepted)
+                {
+                    var port = result.Systems[0].Stations[0];
+                    var ships = Berth(port).DockedShips;
+                    var supplier = ships.Single(s => s.Uid.Id == own.Uid.Id);
+                    var trader = ships.Single(s => s.Uid.Id == seller.Uid.Id);
+                    var sale = trader.Work.Current.Command;
+                    int bought = demand - accepted;
+                    long total = (long)bought * price;
+                    var delivery = supplier.Work.Current.Command;
+                    Check(accepted == 0 ? delivery.Type == ECommandType.Hold :
+                        delivery.Type == ECommandType.Unload && delivery.Status == ECommandStatus.Success,
+                        "Результат своей разгрузки перезаписан или отмена не сработала");
+                    Check(port.Cargo.GetAmount(Ore) == initial + demand && port.Owner.Money == ChainPlayerBudget - total &&
+                        supplier.Cargo.GetAmount(Ore) == delivered - accepted && trader.Cargo.GetAmount(Ore) == demand - bought &&
+                        result.Events.Count(e => e.Command == ECommandType.Unload) == (accepted > 0 ? 1 : 0) &&
+                        result.Events.Count(e => e.Command == ECommandType.Sell) == (bought > 0 ? 1 : 0),
+                        "Очередь нарушила приоритет разгрузки или повторила передачу груза");
+                    Check(sale.Type == ECommandType.Sell && sale.Available == bought && sale.TradeAmount == bought &&
+                        sale.TradeTotalCents == total && sale.Status == (bought > 0 ? ECommandStatus.Success : ECommandStatus.Failed),
+                        "Внешняя продажа не учла фактически разгруженную партию");
+                }
+            }
+            Debug.Log("HOME_DELIVERY_QUEUE_PASS");
         }
 
         // Своей станции нужны минералы, но в трюме ещё есть лёд. Обе станции могут покупать остаток.

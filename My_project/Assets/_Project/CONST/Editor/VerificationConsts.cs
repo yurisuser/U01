@@ -52,6 +52,16 @@ namespace _Project.Scripts.Const
         public const int PlayerShipId = 42;
         public const int PilotId = 7;
 
+        // Очередь в доке. При двух участниках перекос старого жребия почти незаметен.
+        public const int QueueStationId = 5000;
+        public const int FirstBuyerId = 100;
+        public const int QueueDraws = 10_000;
+        public const double MaxFirstPlaceDeviation = 0.03; // Допуск в долях всей выборки.
+        public const int ContestedStock = 160;
+        public const int QueueDemand = 40;
+        public const int SmallDelivery = 15;
+        public const int QueuePriceCents = 600;
+
         // Свободный патруль и два нарушителя в пределах обнаружения.
         public const int GuardId = 91;
         public const int LocalOutlawId = 92;

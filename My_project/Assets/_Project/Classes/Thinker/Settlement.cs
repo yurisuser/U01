@@ -1,4 +1,7 @@
 using System;
+using System.Collections.Generic;
+using _Project.Items;
+using _Project.Scripts.Const;
 using _Project.Scripts.Stations;
 using _Project.Trade;
 
@@ -6,6 +9,9 @@ namespace _Project.Scripts.Thinker
 {
     internal static class Settlement
     {
+        private static readonly IComparer<TradeRequest> ByShip = Comparer<TradeRequest>.Create(
+            (a, b) => a.Ship.Uid.Id.CompareTo(b.Ship.Uid.Id));
+
         // Один обход в порядке снимка. Никаких резервов и зависимости от порядка завершения потоков.
         public static void Apply(WorldSnapshot target, SystemTurn[] plans, TurnIndex index)
         {
@@ -14,10 +20,69 @@ namespace _Project.Scripts.Thinker
                 var plan = plans[i];
                 target.Events.AddRange(plan.Events);
                 target.Transit.AddRange(plan.Departures);
-                if (plan.Trades.Count == 0) continue;
+                var trades = plan.Trades;
+                if (trades.Count == 0) continue;
+                int end = 0;
                 foreach (var station in target.Systems[i].Stations)
-                    foreach (var item in plan.Trades)
-                        if (item.Command.Target == station.Uid.Id) Execute(target, i, station, item, index);
+                {
+                    // SystemTurn собирает команды по докам в порядке станций исходного снимка.
+                    int start = end;
+                    while (end < trades.Count && trades[end].Command.Target == station.Uid.Id) end++;
+                    if (start == end) continue;
+                    if (end == start + 1) Execute(target, i, station, trades[start], index);
+                    else SettleQueue(target, i, station, trades, start, end, index);
+                    if (end == trades.Count) break;
+                }
+                if (end != trades.Count) throw new InvalidOperationException($"Нарушен порядок заявок в системе {i}");
+            }
+        }
+
+        // Один жребий на весь док. ID задают исходный порядок независимо от обхода кораблей.
+        internal static void Shuffle(List<TradeRequest> trades, int start, int end, int turn, int stationId)
+        {
+            trades.Sort(start, end - start, ByShip);
+            var random = new Random(unchecked(turn * ThinkerConsts.SeedMultiplier ^ stationId ^ ThinkerConsts.TradeQueueSeed));
+            for (int i = end - 1; i > start; i--) // Фишер — Йетс только внутри очереди этой станции.
+            {
+                int j = random.Next(start, i + 1);
+                (trades[i], trades[j]) = (trades[j], trades[i]);
+            }
+        }
+
+        private static void SettleQueue(WorldSnapshot target, int system, Station station, List<TradeRequest> trades,
+            int start, int end, TurnIndex index)
+        {
+            Shuffle(trades, start, end, target.Turn, station.Uid.Id);
+            // До первой продажи конфликтов за место нет. У дока без продавцов не создаём индекс разгрузок.
+            while (start < end && trades[start].Command.Type != ECommandType.Sell)
+                Execute(target, system, station, trades[start++], index);
+
+            // Сохраняем позиции оставшихся разгрузок в порядке жребия, без бронирования места и товара.
+            Dictionary<ItemKey, List<int>> deliveries = null;
+            for (int i = start; i < end; i++)
+            {
+                var request = trades[i];
+                if (!request.IsHomeDelivery) continue;
+                deliveries ??= new();
+                if (!deliveries.TryGetValue(request.Goods, out var positions))
+                    deliveries.Add(request.Goods, positions = new());
+                positions.Add(i);
+            }
+
+            for (int i = start; i < end; i++)
+            {
+                var request = trades[i];
+                if (deliveries != null)
+                {
+                    if (request.IsHomeDelivery && !deliveries.ContainsKey(request.Goods)) continue; // Уже обработана перед продажей.
+                    if (request.Command.Type == ECommandType.Sell && deliveries.Remove(request.Goods, out var positions))
+                    {
+                        // Перед первой продажей исполняем оставшиеся свои разгрузки только этого товара.
+                        foreach (int position in positions)
+                            if (position > i) Execute(target, system, station, trades[position], index);
+                    }
+                }
+                Execute(target, system, station, request, index);
             }
         }
 

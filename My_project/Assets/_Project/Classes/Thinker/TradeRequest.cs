@@ -1,5 +1,5 @@
+using _Project.Items;
 using _Project.Scripts.Ships;
-using _Project.Scripts.Const;
 
 namespace _Project.Scripts.Thinker
 {
@@ -7,14 +7,14 @@ namespace _Project.Scripts.Thinker
     {
         public readonly Ship Ship;
         public readonly ShipCommand Command;
-        public readonly int Priority;
+        public ItemKey Goods => Ship.Work.Mission.Order.Goods;
+        // Даже у одного владельца станции могут быть разные подчинённые транспорты.
+        public bool IsHomeDelivery => Command.Type == ECommandType.Unload && Ship.Work.SupervisorId == Command.Target;
 
-        public TradeRequest(Ship ship, int turn)
+        public TradeRequest(Ship ship)
         {
             Ship = ship;
             Command = ship.Work.Mission.Command;
-            // Жребий для равных заявок повторяется при пересчёте того же хода.
-            Priority = new System.Random(unchecked(turn * ThinkerConsts.SeedMultiplier ^ ship.Uid.Id)).Next();
         }
     }
 }

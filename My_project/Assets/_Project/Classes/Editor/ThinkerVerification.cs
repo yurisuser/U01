@@ -51,7 +51,9 @@ namespace _Project.Scripts.Editor
             VerifyAssignment();
             VerifyFreighterSupply();
             VerifyNextAssignment();
+            VerifyTradeDraw();
             VerifyDoublePurchase();
+            VerifyStationQueues();
             VerifyWarp(201f, 3);
             VerifyWarp(200f, 2);
             VerifyWarp(30f, 1);
@@ -780,22 +782,125 @@ namespace _Project.Scripts.Editor
                 replacement.Work.Mission.Order.Amount == DeliveryQuantity, "После потери транспорта станция не возобновила закупку");
         }
 
+        // Берём три соседних ID из ревизии. Каждый раз перемешиваем уже использованный список.
+        private static void VerifyTradeDraw()
+        {
+            var owner = World().Systems[0].OwnerFrac;
+            var queue = new List<TradeRequest>();
+            var wins = new int[3];
+            for (int i = 0; i < wins.Length; i++)
+                queue.Add(new TradeRequest(Transport(FirstBuyerId + i, owner)));
+            for (int turn = 1; turn <= QueueDraws; turn++)
+            {
+                Settlement.Shuffle(queue, 0, queue.Count, turn, QueueStationId);
+                wins[queue[0].Ship.Uid.Id - FirstBuyerId]++;
+            }
+            foreach (int count in wins)
+                Check(Math.Abs((double)count / QueueDraws - 1.0 / wins.Length) <= MaxFirstPlaceDeviation,
+                    "Перекос жеребьёвки у трёх покупателей");
+            Debug.Log($"TRADE_DRAW_PASS first={string.Join(",", wins)}");
+        }
+
+        // Первым проверяем того же покупателя после перестановки кораблей, смены объёмов и загрузки N.
         private static void VerifyDoublePurchase()
         {
-            var start = World();
-            var first = start.Systems[0].State.Ships[0];
-            var other = Transport(43, first.Owner);
-            other.Work.Mission.Order = ShipOrder.Deliver(1, 2, Goods, 40);
-            start.Systems[0].State.Ships.Add(other);
-            foreach (int local in new[] { 0, -1 })
+            foreach (int stock in new[] { DeliveryQuantity, ContestedStock })
             {
-                var result = Step(start, local);
-                var ships = Dock(result, 0).DockedShips;
-                Check(ships.Count == 2 && ships.FindAll(s => s.Work.Current.Command.Status == ECommandStatus.Success).Count == 1,
-                    "Двойная продажа остатка");
-                int sold = ships[0].Cargo.Used + ships[1].Cargo.Used;
-                Check((sold == 40 || sold == 100) && result.Systems[0].Stations[0].Cargo.Used == 100 - sold &&
-                    result.Systems[0].OwnerFrac.Money == 300 - sold * 2, "Неверные остатки при двух заявках");
+                var start = World(stock, initializeContacts: false);
+                var buyers = start.Systems[0].State.Ships;
+                var first = buyers[0];
+                var other = Transport(PlayerShipId + 1, first.Owner);
+                other.Work.Mission.Order = ShipOrder.Deliver(1, 2, Goods,
+                    stock == ContestedStock ? DeliveryQuantity : QueueDemand);
+                buyers.Add(other);
+                start.InitializeStationContacts();
+                int winner = CheckPurchase(Step(start, 0));
+                buyers.Reverse();
+                Check(CheckPurchase(Step(start, -1)) == winner, "Обход или выбор системы изменил покупателя");
+                (first.Work.Mission.Order.Amount, other.Work.Mission.Order.Amount) =
+                    (other.Work.Mission.Order.Amount, first.Work.Mission.Order.Amount);
+                Check(CheckPurchase(Step(start, 0)) == winner, "Размер партии повлиял на жеребьёвку");
+                Check(CheckPurchase(Step(StationVerification.Reload(start), -1)) == winner, "Загрузка изменила очередь");
+
+                // У первого нет денег, у второго свой счёт. Вся партия должна остаться доступной.
+                var next = buyers.Find(s => s.Uid.Id != winner);
+                next.Owner = new Fraction(SellerOwnerId + 1, "buyer", fractionType: EFractionTypes.Regular);
+                start.Systems[0].OwnerFrac.Money = 0;
+                var result = Step(start, 0);
+                var dock = Dock(result, 0).DockedShips;
+                var failed = dock.Find(s => s.Uid.Id == winner).Work.Current.Command;
+                var bought = dock.Find(s => s.Uid.Id == next.Uid.Id).Work.Current.Command;
+                Check(failed.Status == ECommandStatus.Failed && failed.Reason == nameof(_Project.Trade.ETradeFailReason.NotEnougMoney) &&
+                    failed.Available == stock && failed.TradeTotalCents == 0 &&
+                    bought.Status == ECommandStatus.Success && bought.Available == stock &&
+                    bought.TradeAmount == next.Work.Mission.Order.Amount &&
+                    result.Systems[0].Stations[0].Cargo.Used == stock - bought.TradeAmount,
+                    "Неоплаченная заявка уменьшила доступный остаток");
+
+                int CheckPurchase(WorldSnapshot target)
+                {
+                    var ships = Dock(target, 0).DockedShips;
+                    var paid = ships.Find(s => s.Work.Current.Command.Status == ECommandStatus.Success);
+                    var refused = ships.Find(s => s.Work.Current.Command.Status == ECommandStatus.Failed);
+                    Check(ships.Count == 2 && paid != null && refused != null, "Ожидались одна покупка и один отказ");
+                    int amount = paid.Work.Mission.Order.Amount;
+                    int remaining = stock - amount;
+                    var rejection = refused.Work.Current.Command;
+                    Check(paid.Cargo.GetAmount(Goods) == amount && refused.Cargo.Used == 0 &&
+                        rejection.Available == remaining && !string.IsNullOrEmpty(rejection.Reason) &&
+                        rejection.TradeAmount == 0 && rejection.TradeTotalCents == 0 &&
+                        target.Systems[0].Stations[0].Cargo.Used == remaining &&
+                        target.Systems[0].OwnerFrac.Money == start.Systems[0].OwnerFrac.Money - amount * SalePrice,
+                        "Неверный остаток, причина отказа или оплата при конкуренции покупателей");
+                    return paid.Uid.Id;
+                }
+            }
+        }
+
+        // Два продавца и пустой док между ними. Более ранняя очередь сдвигает вторую в списке команд.
+        private static void VerifyStationQueues()
+        {
+            var source = World(initializeContacts: false);
+            ref var system = ref source.Systems[0];
+            var seller = system.Stations[0];
+            var home = system.Stations[1];
+            var earlier = Port(QueueStationId, seller.Owner, DeliveryQuantity);
+            system.Stations = new[] { earlier, home, seller };
+            var ships = system.State.Ships;
+            var buyer = Transport(PlayerShipId + 1, system.OwnerFrac);
+            buyer.Work.Mission.Order = ships[0].Work.Mission.Order;
+            ships.Add(buyer);
+            source.InitializeStationContacts();
+            int winner = Winner(Step(source, -1), 2);
+
+            for (int id = FirstBuyerId; id < FirstBuyerId + 2; id++)
+            {
+                var other = Transport(id, system.OwnerFrac);
+                other.Work.Mission.Order = ShipOrder.Deliver(earlier.Uid.Id, home.Uid.Id, Goods, DeliveryQuantity);
+                ships.Add(other);
+            }
+            long cost = DeliveryQuantity * SalePrice;
+            system.OwnerFrac.Money = 2 * cost;
+            var both = Step(source, 0);
+            int first = Winner(both, 0);
+            Check(Winner(both, 2) == winner && both.Systems[0].OwnerFrac.Money == 0, "Смешались очереди двух станций");
+
+            // С общего счёта можно оплатить только одну партию. Первой остаётся станция из начала снимка.
+            system.OwnerFrac.Money = cost;
+            ships.Reverse();
+            var limited = Step(source, -1);
+            Check(Winner(limited, 0) == first && limited.Systems[0].Stations[2].Cargo.Used == DeliveryQuantity &&
+                Dock(limited, 2).DockedShips.TrueForAll(s => s.Work.Current.Command.Status == ECommandStatus.Failed),
+                "Нарушена очерёдность станций при общем счёте");
+            Debug.Log("TRADE_QUEUE_PASS");
+
+            static int Winner(WorldSnapshot world, int station)
+            {
+                var dock = Dock(world, station).DockedShips;
+                var paid = dock.FindAll(s => s.Work.Current.Command.Status == ECommandStatus.Success);
+                Check(dock.Count == 2 && paid.Count == 1 && paid[0].Cargo.Used == DeliveryQuantity &&
+                    world.Systems[0].Stations[station].Cargo.Used == 0, "Не прошла покупка на одной из станций");
+                return paid[0].Uid.Id;
             }
         }
 
