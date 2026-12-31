@@ -26,8 +26,23 @@ namespace _Project.Scripts.Thinker
                 var stations = index.Source.Systems[area].Stations;
                 foreach (var station in stations)
                 {
-                    if (!index.Markets.TryGetValue((ship.Owner.Id, station.Uid.Id), out var report)) continue;
-                    foreach (var bid in report.Buy)
+                    // Доступ проверяется при поиске и повторно при исполнении сделки.
+                    var market = index.MarketForPlanning(station, ship.Owner);
+                    if (market == null) continue;
+                    IEnumerable<OrderBy> buy;
+                    IEnumerable<OrderSell> sell;
+                    if (ship.Owner.FractionType == EFractionTypes.Player)
+                    {
+                        buy = market.OrdersBuy.Values;
+                        sell = market.OrdersSell.Values;
+                    }
+                    else
+                    {
+                        if (!index.Markets.TryGetValue((ship.Owner.Id, station.Uid.Id), out var report)) continue;
+                        buy = report.Buy;
+                        sell = report.Sell;
+                    }
+                    foreach (var bid in buy)
                     {
                         if (bid.Amount <= 0 || bid.Price <= 0 || !StationTradePlanner.IsTradable(bid.Key)) continue;
                         if (!buyers.TryGetValue(bid.Key, out var list)) buyers[bid.Key] = list = new();
@@ -36,7 +51,7 @@ namespace _Project.Scripts.Thinker
                         if (amount > 0 && travel.Turns(system, ship.Position, area, station.Position) >= 0)
                             Consider(bid.Price, 0, station.Uid.Id, bid.Key, amount);
                     }
-                    foreach (var offer in report.Sell)
+                    foreach (var offer in sell)
                         if (offer.Amount > 0 && offer.Price > 0) sellers.Add((area, station, offer));
                 }
             }

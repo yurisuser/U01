@@ -24,6 +24,7 @@ namespace _Project.Scripts.Editor
         public static void Run()
         {
             VerifyChoice();
+            VerifyMarketAccess();
             VerifyEqualOffers();
             VerifyTradeArea();
             VerifyNpcTrip();
@@ -101,7 +102,7 @@ namespace _Project.Scripts.Editor
             Check(Trader(informed).Work.Mission.Order.DestinationId == ports[2].Uid.Id,
                 "Не использованы общие сведения фракции");
 
-            // На момент наблюдения денег не было. После исчезновения разведчика цена устарела.
+            // После ухода разведчика сохраняется ID. Отменённой заявки больше нет и после загрузки.
             ship.Owner.Money = 0;
             var observed = Step(world, 0);
             observed.Systems[0].State.Ships.Clear();
@@ -109,8 +110,39 @@ namespace _Project.Scripts.Editor
             var loaded = Reload(observed);
             Trader(loaded).Owner.Money = ChainPlayerBudget;
             for (int i = 0; i < ThinkerConsts.RetryTurns; i++) loaded = Step(loaded, 0);
-            Check(Trader(loaded).Work.Mission.Order.DestinationId == ports[2].Uid.Id,
-                "Устаревшая заявка потеряна при загрузке или обновлена без контакта");
+            Check(Trader(loaded).Work.Mission.Order.Type == EOrderType.None,
+                "Торговец выбрал отменённую заявку по устаревшей цене");
+            Demand(loaded.Systems[0].Stations[2], RaisedPrice, PartialDemand);
+            for (int i = 0; i < ThinkerConsts.RetryTurns; i++) loaded = Step(loaded, -1);
+            var fresh = Trader(loaded).Work.Mission.Order;
+            Check(fresh.DestinationId == ports[2].Uid.Id && fresh.Amount == PartialDemand,
+                "После загрузки не виден новый спрос известной станции без наблюдателя");
+        }
+
+        // Переключаем доступ через настройки владельца, затем проверяем выбор со стороны покупателя.
+        private static void VerifyMarketAccess()
+        {
+            var world = MarketWorld();
+            var ports = world.Systems[0].Stations;
+            var trader = Trader(world);
+            trader.Cargo.Add(Ore, SupplyHold);
+            ports[2].Position = Vector3.left * (ThinkerConsts.DetectionRadius + DistantBuyerRange);
+            var owner = ports[2].Owner;
+            ports[2].Owner = trader.Owner;
+            Check(StationTradePlanner.TrySetTradeSettings(ports[2], false), "Не удалось закрыть рынок");
+            Check(Destination() == ports[2].Uid.Id, "Своя закрытая станция без наблюдателя пропущена");
+            ports[2].Owner = owner;
+            world.DiscoverStation(ports[2]);
+            world = Reload(world);
+            ports = world.Systems[0].Stations;
+            Check(world.IsStationKnown(ports[2]) && Destination() == ports[1].Uid.Id,
+                "Закрытый рынок забыли или выбрали при поиске");
+            ports[2].Owner = Trader(world).Owner;
+            Check(StationTradePlanner.TrySetTradeSettings(ports[2], true), "Не удалось открыть рынок");
+            ports[2].Owner = ports[1].Owner;
+            Check(Destination() == ports[2].Uid.Id, "После открытия потребовалась повторная разведка");
+
+            int Destination() => Trader(Step(world, 0)).Work.Mission.Order.DestinationId;
         }
 
         // На втором ходу прежние ключи дают разные результаты для нового рейса и продажи из трюма.

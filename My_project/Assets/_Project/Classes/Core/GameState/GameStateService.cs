@@ -3,6 +3,7 @@ using _Project.Items;
 using _Project.Scripts.Thinker;
 using _Project.Scripts.Core.GameState.GameStateMembers;
 using _Project.Scripts.Galaxy.Data;
+using _Project.Scripts.Stations;
 
 namespace _Project.Scripts.Core.GameState
 {
@@ -22,6 +23,14 @@ namespace _Project.Scripts.Core.GameState
         public PlayerOrderBuffer Orders { get; } = new();
         public WorldSnapshot Previous { get; private set; }
         public WorldSnapshot Current { get; private set; }
+        internal bool ObserverMode { get; set; }
+
+        // Просмотр карточки использует опубликованный снимок и сам по себе ничего не открывает.
+        public TradeModuleState StationMarket(in Station station)
+        {
+            if (Current == null || Current.Player?.InTransit == true) return null;
+            return StationTradePlanner.PlayerMarket(station, Current.PlayerKnownStations, ObserverMode && Current.Player == null);
+        }
 
         internal void ReachBoundary()
         {

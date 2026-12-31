@@ -107,6 +107,11 @@ namespace _Project.Scripts.Thinker
             if (_complete) return true;
             if (!_closed || !_worker.IsCompleted) return false;
             _worker.GetAwaiter().GetResult(); // Исключение из расчёта запрещает публикацию.
+            // Снова собираем из N при пересчёте. Отменённый маршрут не открывает станции.
+            _target.PlayerKnownStations.Clear();
+            _target.PlayerKnownStations.UnionWith(_index.PlayerKnownStations);
+            foreach (var plan in _plans)
+                if (plan.Discoveries != null) _target.PlayerKnownStations.UnionWith(plan.Discoveries);
             // Поручения выданы по N. К моменту расчёта сделки уже действуют новые условия станции.
             if (_trade?.Count > 0)
                 foreach (var system in _target.Systems)
@@ -123,6 +128,12 @@ namespace _Project.Scripts.Thinker
                 foreach (var entry in _arrivals)
                 {
                     _target.Systems[entry.ToSystemIndex].State.Ships.Add(entry.Ship);
+                    // Прибытие происходит после прохода систем. Контакт у выхода виден в N+1.
+                    var stations = _target.Systems[entry.ToSystemIndex].Stations;
+                    if (entry.Ship.Owner?.FractionType == EFractionTypes.Player && stations != null)
+                        foreach (var station in stations)
+                            if (station.InRadarRange(entry.Ship.Position))
+                                _target.DiscoverStation(station);
                     if (_target.Player?.Aboard(entry.Ship) == true)
                         _target.Player = _target.Player.MoveTo(entry.ToSystemIndex);
                 }

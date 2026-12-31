@@ -13,6 +13,13 @@ namespace _Project.Scripts.Thinker
     // Думатель на уровне станции выбирает направление торговли и объём заявки по каждому товару.
     public static class StationTradePlanner
     {
+        // Карточка и оба планировщика читают одни и те же опубликованные заявки.
+        internal static TradeModuleState PlayerMarket(in Station station, HashSet<int> known, bool observer = false)
+        {
+            if (station.Owner?.FractionType == EFractionTypes.Player) return MarketFor(station, station.Owner);
+            return observer || known.Contains(station.Uid.Id) ? MarketFor(station) : null;
+        }
+
         // Общий поиск видит только открытые рынки. Своя фракция сохраняет доступ к закрытому рынку.
         public static TradeModuleState MarketFor(in Station station, Fraction visitor = null)
         {

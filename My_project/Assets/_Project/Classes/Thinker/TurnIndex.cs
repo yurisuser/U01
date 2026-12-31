@@ -1,9 +1,11 @@
 using System;
 using System.Collections.Generic;
 using _Project.Scripts.Galaxy.Data;
+using _Project.Scripts.NPC.Fraction;
 using _Project.Scripts.Ships;
 using _Project.Scripts.Stations;
 using _Project.Scripts.Simulation.Jump;
+using UnityEngine;
 
 namespace _Project.Scripts.Thinker
 {
@@ -15,6 +17,7 @@ namespace _Project.Scripts.Thinker
         private readonly HashSet<(int attacker, int victim)> _shots = new();
         public readonly WorldSnapshot Source;
         public readonly Dictionary<(int owner, int station), MarketReport> Markets;
+        public readonly HashSet<int> PlayerKnownStations;
 
         public readonly bool PatrolOnly;
 
@@ -23,6 +26,7 @@ namespace _Project.Scripts.Thinker
             Source = source;
             PatrolOnly = patrolOnly;
             Markets = source.Markets;
+            PlayerKnownStations = new HashSet<int>(source.PlayerKnownStations);
             if (patrolOnly) return;
             // События N уже сохранены. Несколько орудий не дают стрелку лишних шансов при выборе цели.
             foreach (var e in source.Events)
@@ -34,13 +38,52 @@ namespace _Project.Scripts.Thinker
                 foreach (var station in stations)
                 {
                     _stations.Add(station.Uid.Id, (i, station));
+                    if (station.Owner?.FractionType == EFractionTypes.Player) PlayerKnownStations.Add(station.Uid.Id);
                     var dock = station.Module<DockModuleState>();
                     if (dock == null) continue;
                     foreach (var ship in dock.DockedShips) _docks.Add(ship.Uid.Id, station.Uid.Id);
                 }
             }
-            Markets = MarketReport.Observe(this);
+            Markets = new Dictionary<(int, int), MarketReport>(source.Markets);
+            ObserveStations(source, PlayerKnownStations, Markets);
         }
+
+        // На старте заполняем карту до публикации. При подготовке хода работаем только с копией.
+        internal static void ObserveStations(WorldSnapshot world, HashSet<int> known,
+            Dictionary<(int owner, int station), MarketReport> reports = null)
+        {
+            foreach (var system in world.Systems)
+            {
+                if (system.Stations == null || system.Stations.Length == 0) continue;
+                if (system.State != null)
+                    foreach (var ship in system.State.Ships) Observe(ship, ship.Position);
+                foreach (var station in system.Stations)
+                {
+                    var dock = station.Module<DockModuleState>();
+                    if (dock == null) continue;
+                    foreach (var ship in dock.DockedShips) Observe(ship, station.Position);
+                }
+
+                void Observe(Ship ship, Vector3 position)
+                {
+                    if (!ship.IsActive || ship.Owner == null || ship.Warp.Phase != EShipWarpPhase.Metric) return;
+                    bool player = ship.Owner.FractionType == EFractionTypes.Player;
+                    if (!player && (reports == null || ship.Work.Behavior != EShipBehavior.Trade)) return;
+                    foreach (var station in system.Stations)
+                    {
+                        if (!station.InRadarRange(position)) continue;
+                        if (player) known.Add(station.Uid.Id);
+                        else MarketReport.Observe(reports, station, ship.Owner, world.Turn);
+                    }
+                }
+            }
+        }
+
+        // Права определяет заказчик. Станции NPC получают заявки напрямую.
+        public TradeModuleState MarketForPlanning(in Station station, Fraction owner) =>
+            owner?.FractionType == EFractionTypes.Player
+                ? StationTradePlanner.PlayerMarket(station, PlayerKnownStations)
+                : StationTradePlanner.MarketFor(station, owner);
 
         public bool FiredAt(int attacker, int victim) => _shots.Contains((attacker, victim));
 

@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using _Project.Scripts.Core;
 using _Project.Scripts.Ships;
+using _Project.Scripts.Stations;
 using _Project.Scripts.Galaxy.Data;
 using _Project.Scripts.Simulation.Continuum;
 
@@ -15,6 +16,14 @@ namespace _Project.Scripts.Thinker
         public List<ContinuumTransit> Transit = new();
         public List<TurnEvent> Events = new();
         internal Dictionary<(int owner, int station), MarketReport> Markets = new();
+        // Общая карта фракции игрока сохраняется и при потере последнего корабля.
+        internal readonly HashSet<int> PlayerKnownStations = new();
+
+        // Нанесение станции на карту не требует ни дока, ни открытой торговли.
+        public void DiscoverStation(in Station station) => PlayerKnownStations.Add(station.Uid.Id);
+
+        public bool IsStationKnown(in Station station) =>
+            station.Owner?.FractionType == EFractionTypes.Player || PlayerKnownStations.Contains(station.Uid.Id);
 
         // Первичная посадка или пересадка в рабочем снимке. Проверяем оба места до записи.
         public void SeatPlayer(UID pilot, int systemIndex, int shipId)
@@ -38,6 +47,9 @@ namespace _Project.Scripts.Thinker
                 throw new InvalidOperationException("Корабль отсутствует или уже занят");
 
             var location = new PlayerLocation(pilot, shipId, systemIndex);
+            // Станции стартовой системы уже нанесены на карту. Пересадка новых сведений не даёт.
+            if (Player == null && Systems[systemIndex].Stations != null)
+                foreach (var station in Systems[systemIndex].Stations) DiscoverStation(station);
             if (previous != null) previous.PilotUid = default;
             next.PilotUid = pilot;
             Player = location;

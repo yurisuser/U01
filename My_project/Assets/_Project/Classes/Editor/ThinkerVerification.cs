@@ -31,6 +31,7 @@ namespace _Project.Scripts.Editor
             DockingVerification.Run();
             SupplyVerification.Run();
             FreeTradeVerification.Run();
+            VerifyStationDiscovery();
             VerifyPartialDelivery();
             VerifyDirect(0);
             VerifyDirect(-1);
@@ -127,6 +128,51 @@ namespace _Project.Scripts.Editor
             if (expectedLocal.HasValue) Check(recorded == expectedLocal, "Неверная система записи движения");
             Finish(calc);
             return target;
+        }
+
+        // Станция попадает в радиус только посередине пролёта. Отмена не должна открывать её навсегда.
+        private static void VerifyStationDiscovery()
+        {
+            var world = World();
+            var station = world.Systems[0].Stations[0];
+            var scout = world.Systems[0].State.Ships[0];
+            scout.Work = default;
+            float distance = ThinkerConsts.DetectionRadius + FarContact;
+            scout.Position = Vector3.down * distance;
+            scout.Stats.WarpSpeed = 0;
+            scout.CurrentSpeed = 2 * distance / SimulationConsts.GlobalStepSeconds;
+            scout.Stats.MetricSpeed = scout.CurrentSpeed / SimulationConsts.MetricSpaceSpeedMultiplier;
+            scout.Stats.Acceleration = scout.CurrentSpeed / SimulationConsts.LocalStepSeconds;
+            var course = new Dictionary<int, ShipOrder> { [PlayerShipId] = ShipOrder.Move(Vector3.up * (distance + FarContact)) };
+            var remote = world.Systems[1].Stations[0];
+            world.Systems[1].State.Ships.Add(Transport(PlayerShipId + 1, scout.Owner));
+            var next = new WorldSnapshot();
+            using var calc = new TurnCalculation();
+            calc.PrepareTurn(world, next, 0, new ShipTurnPlayback(), course);
+            Finish(calc);
+            Check(next.Systems[0].State.Ships[0].Position.y > ThinkerConsts.DetectionRadius,
+                "Корабль не успел выйти за границу радара");
+            Check(next.IsStationKnown(station) && !world.IsStationKnown(station),
+                "Короткий контакт потерян или изменил исходный снимок");
+            calc.Revise(new Dictionary<int, ShipOrder> { [PlayerShipId] = new ShipOrder { Type = EOrderType.Hold } });
+            Finish(calc);
+            Check(!next.IsStationKnown(station) && next.IsStationKnown(remote),
+                "Пересчёт оставил отменённое открытие или стёр сведения другой системы");
+            var background = Step(world, -1, manual: course);
+            Check(background.IsStationKnown(station), "Фоновый пролёт не открыл станцию");
+
+            var state = new Core.GameState.GameStateService();
+            _ = new TurnController(state, calc, initial: world);
+            Check(state.StationMarket(station) == null, "Просмотр неизвестной станции открыл её рынок");
+            Check(state.StationMarket(remote) != null, "При запуске потерян контакт удалённого разведчика");
+            world.Systems[1].State.Ships.Clear();
+            world.SeatPlayer(scout.PilotUid, 0, scout.Uid.Id);
+            Check(state.StationMarket(station) != null && state.StationMarket(remote) != null,
+                "Первичная посадка не объединила карту стартовой системы с открытиями разведчика");
+            var market = (TradeModuleState)remote.Modules[1].State;
+            market.OrdersSell.Clear();
+            Check(state.StationMarket(remote).OrdersSell.Count == 0, "В карточке осталась снятая заявка");
+            Debug.Log("PLAYER_STATION_DISCOVERY_PASS");
         }
 
         private static void VerifyDirect(int local)
@@ -373,8 +419,15 @@ namespace _Project.Scripts.Editor
             transit.Systems[1].links = Array.Empty<int>();
             for (int i = 0; i < ContinuumConsts.JumpDurationTurns; i++) transit = Step(transit, 1, expectedLocal: -1);
             Check(transit.Player.InTransit && transit.Transit.Count == 1, "Раннее прибытие при закрытом выходе");
+            var transitState = new Core.GameState.GameStateService();
+            using var transitCalc = new TurnCalculation();
+            _ = new TurnController(transitState, transitCalc, initial: transit);
+            Check(transitState.StationMarket(transit.Systems[0].Stations[0]) == null, "Пилот получает цены в переходе");
             transit.Systems[1].links = new[] { 0 };
+            Check(JumpPoint.TryCreate(transit.Systems, 1, 0, out var exit), "Нет выхода в соседнюю систему");
+            transit.Systems[1].Stations[0].Position = exit.Center;
             var arrival = Step(transit, 0, expectedLocal: 1);
+            Check(arrival.IsStationKnown(arrival.Systems[1].Stations[0]), "Станция у выхода не открылась при прибытии");
             Check(arrival.Player.SystemIndex == 1 && arrival.Transit.Count == 0 && arrival.Systems[1].State.Ships.Count == 1, "Не восстановлен выход");
         }
 
@@ -565,6 +618,7 @@ namespace _Project.Scripts.Editor
 
             // При равной цене обе партии закрывают заявку, местная быстрее.
             var partial = World(StationVerificationConsts.SmallSupplyBatch);
+            partial.DiscoverStation(partial.Systems[1].Stations[0]);
             var localShip = partial.Systems[0].State.Ships[0];
             localShip.Work = ship.Work;
             localShip.Cargo.Capacity = StationVerificationConsts.SupplyHold;
@@ -588,6 +642,8 @@ namespace _Project.Scripts.Editor
             shortStock.Systems[0].State.Ships[0].Cargo.Capacity = StationVerificationConsts.SupplyHold;
             var market = (TradeModuleState)shortStock.Systems[0].Stations[1].Modules[1].State;
             market.OrdersBuy[Goods] = new OrderBy { Key = Goods, Amount = StationVerificationConsts.SupplyHold, Price = SalePrice };
+            Check(Dock(Step(shortStock, 0), 0).DockedShips.Count == 1, "Неизвестный дальний рынок вытеснил местный");
+            shortStock.DiscoverStation(shortStock.Systems[1].Stations[0]);
             var trip = Step(shortStock, 0);
             var remote = (trip.Transit.Count == 0 ? trip.Systems[0].State.Ships[0] : trip.Transit[0].Ship).Work.Mission.Order;
             Check(remote.TargetId == shortStock.Systems[1].Stations[0].Uid.Id && remote.Amount == StationVerificationConsts.SupplyHold,

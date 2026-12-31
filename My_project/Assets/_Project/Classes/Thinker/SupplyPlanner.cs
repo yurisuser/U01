@@ -143,7 +143,7 @@ namespace _Project.Scripts.Thinker
                 {
                     int id = buyer.Uid.Id;
                     if (id == home.Uid.Id) continue;
-                    var market = StationTradePlanner.MarketFor(buyer, ship.Owner);
+                    var market = index.MarketForPlanning(buyer, home.Owner);
                     if (market == null || !market.OrdersBuy.TryGetValue(key, out var bid) || bid.Price < minimum) continue;
                     int demand = bid.Amount;
                     if (sales != null && sales.TryGetValue((id, key), out int pending)) demand -= pending;
@@ -180,7 +180,7 @@ namespace _Project.Scripts.Thinker
             {
                 int id = seller.Uid.Id;
                 if (id == homeId) continue;
-                var offers = StationTradePlanner.MarketFor(seller, ship.Owner)?.OrdersSell;
+                var offers = index.MarketForPlanning(seller, home.station.Owner)?.OrdersSell;
                 if (offers == null || offers.Count == 0) continue;
                 long turns = 0; // Считаем путь один раз для всех подходящих товаров продавца.
                 foreach (var request in need)

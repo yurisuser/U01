@@ -36,6 +36,7 @@ namespace _Project.Scripts.Core
             _viewReady = viewReady;
             _playbackSeconds = _elapsed = playbackSeconds;
             _current = initial ?? new WorldSnapshot { Systems = state.Galaxy, Turn = state.CurrentTurnNumber };
+            TurnIndex.ObserveStations(_current, _current.PlayerKnownStations);
             _state.StartAt(_current);
         }
 

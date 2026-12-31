@@ -1,12 +1,11 @@
 using System.Collections.Generic;
 using System.Linq;
-using _Project.Scripts.Const;
-using _Project.Scripts.Ships;
+using _Project.Scripts.NPC.Fraction;
 using _Project.Scripts.Stations;
 
 namespace _Project.Scripts.Thinker
 {
-    // Копии заявок принадлежат фракции. После публикации их не меняем даже при пересчёте хода.
+    // Снимки заявок нужны только свободным торговцам NPC.
     internal sealed class MarketReport
     {
         public readonly int Turn;
@@ -20,33 +19,15 @@ namespace _Project.Scripts.Thinker
             Sell = sell;
         }
 
-        public static Dictionary<(int owner, int station), MarketReport> Observe(TurnIndex index)
+        // Несколько торговцев одной фракции получают одну копию предложений на ход.
+        public static void Observe(Dictionary<(int owner, int station), MarketReport> reports,
+            in Station station, Fraction owner, int turn)
         {
-            var world = index.Source;
-            var reports = new Dictionary<(int, int), MarketReport>(world.Markets);
-            float rangeSquared = ThinkerConsts.DetectionRadius * ThinkerConsts.DetectionRadius;
-            foreach (var system in world.Systems)
-            {
-                if (system.Stations == null || system.Stations.Length == 0) continue;
-                foreach (var ship in system.Residents())
-                {
-                    if (!ship.IsActive || ship.Warp.Phase != EShipWarpPhase.Metric || ship.Owner == null ||
-                        (ship.Owner.FractionType != EFractionTypes.Player &&
-                        ship.Work.Behavior != EShipBehavior.Trade)) continue;
-                    int dock = index.DockOf(ship);
-                    foreach (var station in system.Stations)
-                    {
-                        if (dock != station.Uid.Id && (ship.Position - station.Position).sqrMagnitude > rangeSquared) continue;
-                        var key = (ship.Owner.Id, station.Uid.Id);
-                        if (reports.TryGetValue(key, out var previous) && previous.Turn == world.Turn) continue;
-                        var market = StationTradePlanner.MarketFor(station, ship.Owner);
-                        if (market == null) reports.Remove(key);
-                        else reports[key] = new MarketReport(world.Turn, market.OrdersBuy.Values.ToArray(),
-                            market.OrdersSell.Values.ToArray());
-                    }
-                }
-            }
-            return reports;
+            var key = (owner.Id, station.Uid.Id);
+            if (reports.TryGetValue(key, out var previous) && previous.Turn == turn) return;
+            var market = StationTradePlanner.MarketFor(station, owner);
+            if (market == null) reports.Remove(key);
+            else reports[key] = new MarketReport(turn, market.OrdersBuy.Values.ToArray(), market.OrdersSell.Values.ToArray());
         }
     }
 }

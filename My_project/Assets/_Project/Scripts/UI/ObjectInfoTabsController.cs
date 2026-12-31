@@ -443,8 +443,7 @@ namespace _Project.Scripts.UI
             _starParamText = paramList.ToString();
             _starValueText = valueList.ToString();
             BuildStationModulesInfo(station.Modules, station.Storage);
-            var own = station.Owner?.FractionType == EFractionTypes.Player;
-            BuildStationOrdersInfo(StationTradePlanner.MarketFor(station, own ? station.Owner : null), station.Cargo);
+            BuildStationOrdersInfo(GameBootstrap.GameState.StationMarket(station));
             _tradeControls?.Show(systemIndex, station);
 
             UpdateParamPanels(GetActiveTabTextOrDefault());
@@ -584,9 +583,9 @@ namespace _Project.Scripts.UI
             }
         }
 
-        private void BuildStationOrdersInfo(TradeModuleState tradeState, Cargo cargoState)
+        private void BuildStationOrdersInfo(TradeModuleState tradeState)
         {
-            if (tradeState == null || cargoState == null)
+            if (tradeState == null)
             {
                 _buyParamText = "buy:";
                 _buyValueText = "none";
@@ -596,7 +595,7 @@ namespace _Project.Scripts.UI
             }
 
             BuildBuyOrdersList(tradeState.OrdersBuy, out _buyParamText, out _buyValueText);
-            BuildSellOrdersList(tradeState.OrdersSell, cargoState, out _sellParamText, out _sellValueText);
+            BuildSellOrdersList(tradeState.OrdersSell, out _sellParamText, out _sellValueText);
         }
 
         private static void BuildBuyOrdersList(
@@ -629,7 +628,6 @@ namespace _Project.Scripts.UI
 
         private static void BuildSellOrdersList(
             System.Collections.Generic.Dictionary<ItemKey, OrderSell> orders,
-            Cargo cargoState,
             out string paramText,
             out string valueText)
         {
@@ -646,11 +644,10 @@ namespace _Project.Scripts.UI
             foreach (var pair in orders)
             {
                 var order = pair.Value;
-                // Часть запаса может потребляться самой станцией.
-                int available = System.Math.Min(order.Amount, GetStock(cargoState, pair.Key));
-                if (available <= 0) continue;
+                // Объём публичной заявки уже исключает собственные нужды станции.
+                if (order.Amount <= 0) continue;
                 paramList.Append(GetGoodsName(pair.Key)).Append('\n');
-                valueList.Append($"{Credits.Format(order.Price)} / {FormatCompactInt(available)}").Append('\n');
+                valueList.Append($"{Credits.Format(order.Price)} / {FormatCompactInt(order.Amount)}").Append('\n');
             }
 
             paramText = paramList.Length == 0 ? "sell:" : paramList.ToString();
@@ -663,14 +660,6 @@ namespace _Project.Scripts.UI
                 return string.IsNullOrWhiteSpace(info.DisplayName) ? key.ToString() : info.DisplayName;
 
             return key.ToString();
-        }
-
-        private static int GetStock(Cargo cargoState, ItemKey key)
-        {
-            if (cargoState == null)
-                return 0;
-
-            return cargoState.GetAmount(key);
         }
 
         private static string FormatCompactInt(int value)

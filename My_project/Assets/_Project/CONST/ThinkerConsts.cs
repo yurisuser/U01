@@ -29,7 +29,8 @@ namespace _Project.Scripts.Const
         public const int TradeResultFormat = 14; // Количество и сумма исполненной сделки в команде.
         public const int AttackRuleFormat = 15; // Основание автоматической погони в задаче атаки.
         public const int LocalOutlawFormat = 16; // Розыск хранится отдельно для каждой системы.
-        public const int SaveFormat = LocalOutlawFormat;
+        public const int KnownStationsFormat = 17; // Станции на карте игрока сохраняются по ID, без цен.
+        public const int SaveFormat = KnownStationsFormat;
         public const int SaveCollectionLimit = 10000000;
     }
 }

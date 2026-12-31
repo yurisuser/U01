@@ -2,11 +2,16 @@ using System.Collections.Generic;
 using _Project.Scripts.Stations;
 using _Project.Scripts.Ships;
 using _Project.Scripts.Galaxy.Data;
+using _Project.Scripts.Const;
+using UnityEngine;
 
 namespace _Project.Scripts.Thinker
 {
     internal static class StationAccess
     {
+        internal static bool InRadarRange(this in Station station, Vector3 observer) =>
+            (station.Position - observer).sqrMagnitude <= ThinkerConsts.DetectionRadius * ThinkerConsts.DetectionRadius;
+
         public static T Module<T>(this Station station) where T : class
         {
             if (station.Modules != null)

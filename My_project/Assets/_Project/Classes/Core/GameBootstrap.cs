@@ -67,6 +67,7 @@ namespace _Project.Scripts.Core
             var galaxy = GalaxyCreator.Create();
             FleetSetup.Populate(galaxy);
             _gameState.SetGalaxy(galaxy);
+            _gameState.ObserverMode = true; // Отладочный обзор без пилота. Карту игрока не заполняет.
             _gameState.DeactivateLocalSystem(); // В прототипе без пилота систему патруля выбирают вручную.
 
             _calculation = new TurnCalculation(patrolOnly: true);
