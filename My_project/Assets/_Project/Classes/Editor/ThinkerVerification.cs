@@ -26,6 +26,7 @@ namespace _Project.Scripts.Editor
         public static void Run()
         {
             VerifyGuardChoice();
+            GuardCombatVerification.Run();
             StationVerification.Run();
             SupplyVerification.Run();
             FreeTradeVerification.Run();
@@ -65,7 +66,7 @@ namespace _Project.Scripts.Editor
 
         internal static Ship Transport(int id, Fraction owner) => TestShip(id, owner, EShipType.Transport);
 
-        private static Ship TestShip(int id, Fraction owner, EShipType type)
+        internal static Ship TestShip(int id, Fraction owner, EShipType type)
         {
             return new Ship(new UID(EEntityType.Ship, id), new UID(EEntityType.Individ, id), owner, type, Vector3.zero,
                 Quaternion.identity, 100, 0, 1000, 6, true, 100, 1, type == EShipType.Transport ? "transport" : "fighter", 100);

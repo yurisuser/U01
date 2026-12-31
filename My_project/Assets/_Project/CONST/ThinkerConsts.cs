@@ -9,6 +9,7 @@ namespace _Project.Scripts.Const
         public const float DistressVisitRadius = DetectionRadius * 0.5f;
         public const int SeedMultiplier = 397; // связывает ID корабля и номер хода
         public const int GuardTargetSeed = 79; // Выбор нарушителя при начале преследования.
+        public const int GuardDefenseSeed = 83; // Выбор нападавшего для самообороны патруля.
         public const int PatrolOrbit = 7; // Граница стартовых позиций и точек обхода тестового патруля.
         public const int ThreatTurns = 15;
         public const int OutlawTurns = 15;
@@ -26,7 +27,8 @@ namespace _Project.Scripts.Const
         public const int MoneyInCentsFormat = 12; // Баланс игрока, цены станций и отчёты рынка в копейках.
         public const int DepositAbundanceFormat = 13; // Распространённость на планетах и лунах.
         public const int TradeResultFormat = 14; // Количество и сумма исполненной сделки в команде.
-        public const int SaveFormat = TradeResultFormat;
+        public const int AttackRuleFormat = 15; // Основание автоматической погони в задаче атаки.
+        public const int SaveFormat = AttackRuleFormat;
         public const int SaveCollectionLimit = 10000000;
     }
 }

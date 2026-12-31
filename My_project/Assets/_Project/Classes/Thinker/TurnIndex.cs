@@ -12,6 +12,7 @@ namespace _Project.Scripts.Thinker
     {
         private readonly Dictionary<int, (int system, Station station)> _stations = new();
         private readonly Dictionary<int, int> _docks = new();
+        private readonly HashSet<(int attacker, int victim)> _shots = new();
         public readonly WorldSnapshot Source;
         public readonly Dictionary<(int owner, int station), MarketReport> Markets;
 
@@ -23,6 +24,9 @@ namespace _Project.Scripts.Thinker
             PatrolOnly = patrolOnly;
             Markets = source.Markets;
             if (patrolOnly) return;
+            // События N уже сохранены. Несколько орудий не дают стрелку лишних шансов при выборе цели.
+            foreach (var e in source.Events)
+                if (e.Command == ECommandType.Fire) _shots.Add((e.ShipId, e.TargetId));
             for (int i = 0; i < source.Systems.Length; i++)
             {
                 var stations = source.Systems[i].Stations;
@@ -37,6 +41,8 @@ namespace _Project.Scripts.Thinker
             }
             Markets = MarketReport.Observe(this);
         }
+
+        public bool FiredAt(int attacker, int victim) => _shots.Contains((attacker, victim));
 
         // Работу для остальных кораблей Думатель выбирает по общим правилам NPC и автопилота.
         public bool IsPlayerShip(Ship ship) => Source.Player?.Aboard(ship) == true;

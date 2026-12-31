@@ -65,14 +65,21 @@ namespace _Project.Scripts.Thinker
                 if (ship.Warp.Phase == EShipWarpPhase.Metric) ship.Warp = default;
             }
 
+            // Сначала проверяем прежнюю цель. Потеря контакта с ней не должна скрыть новое нападение.
+            Ship contact = null;
+            if (!work.Escaping && work.Mission.AttackRule != EAttackRule.None)
+                contact = ReviewGuardAttack(ship, system, index);
+
             // Личную цель выбирает игрок. У наёмного пилота и автопилота действует самосохранение.
             if (automatic && !work.Escaping && work.AttackedOn > 0 && work.AttackedOn == turn - 1 &&
                 index.DockOf(ship) == 0)
             {
                 if (ship.Type == EShipType.Transport)
+                {
+                    if (work.Mission.AttackRule != EAttackRule.None) work.Mission = default; // Бой прерван спасением.
                     work.Escape = Escape(ship, system, index, ECommandType.None);
-                else if (!hasManualOrder)
-                    work.Mission = new TaskFrame { Order = new ShipOrder { Type = EOrderType.Attack, TargetId = work.AttackerId } };
+                }
+                else if (!hasManualOrder) Defend(ship, system, index);
             }
 
             if (automatic && !hasManualOrder && !work.Escaping && work.Behavior == EShipBehavior.Guard &&
@@ -82,12 +89,76 @@ namespace _Project.Scripts.Thinker
             if (automatic && !hasManualOrder && !work.Escaping && work.Mission.Order.Type == EOrderType.None && turn >= work.RetryAt)
             {
                 work.Mission = RouteProgram.Start(DefaultOrder(ship, system, index, ref count));
+                if (work.Behavior == EShipBehavior.Guard && work.Mission.Order.Type == EOrderType.Attack)
+                    work.Mission.AttackRule = EAttackRule.Outlaw;
                 if (work.Mission.Order.Type == EOrderType.None) work.RetryAt = turn + ThinkerConsts.RetryTurns;
             }
             ref var frame = ref (work.Escaping ? ref work.Escape : ref work.Mission);
             if (frame.Order.Type == EOrderType.None) return;
-            frame.Command = Next(ship, system, index, ref frame, ref count);
+            if (frame.Order.Type == EOrderType.Attack && frame.Command.Status == ECommandStatus.Failed) return;
+            frame.Command = Next(ship, system, index, ref frame, ref count, contact);
         }
+
+        private static void Defend(Ship ship, int system, TurnIndex index)
+        {
+            ref var work = ref ship.Work;
+            if (work.Behavior != EShipBehavior.Guard)
+            {
+                work.Mission = RouteProgram.Start(new ShipOrder { Type = EOrderType.Attack, TargetId = work.AttackerId });
+                return;
+            }
+            // Действующая самооборона не прерывается другой реакцией того же приоритета.
+            if (work.Mission.AttackRule == EAttackRule.SelfDefense) return;
+            var response = GuardTarget(ship, system, index, defending: true);
+            if (response.Type == EOrderType.Attack)
+                work.Mission = new TaskFrame { Order = response, AttackRule = EAttackRule.SelfDefense };
+        }
+
+        // Для самообороны нужны выстрелы в N. Старые угрозы и ответ уже преследуемой цели не меняют задачу.
+        private static ShipOrder GuardTarget(Ship guard, int system, TurnIndex index, bool defending)
+        {
+            var sector = index.Source.Systems[system];
+            if (!defending && sector.OwnerFrac == null) return default;
+            int id = guard.Uid.Id;
+            List<ShipOrder> targets = null;
+            foreach (var other in sector.State.Ships)
+            {
+                int target = other.Uid.Id;
+                if (target == id || !Visible(guard, other)) continue;
+                if (defending)
+                {
+                    if (!index.FiredAt(target, id)) continue;
+                    var order = guard.Work.Mission.Order;
+                    if (order.Type == EOrderType.Attack && order.TargetId == target) continue;
+                }
+                else if (other.Work.OutlawUntil <= index.Source.Turn) continue;
+                (targets ??= new List<ShipOrder>()).Add(new ShipOrder { Type = EOrderType.Attack, TargetId = target });
+            }
+            int operation = defending ? ThinkerConsts.GuardDefenseSeed : ThinkerConsts.GuardTargetSeed;
+            return targets == null ? default : OrderChoice.Pick(targets, index.Source.Turn + 1, id, operation);
+        }
+
+        // Координаты в снимке N сами по себе не дают патрулю контакт.
+        private static Ship ReviewGuardAttack(Ship guard, int system, TurnIndex index)
+        {
+            ref var pursuit = ref guard.Work.Mission;
+            var sector = index.Source.Systems[system];
+            foreach (var other in sector.State.Ships)
+            {
+                if (other.Uid.Id != pursuit.Order.TargetId || !Visible(guard, other)) continue;
+                bool defending = pursuit.AttackRule == EAttackRule.SelfDefense && guard.Threats.ContainsKey(other.Uid.Id);
+                bool enforcing = sector.OwnerFrac != null && Combat.LawfulFire(guard, other, sector.OwnerFrac, index.Source.Turn + 1);
+                if (guard.Work.Behavior == EShipBehavior.Guard && (defending || enforcing)) return other;
+                pursuit = default; // Отмена без успеха, ошибки и задержки перед выбором следующей работы.
+                return null;
+            }
+            // Сохраняем приказ и результат до Consume. Право на новый бой не переносим.
+            pursuit = new TaskFrame { Order = pursuit.Order, Command = Fail("Цель потеряна") };
+            return null;
+        }
+
+        private static bool Visible(Ship guard, Ship other) => other.IsActive &&
+            (guard.Position - other.Position).sqrMagnitude <= ThinkerConsts.DetectionRadius * ThinkerConsts.DetectionRadius;
 
         private static void Consume(ref ShipWork work, int turn)
         {
@@ -159,16 +230,8 @@ namespace _Project.Scripts.Thinker
                     if (signal.Expires > index.Source.Turn)
                         return new ShipOrder { Type = EOrderType.Investigate, TargetId = signal.VictimId, Point = signal.Point };
 
-                // Местный нарушитель подлежит преследованию и в своей фракции.
-                List<ShipOrder> targets = null;
-                foreach (var other in state.Ships)
-                {
-                    if (other.Uid.Id == ship.Uid.Id || other.Work.OutlawUntil <= index.Source.Turn) continue;
-                    if (Vector3.Distance(ship.Position, other.Position) > ThinkerConsts.DetectionRadius) continue;
-                    (targets ??= new List<ShipOrder>()).Add(new ShipOrder { Type = EOrderType.Attack, TargetId = other.Uid.Id });
-                }
-                if (targets != null)
-                    return OrderChoice.Pick(targets, index.Source.Turn + 1, ship.Uid.Id, ThinkerConsts.GuardTargetSeed);
+                var target = GuardTarget(ship, system, index, defending: false);
+                if (target.Type == EOrderType.Attack) return target;
             }
             else if (behavior == EShipBehavior.Pirate)
                 foreach (var other in state.Ships)
@@ -198,7 +261,7 @@ namespace _Project.Scripts.Thinker
             return ShipOrder.Move(new Vector3(axis(), axis(), 0));
         }
 
-        private static ShipCommand Next(Ship ship, int system, TurnIndex index, ref TaskFrame task, ref int count)
+        private static ShipCommand Next(Ship ship, int system, TurnIndex index, ref TaskFrame task, ref int count, Ship contact)
         {
             var order = task.Order;
             int dock = index.DockOf(ship);
@@ -210,6 +273,7 @@ namespace _Project.Scripts.Thinker
                 if (order.Type == EOrderType.Attack)
                 {
                     if (dock != 0) return Running(ECommandType.Undock, dock);
+                    if (contact?.Uid.Id == target) return Running(ECommandType.Fire, target, contact.Position);
                     foreach (var other in index.Source.Systems[system].State.Ships)
                         if (other.Uid.Id == target)
                             return Running(ECommandType.Fire, target, other.Position);

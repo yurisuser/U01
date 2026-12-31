@@ -686,7 +686,11 @@ namespace _Project.Scripts.Core
                 command.TradeTotalCents = L(c.TradeTotalCents);
             }
             if (_version < ThinkerConsts.StationStateFormat) B(false); // Прежний признак покупки после стыковки.
-            return new TaskFrame { Order = order, Step = step, Command = command };
+            // По старому приказу нельзя отличить автоматическую погоню от прямой атаки.
+            var rule = _version >= ThinkerConsts.AttackRuleFormat && order.Type == EOrderType.Attack
+                ? (EAttackRule)I((int)frame.AttackRule) : EAttackRule.None;
+            bool resistance = rule != EAttackRule.None && B(frame.ArmedResistance);
+            return new TaskFrame { Order = order, AttackRule = rule, ArmedResistance = resistance, Step = step, Command = command };
         }
 
         private ShipOrder Order(ShipOrder o) => new()

@@ -28,7 +28,7 @@ namespace _Project.Scripts.Thinker
             foreach (var ship in ships)
                 ShipDecisions.Plan(ship, number, index, assigned, manual);
 
-            if (!index.PatrolOnly) Combat.Resolve(state, turn, Events);
+            if (!index.PatrolOnly) Combat.Resolve(state, system.OwnerFrac, turn, Events);
             foreach (var ship in state.Ships)
                 if (ship.IsActive) Flight.Begin(ship);
 
