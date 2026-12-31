@@ -38,7 +38,8 @@ namespace _Project.Scripts.UI
 
         public void Show(int systemIndex, in Station station)
         {
-            var trade = station.Owner?.FractionType == EFractionTypes.Player ? station.Module<TradeModuleData>() : null;
+            var trade = _state.CanContactStations && station.Owner?.FractionType == EFractionTypes.Player
+                ? station.Module<TradeModuleData>() : null;
             Panel.style.display = trade == null ? DisplayStyle.None : DisplayStyle.Flex;
             if (trade == null) return;
 

@@ -25,10 +25,13 @@ namespace _Project.Scripts.Core.GameState
         public WorldSnapshot Current { get; private set; }
         internal bool ObserverMode { get; set; }
 
+        // Связь определяет опубликованное положение пилота. В режиме без пилота перехода нет.
+        internal bool CanContactStations => Current != null && Current.Player?.InTransit != true;
+
         // Просмотр карточки использует опубликованный снимок и сам по себе ничего не открывает.
         public TradeModuleState StationMarket(in Station station)
         {
-            if (Current == null || Current.Player?.InTransit == true) return null;
+            if (!CanContactStations) return null;
             return StationTradePlanner.PlayerMarket(station, ObserverMode && Current.Player == null);
         }
 
@@ -41,7 +44,7 @@ namespace _Project.Scripts.Core.GameState
         // Настройки станции меняем на паузе. Показанный снимок остаётся доступен только для чтения.
         public bool TrySetStationTrade(int systemIndex, int stationId, bool allowExternal, params ItemKey[] goods)
         {
-            if (!AtBoundary || RunMode != ERunMode.Paused || Current == null ||
+            if (!CanContactStations || !AtBoundary || RunMode != ERunMode.Paused ||
                 (uint)systemIndex >= Current.Systems.Length) return false;
             var stations = Current.Systems[systemIndex].Stations;
             if (stations == null) return false;

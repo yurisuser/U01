@@ -10,8 +10,10 @@ using _Project.Scripts.Core.GameState;
 using _Project.Scripts.Galaxy.Data;
 using _Project.Scripts.Simulation;
 using _Project.Scripts.Thinker;
+using _Project.Scripts.UI;
 using UnityEditor;
 using UnityEngine;
+using UnityEngine.UIElements;
 
 namespace _Project.Scripts.Editor
 {
@@ -184,6 +186,21 @@ namespace _Project.Scripts.Editor
             start.SeatPlayer(new UID(EEntityType.Individ, VerificationConsts.PilotId), 0, VerificationConsts.PlayerShipId);
             using var calc = new TurnCalculation();
             var turns = new TurnController(state, calc, 1, start);
+            var card = AssetDatabase.LoadAssetAtPath<VisualTreeAsset>(StationVerificationConsts.StationCard).CloneTree();
+            var controls = new StationTradeControls(card.Q("StationTrade"), state);
+            int stationId = start.Systems[0].Stations[1].Uid.Id;
+
+            void CheckTradeBlocked()
+            {
+                var station = state.Current.Systems[0].Stations[1];
+                controls.Show(0, station);
+                Check(state.Current.Player.InTransit && state.AtBoundary && state.RunMode == ERunMode.Paused &&
+                    turns.CanSave, "Проверка связи должна проходить на паузе в переходе");
+                Check(!state.TrySetStationTrade(0, stationId, true) && !state.Orders.TryGetTrade(stationId, out _) &&
+                    turns.CanSave && state.AtBoundary, "Настройки в переходе изменили буфер или сорвали сохранение");
+                Check(controls.Panel.style.display.value == DisplayStyle.None && state.StationMarket(station) == null &&
+                    StationTradePlanner.MarketFor(station) == null, "В переходе открылись настройки или отменилось закрытие рынка");
+            }
 
             void Restore()
             {
@@ -205,21 +222,28 @@ namespace _Project.Scripts.Editor
 
             state.SelectSystemByIndex(1);
             Check(!state.ActivateLocalFromSelectedSystem() && !state.TryOrder(43, hold), "Управление через обзор B");
+            Wait(turns, () => turns.CanSave);
+            controls.Show(0, state.Current.Systems[0].Stations[1]);
+            Check(controls.Panel.style.display.value == DisplayStyle.Flex && state.TrySetStationTrade(0, stationId, false),
+                "Рассчитанный вылет преждевременно отключил связь со станцией");
             Restore();
             Check(state.SelectedSystemIndex == 1 && state.PlayerSystemIndex == 0 &&
                 !state.TryOrder(43, hold), "Сохранение подменило присутствие выбором карты");
             Advance();
             Check(state.ActiveLocalSystemIndex == 0 && state.Current.Player.InTransit &&
                 !state.TryOrder(VerificationConsts.PlayerShipId, hold), "Отправление из A");
+            CheckTradeBlocked();
             state.ClearSelectedSystem();
             Restore();
             Check(state.ActiveLocalSystemIndex == 0 && state.PlayerSystemIndex < 0, "Потерян ход отправления");
+            CheckTradeBlocked();
             Advance();
             Advance();
             Restore(); // Граница 23/24. В B уже подготовлена запись с прибытием.
             Check(state.CurrentTurnNumber == 23 && state.ActiveLocalSystemIndex < 0 &&
                 state.SelectedSystemIndex < 0 && state.Current.Player.InTransit &&
                 !state.TryOrder(43, hold), "Досрочное управление в B после загрузки");
+            CheckTradeBlocked();
             state.SetRequestedRunMode(ERunMode.Step);
             turns.Tick(0);
             Check(state.CurrentTurnNumber == 24 && state.ActiveLocalSystemIndex == 1 &&
@@ -232,6 +256,14 @@ namespace _Project.Scripts.Editor
             turns.Tick(0.01);
             Wait(turns, () => turns.CanSave);
             Check(visible.Count == 2 && state.TryOrder(43, hold), "Нет прибытия или приказа в B");
+            Wait(turns, () => turns.CanSave);
+            controls.Show(0, state.Current.Systems[0].Stations[1]);
+            Check(controls.Panel.style.display.value == DisplayStyle.Flex && !card.Q<Toggle>("ExternalTrade").value &&
+                state.TrySetStationTrade(0, stationId, true), "После выхода в B не восстановилась связь со станцией в A");
+            Advance();
+            Check(StationTradePlanner.MarketFor(state.Current.Systems[0].Stations[1]) != null,
+                "После восстановления связи рынок не открылся");
+            Debug.Log("STATION_TRADE_TRANSIT_PASS");
         }
 
         private static void VerifyOrders(double seconds)
