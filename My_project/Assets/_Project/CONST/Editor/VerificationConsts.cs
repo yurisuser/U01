@@ -40,6 +40,8 @@ namespace _Project.Scripts.Const
         public const float OrbitRadiusTolerance = 0.001f; // Погрешность координат float у края системы.
 
         // Мир для проверки перевозок и ручного управления.
+        public const int HomeSystemId = 125;
+        public const int NeighborSystemId = 847;
         public const int PlayerOwnerId = 1;
         public const int SellerOwnerId = 2;
         public const int DeliveryQuantity = 100;

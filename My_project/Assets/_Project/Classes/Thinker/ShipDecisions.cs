@@ -131,7 +131,7 @@ namespace _Project.Scripts.Thinker
                     var order = guard.Work.Mission.Order;
                     if (order.Type == EOrderType.Attack && order.TargetId == target) continue;
                 }
-                else if (other.Work.OutlawUntil <= index.Source.Turn) continue;
+                else if (!LocalLaw.IsOutlaw(other, sector, index.Source.Turn + 1)) continue;
                 (targets ??= new List<ShipOrder>()).Add(new ShipOrder { Type = EOrderType.Attack, TargetId = target });
             }
             int operation = defending ? ThinkerConsts.GuardDefenseSeed : ThinkerConsts.GuardTargetSeed;
@@ -147,7 +147,7 @@ namespace _Project.Scripts.Thinker
             {
                 if (other.Uid.Id != pursuit.Order.TargetId || !Visible(guard, other)) continue;
                 bool defending = pursuit.AttackRule == EAttackRule.SelfDefense && guard.Threats.ContainsKey(other.Uid.Id);
-                bool enforcing = sector.OwnerFrac != null && Combat.LawfulFire(guard, other, sector.OwnerFrac, index.Source.Turn + 1);
+                bool enforcing = sector.OwnerFrac != null && LocalLaw.LawfulFire(guard, other, sector, index.Source.Turn + 1);
                 if (guard.Work.Behavior == EShipBehavior.Guard && (defending || enforcing)) return other;
                 pursuit = default; // Отмена без успеха, ошибки и задержки перед выбором следующей работы.
                 return null;

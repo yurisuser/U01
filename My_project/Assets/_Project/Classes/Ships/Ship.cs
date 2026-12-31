@@ -28,6 +28,7 @@ namespace _Project.Scripts.Ships
 
         public Fraction Owner { get; set; }
         public System.Collections.Generic.Dictionary<int, int> Threats { get; } = new(); // ID и последний ход агро.
+        public System.Collections.Generic.Dictionary<int, int> OutlawUntil { get; } = new(); // ID системы и последний ход местного розыска.
         public Thinker.ShipWork Work; // Приказ и обе задачи относятся только к этому снимку.
 
         Cargo ITradeActor.Cargo => Cargo;

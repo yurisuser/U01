@@ -1,40 +1,28 @@
 using System.Collections.Generic;
 using UnityEngine;
 using _Project.Scripts.Const;
-using _Project.Scripts.NPC.Fraction;
+using _Project.Scripts.Galaxy.Data;
 using _Project.Scripts.Ships;
-using _Project.Scripts.Simulation;
 
 namespace _Project.Scripts.Thinker
 {
     internal static class Combat
     {
-        // Одни основания для продолжения погони и для оценки выстрела в системе под контролем фракции.
-        internal static bool LawfulFire(Ship attacker, Ship victim, Fraction owner, int turn)
-        {
-            if (owner == null || victim.Work.OutlawUntil >= turn) return true;
-            if (attacker.Work.OutlawUntil >= turn) return false;
-            return attacker.Work.Current.ArmedResistance && LocalPursuer(attacker, victim, owner);
-        }
-
-        private static bool LocalPursuer(Ship guard, Ship target, Fraction owner) =>
-            guard.Work.Behavior == EShipBehavior.Guard && guard.Owner?.Id == owner.Id &&
-            guard.Work.Current.Pursuing(target.Uid.Id);
-
         // Все дистанции взяты из начала хода, попадания применяются по времени выстрела.
-        public static void Resolve(LocalSysRuntimeContext state, Fraction owner, int turn, List<TurnEvent> events)
+        public static void Resolve(in StarSys system, int turn, ICollection<Ship> docking, List<TurnEvent> events)
         {
+            var state = system.State;
             state.Signals.RemoveAll(s => s.Expires < turn);
             var shots = new List<(Ship source, Ship target, float time, int damage)>();
             foreach (var ship in state.Ships)
             {
+                if (docking?.Contains(ship) == true) continue; // После захвата лучом замолкают и ответные турели.
                 var command = ship.Work.Current.Command;
                 int target = command.Type == ECommandType.Fire ? command.Target :
                     ship.Work.Escaping ? ship.Work.AttackerId : 0;
                 if (target == 0) continue; // Без боевого приказа и противника оружие не используется.
                 var victim = state.Ships.Find(other => other.Uid.Id == target);
-                if (victim == null || victim == ship || victim.Work.Current.Command.Type == ECommandType.Dock)
-                    continue; // С началом стыковки корабль уже под защитой дока.
+                if (victim == null || victim == ship || docking?.Contains(victim) == true) continue;
                 float distance = Vector3.Distance(ship.Position, victim.Position);
                 int guns = ship.Equipment.WeaponSlotsCount;
                 for (int i = 0; i < guns; i++)
@@ -65,7 +53,7 @@ namespace _Project.Scripts.Thinker
                     victim.Work.AttackerId = attacker.Uid.Id;
                     events.Add(new TurnEvent { Command = ECommandType.Fire, ShipId = attacker.Uid.Id,
                         TargetId = victim.Uid.Id, Time = shot.time, Position = victim.Position, Value = shot.damage });
-                    if (!LawfulFire(attacker, victim, owner, turn))
+                    if (!LocalLaw.LawfulFire(attacker, victim, system, turn))
                         (violations ??= new List<(Ship, Ship)>()).Add((attacker, victim));
                 }
                 // Одновременные выстрелы оценены по одним и тем же статусам.
@@ -73,8 +61,8 @@ namespace _Project.Scripts.Thinker
                 {
                     foreach (var (attacker, victim) in violations)
                     {
-                        attacker.Work.OutlawUntil = turn + ThinkerConsts.OutlawTurns;
-                        if (LocalPursuer(victim, attacker, owner))
+                        attacker.OutlawUntil[system.Uid.Id] = turn + ThinkerConsts.OutlawTurns;
+                        if (LocalLaw.LocalPursuer(victim, attacker, system))
                             victim.Work.Mission.ArmedResistance = true;
                         state.Signals.RemoveAll(s => s.VictimId == victim.Uid.Id);
                         state.Signals.Add(new DistressSignal { VictimId = victim.Uid.Id,

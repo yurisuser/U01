@@ -613,12 +613,19 @@ namespace _Project.Scripts.Core
                 {
                     Owner = owner, Cargo = cargo, CurrentSpeed = speed, Warp = travel, Work = work, Equipment = equipment
                 };
-            int threats = Count(ship.Threats.Count);
-            if (Reading)
-                for (int i = 0; i < threats; i++) ship.Threats.Add(I(0), I(0));
-            else foreach (var pair in ship.Threats) { I(pair.Key); I(pair.Value); }
+            Deadlines(ship.Threats);
+            if (_version >= ThinkerConsts.LocalOutlawFormat) Deadlines(ship.OutlawUntil);
             _ships.Add(id.Id, ship);
             return ship;
+        }
+
+        // Оба срока записываются парами «ID — последний ход», но у каждой таблицы свои ключи.
+        private void Deadlines(Dictionary<int, int> entries)
+        {
+            int count = Count(entries.Count);
+            if (Reading)
+                for (int i = 0; i < count; i++) entries.Add(I(0), I(0));
+            else foreach (var pair in entries) { I(pair.Key); I(pair.Value); }
         }
 
         private ShipWarpState Warp(ShipWarpState w) => new()
@@ -654,8 +661,10 @@ namespace _Project.Scripts.Core
             {
                 Behavior = (EShipBehavior)I((int)w.Behavior), SupervisorId = I(w.SupervisorId), Mission = Frame(w.Mission),
                 Escape = Frame(w.Escape), RetryAt = I(w.RetryAt), AttackedOn = I(w.AttackedOn), AttackerId = I(w.AttackerId),
-                CompletedOn = I(w.CompletedOn), EscapedOn = I(w.EscapedOn), OutlawUntil = I(w.OutlawUntil), Failure = Text(w.Failure)
+                CompletedOn = I(w.CompletedOn), EscapedOn = I(w.EscapedOn)
             };
+            if (_version < ThinkerConsts.LocalOutlawFormat) I(0); // В старом сроке нет места нарушения.
+            work.Failure = Text(w.Failure);
             if (_version >= ThinkerConsts.FreeTradeFormat && work.Behavior == EShipBehavior.Trade)
             {
                 if (B(w.TradeCenter.HasValue)) work.TradeCenter = I(w.TradeCenter.GetValueOrDefault());

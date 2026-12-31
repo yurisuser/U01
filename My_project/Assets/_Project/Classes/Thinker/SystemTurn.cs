@@ -6,6 +6,7 @@ using _Project.Scripts.Ships;
 using _Project.Scripts.Simulation;
 using _Project.Scripts.Simulation.Continuum;
 using _Project.Scripts.Stations;
+using UnityEngine;
 
 namespace _Project.Scripts.Thinker
 {
@@ -14,6 +15,7 @@ namespace _Project.Scripts.Thinker
         public readonly List<TradeRequest> Trades = new();
         public readonly List<ContinuumTransit> Departures = new();
         public readonly List<TurnEvent> Events = new();
+        private Dictionary<Ship, (DockModuleState dock, Vector3 position)> _admitted;
 
         public PlayerLocation Calculate(int number, StarSys system, TurnIndex index, Dictionary<int, ShipOrder> assigned,
             IReadOnlyDictionary<int, ShipOrder> manual, ShipTurnPlayback playback, PlayerLocation player = null)
@@ -21,6 +23,7 @@ namespace _Project.Scripts.Thinker
             Trades.Clear();
             Departures.Clear();
             Events.Clear();
+            _admitted?.Clear(); // При пересчёте прежние подтверждения недействительны.
             playback?.Clear();
             int turn = index.Source.Turn + 1;
             var state = system.State;
@@ -28,7 +31,12 @@ namespace _Project.Scripts.Thinker
             foreach (var ship in ships)
                 ShipDecisions.Plan(ship, number, index, assigned, manual);
 
-            if (!index.PatrolOnly) Combat.Resolve(state, system.OwnerFrac, turn, Events);
+            var stations = system.Stations ?? Array.Empty<Station>();
+            if (!index.PatrolOnly)
+            {
+                ConfirmDocking(system, stations, turn);
+                Combat.Resolve(system, turn, _admitted?.Keys, Events);
+            }
             foreach (var ship in state.Ships)
                 if (ship.IsActive) Flight.Begin(ship);
 
@@ -49,7 +57,6 @@ namespace _Project.Scripts.Thinker
             }
 
             // Меняем место корабля только после обхода. Только что прибывшие повторно не обрабатываются.
-            var stations = system.Stations ?? Array.Empty<Station>();
             for (int i = state.Ships.Count - 1; i >= 0; i--)
             {
                 var ship = state.Ships[i];
@@ -70,22 +77,14 @@ namespace _Project.Scripts.Thinker
                     state.Ships.RemoveAt(i);
                     continue;
                 }
-                if (command.Type != ECommandType.Dock) continue;
-                int id = command.Target;
-                var station = Array.Find(stations, s => s.Uid.Id == id);
-                var dock = station.Module<DockModuleState>();
-                if (dock == null)
-                {
-                    command.Status = ECommandStatus.Failed;
-                    command.Reason = "Нет дока";
-                    continue;
-                }
+                // Переносим только по подтверждению, в тот док, который уже захватил корабль.
+                if (command.Type != ECommandType.Dock || _admitted == null || !_admitted.TryGetValue(ship, out var accepted)) continue;
                 state.Ships.RemoveAt(i);
-                dock.DockedShips.Add(ship);
+                accepted.dock.DockedShips.Add(ship);
                 ship.CurrentSpeed = 0;
-                ship.Position = station.Position;
+                ship.Position = accepted.position;
                 command.Status = ECommandStatus.Success;
-                Events.Add(new TurnEvent { Command = ECommandType.Dock, ShipId = ship.Uid.Id, TargetId = id, Time = 1 });
+                Events.Add(new TurnEvent { Command = ECommandType.Dock, ShipId = ship.Uid.Id, TargetId = command.Target, Time = 1 });
                 RouteProgram.ContinueAfterDock(ref task);
             }
 
@@ -111,6 +110,34 @@ namespace _Project.Scripts.Thinker
             playback?.Record(state.Ships);
             Trades.Sort((a,b) => a.Priority != b.Priority ? a.Priority.CompareTo(b.Priority) : a.Ship.Uid.Id.CompareTo(b.Ship.Uid.Id));
             return player;
+        }
+
+        // Укрытие и торговый рейс используют один допуск. Доступ к рынку проверит сама сделка.
+        private void ConfirmDocking(in StarSys system, Station[] stations, int turn)
+        {
+            foreach (var ship in system.State.Ships)
+            {
+                ref var task = ref (ship.Work.Escaping ? ref ship.Work.Escape : ref ship.Work.Mission);
+                ref var command = ref task.Command;
+                if (!ship.IsActive || command.Type != ECommandType.Dock || command.Status != ECommandStatus.Running) continue;
+                var station = DockTarget(stations, command.Target);
+                var dock = station.Module<DockModuleState>();
+                if (dock == null || LocalLaw.IsOutlaw(ship, system, turn))
+                {
+                    command.Status = ECommandStatus.Failed;
+                    command.Reason = dock == null ? "Нет дока" : "Корабль вне закона в этой системе";
+                    continue;
+                }
+                (_admitted ??= new()).Add(ship, (dock, station.Position));
+            }
+        }
+
+        // TurnIndex ссылается на N. Корабль переносится в рабочий снимок N+1.
+        private static Station DockTarget(Station[] stations, int id)
+        {
+            foreach (var station in stations)
+                if (station.Uid.Id == id) return station;
+            return default;
         }
 
         private static void CheckDistressPoint(Ship ship, LocalSysRuntimeContext state)

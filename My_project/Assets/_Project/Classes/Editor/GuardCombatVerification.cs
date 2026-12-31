@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using _Project.Scripts.Const;
+using _Project.Scripts.Core;
 using _Project.Scripts.Galaxy.Data;
 using _Project.Scripts.NPC.Fraction;
 using _Project.Scripts.Ships;
@@ -23,6 +24,7 @@ namespace _Project.Scripts.Editor
             VerifyContact();
             VerifyOtherAttacker();
             VerifyLaw();
+            VerifyForeignStatus();
             Debug.Log("GUARD_COMBAT_PASS");
         }
 
@@ -38,14 +40,14 @@ namespace _Project.Scripts.Editor
         private static WorldSnapshot Encounter()
         {
             var owner = new Fraction(PlayerOwnerId, "local");
-            var system = new StarSys { OwnerFrac = owner, State = new LocalSysRuntimeContext() };
+            var system = new StarSys { Uid = new UID(EEntityType.Star, HomeSystemId), OwnerFrac = owner, State = new LocalSysRuntimeContext() };
             var guard = Fighter(GuardId, owner);
             guard.Work.Behavior = EShipBehavior.Guard;
             var target = TestShip(LocalOutlawId, new Fraction(SellerOwnerId, "visitor"), EShipType.Fighter);
             target.Position = Vector3.right * NearContact;
-            target.Work.OutlawUntil = ThinkerConsts.OutlawTurns;
+            target.OutlawUntil[HomeSystemId] = ThinkerConsts.OutlawTurns;
             system.State.Ships.AddRange(new[] { guard, target });
-            return new WorldSnapshot { Systems = new[] { system }, Turn = target.Work.OutlawUntil - 2 };
+            return new WorldSnapshot { Systems = new[] { system }, Turn = ThinkerConsts.OutlawTurns - 2 };
         }
 
         private static Ship Find(WorldSnapshot world, int id) => world.Systems[0].State.Ships.Find(s => s.Uid.Id == id);
@@ -105,8 +107,8 @@ namespace _Project.Scripts.Editor
             var first = Step(source, 0);
             var reply = Step(first, -1, manual: Attack(LocalOutlawId, GuardId));
             int until = reply.Turn + ThinkerConsts.OutlawTurns;
-            Check(Find(first, LocalOutlawId).Work.OutlawUntil == first.Turn + ThinkerConsts.OutlawTurns &&
-                Find(reply, LocalOutlawId).Work.OutlawUntil == until &&
+            Check(Find(first, LocalOutlawId).OutlawUntil[HomeSystemId] == first.Turn + ThinkerConsts.OutlawTurns &&
+                Find(reply, LocalOutlawId).OutlawUntil[HomeSystemId] == until &&
                 Find(reply, GuardId).Threats[LocalOutlawId] == reply.Turn + ThinkerConsts.ThreatTurns &&
                 !Find(reply, SecondGuardId).Threats.ContainsKey(LocalOutlawId), "Повторный выстрел неверно обновил сроки");
 
@@ -122,12 +124,12 @@ namespace _Project.Scripts.Editor
             var next = Step(StationVerification.Reload(world), 0);
             var guard = Find(next, GuardId);
             Check(guard.Threats.Count == 0 && Fired(next, GuardId, LocalOutlawId) &&
-                !Fired(next, SecondGuardId, LocalOutlawId) && guard.Work.OutlawUntil == 0 &&
+                !Fired(next, SecondGuardId, LocalOutlawId) && guard.OutlawUntil.Count == 0 &&
                 next.Systems[0].State.Signals.Count == 0, "Право завершить бой потеряно, передано соседу или сочтено нарушением");
 
             // После замены приказа прежнего разрешения нет даже у того же патрульного.
             var manual = Step(world, 0, manual: Attack(GuardId, LocalOutlawId));
-            Check(Fired(manual, GuardId, LocalOutlawId) && Find(manual, GuardId).Work.OutlawUntil > manual.Turn,
+            Check(Fired(manual, GuardId, LocalOutlawId) && Find(manual, GuardId).OutlawUntil[HomeSystemId] > manual.Turn,
                 "Новый приказ унаследовал право прежней погони");
             Find(next, LocalOutlawId).Stats.Hp = 1;
             var kill = Step(next, 0);
@@ -149,13 +151,13 @@ namespace _Project.Scripts.Editor
             calc.Revise(new Dictionary<int, ShipOrder> { [LocalOutlawId] = new ShipOrder { Type = EOrderType.Hold } });
             Finish(calc);
             Check(!Find(target, GuardId).Work.Mission.ArmedResistance && !Fired(target, LocalOutlawId, GuardId) &&
-                Find(target, LocalOutlawId).Work.OutlawUntil == ThinkerConsts.OutlawTurns, "Пересчёт сохранил отменённый выстрел");
+                Find(target, LocalOutlawId).OutlawUntil[HomeSystemId] == ThinkerConsts.OutlawTurns, "Пересчёт сохранил отменённый выстрел");
 
             // Транспорт отступает. Его турель отвечает сама, прямого приказа на атаку нет.
             var ships = source.Systems[0].State.Ships;
             var fighter = Find(source, LocalOutlawId);
             var transport = Transport(LocalOutlawId, fighter.Owner);
-            transport.Work.OutlawUntil = fighter.Work.OutlawUntil;
+            transport.OutlawUntil[HomeSystemId] = fighter.OutlawUntil[HomeSystemId];
             transport.Equipment.Init(1);
             transport.Equipment.W0.Weapon = fighter.Equipment.W0.Weapon;
             ships.Remove(fighter);
@@ -163,7 +165,7 @@ namespace _Project.Scripts.Editor
             var reply = Step(Step(source, 0), 0);
             Check(Find(reply, LocalOutlawId).Work.Escaping && Fired(reply, LocalOutlawId, GuardId) &&
                 Find(reply, GuardId).Work.Mission.ArmedResistance &&
-                Find(reply, LocalOutlawId).Work.OutlawUntil == reply.Turn + ThinkerConsts.OutlawTurns,
+                Find(reply, LocalOutlawId).OutlawUntil[HomeSystemId] == reply.Turn + ThinkerConsts.OutlawTurns,
                 "Автоматический ответ при отступлении не продлил розыск");
         }
 
@@ -184,7 +186,7 @@ namespace _Project.Scripts.Editor
             var renewed = Find(Step(lost, 0), GuardId).Work.Mission;
             Check(renewed.AttackRule == EAttackRule.Outlaw && !renewed.ArmedResistance,
                 "Повторное обнаружение разыскиваемого возобновило прошлый бой");
-            lost.Turn = Find(lost, LocalOutlawId).Work.OutlawUntil;
+            lost.Turn = Find(lost, LocalOutlawId).OutlawUntil[HomeSystemId];
             var found = Step(StationVerification.Reload(lost), -1);
             Check(Find(found, GuardId).Work.Mission.Order.Type != EOrderType.Attack, "После потери контакта вернулась старая погоня");
 
@@ -251,21 +253,40 @@ namespace _Project.Scripts.Editor
                 "Чужой корабль получил полномочия местного патруля");
             guard.Owner = source.Systems[0].OwnerFrac;
 
-            Find(source, GuardId).Work.OutlawUntil = ThinkerConsts.OutlawTurns;
+            guard.OutlawUntil[HomeSystemId] = ThinkerConsts.OutlawTurns;
             var legal = Step(source, 0);
-            Check(Fired(legal, LocalOutlawId, GuardId) && Find(legal, LocalOutlawId).Work.OutlawUntil == ThinkerConsts.OutlawTurns &&
+            Check(Fired(legal, LocalOutlawId, GuardId) && Find(legal, LocalOutlawId).OutlawUntil[HomeSystemId] == ThinkerConsts.OutlawTurns &&
                 !Find(legal, GuardId).Work.Mission.ArmedResistance &&
                 legal.Systems[0].State.Signals.Count == 0, "Законный огонь по нарушителю учтён как сопротивление");
 
             // Взаимный обстрел без розыска на момент залпа. Первый обработанный выстрел не оправдывает второй.
-            Find(source, GuardId).Work.OutlawUntil = Find(source, LocalOutlawId).Work.OutlawUntil = 0;
+            guard.OutlawUntil.Clear();
+            Find(source, LocalOutlawId).OutlawUntil.Clear();
             var both = Step(source, 0, manual: Attack(GuardId, LocalOutlawId));
-            Check(Find(both, GuardId).Work.OutlawUntil > both.Turn && Find(both, LocalOutlawId).Work.OutlawUntil > both.Turn,
+            Check(Find(both, GuardId).OutlawUntil[HomeSystemId] > both.Turn &&
+                Find(both, LocalOutlawId).OutlawUntil[HomeSystemId] > both.Turn,
                 "Порядок одновременных выстрелов изменил их законность");
             source.Systems[0].OwnerFrac = null;
             var neutral = Step(source, 0);
-            Check(Fired(neutral, LocalOutlawId, GuardId) && Find(neutral, LocalOutlawId).Work.OutlawUntil == 0 &&
+            Check(Fired(neutral, LocalOutlawId, GuardId) && Find(neutral, LocalOutlawId).OutlawUntil.Count == 0 &&
                 neutral.Systems[0].State.Signals.Count == 0, "В ничейной системе возникло местное правонарушение");
+        }
+
+        private static void VerifyForeignStatus()
+        {
+            var source = Encounter();
+            var target = Find(source, LocalOutlawId);
+            target.OutlawUntil[NeighborSystemId] = source.Turn + ThinkerConsts.OutlawTurns;
+            target.OutlawUntil[HomeSystemId] = source.Turn + 1;
+            var last = Step(source, 0);
+            Check(Fired(last, GuardId, LocalOutlawId), "Местный розыск не дал начать погоню");
+            CheckCancelled(last);
+            target.OutlawUntil.Remove(HomeSystemId);
+            var quiet = Step(source, 0);
+            Check(!Fired(quiet, GuardId, LocalOutlawId), "Патруль выбрал цель по розыску в другой системе");
+            var illegal = Step(source, -1, manual: Attack(GuardId, LocalOutlawId));
+            Check(Find(illegal, GuardId).OutlawUntil.ContainsKey(HomeSystemId),
+                "Розыск в соседней системе сделал местный обстрел законным");
         }
     }
 }

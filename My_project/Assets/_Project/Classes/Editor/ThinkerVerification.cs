@@ -28,6 +28,7 @@ namespace _Project.Scripts.Editor
             VerifyGuardChoice();
             GuardCombatVerification.Run();
             StationVerification.Run();
+            DockingVerification.Run();
             SupplyVerification.Run();
             FreeTradeVerification.Run();
             VerifyPartialDelivery();
@@ -96,13 +97,13 @@ namespace _Project.Scripts.Editor
             var ship = Transport(PlayerShipId, player);
             ship.PilotUid = new UID(EEntityType.Individ, PilotId);
             ship.Work.Mission.Order = ShipOrder.Deliver(1, 2, Goods, DeliveryQuantity);
-            var system = new StarSys { OwnerFrac = player, State = new LocalSysRuntimeContext(),
+            var system = new StarSys { Uid = new UID(EEntityType.Star, HomeSystemId), OwnerFrac = player, State = new LocalSysRuntimeContext(),
                 Stations = new[] { a, b }, links = new[] { 1 }, PlanetSysArr = new[]
                 {
                     new PlanetSys { Moons = new[] { new Moon { ResourceDeposits = new ResourceDeposit[1] } } }
                 } };
             system.State.Ships.Add(ship);
-            var second = new StarSys { OwnerFrac = player, State = new LocalSysRuntimeContext(),
+            var second = new StarSys { Uid = new UID(EEntityType.Star, NeighborSystemId), OwnerFrac = player, State = new LocalSysRuntimeContext(),
                 Stations = new[] { Port(3, npc, 100) }, GalaxyPosition = Vector3.right, links = new[] { 0 } };
             return new WorldSnapshot { Turn = 17, Systems = new[] { system, second } };
         }
@@ -239,6 +240,10 @@ namespace _Project.Scripts.Editor
             loaded.Load(stream);
             Check(restored.CurrentTurnNumber == 21 && Dock(restored.Current, 1).DockedShips[0].Work.Escaping,
                 "Не восстановлена граница 21");
+            var pirate = refuge.Systems[0].State.Ships.Find(s => s.Work.Behavior == EShipBehavior.Pirate);
+            int until = pirate.OutlawUntil[HomeSystemId];
+            Check(restored.Galaxy[0].State.Ships.Find(s => s.Uid.Id == pirate.Uid.Id).OutlawUntil[HomeSystemId] == until,
+                "Загрузка текущего хода сдвинула розыск пирата");
             var before = refuge.Systems[0].State.Ships.Find(s => s.Uid.Id == 43);
             var after = restored.Galaxy[0].State.Ships.Find(s => s.Uid.Id == 43);
             Check(!after.Work.Escaping && after.Work.Mission.Order.Amount == 37 &&
@@ -253,6 +258,8 @@ namespace _Project.Scripts.Editor
                 restored.Current.Events.TrueForAll(e => e.Command != ECommandType.Dock) &&
                 restored.Galaxy[0].OwnerFrac == Dock(restored.Current, 1).DockedShips[0].Owner &&
                 restored.Galaxy[0].OwnerFrac.Money == 100, "Неверная сделка после загрузки");
+            Check(restored.Galaxy[0].State.Ships.Find(s => s.Uid.Id == pirate.Uid.Id).OutlawUntil[HomeSystemId] == until,
+                "Загрузка подготовленного хода сдвинула розыск пирата");
             loaded.Tick(1);
             Check(SpinWait.SpinUntil(() => { loaded.Tick(0); return loaded.CanSave; }, TimeSpan.FromSeconds(TimeoutSeconds)),
                 "Нет готового 23");
@@ -766,7 +773,7 @@ namespace _Project.Scripts.Editor
         private static void VerifyGuardChoice()
         {
             var owner = new Fraction(PlayerOwnerId, "local");
-            var system = new StarSys { OwnerFrac = owner, State = new LocalSysRuntimeContext() };
+            var system = new StarSys { Uid = new UID(EEntityType.Star, HomeSystemId), OwnerFrac = owner, State = new LocalSysRuntimeContext() };
             var source = new WorldSnapshot { Systems = new[] { system } };
             var ships = system.State.Ships;
             var guard = TestShip(GuardId, owner, EShipType.Fighter);
@@ -777,7 +784,7 @@ namespace _Project.Scripts.Editor
             neutral.Position = Vector3.right * PeacefulContact;
             near.Position = Vector3.right * NearContact;
             far.Position = Vector3.right * FarContact;
-            near.Work.OutlawUntil = far.Work.OutlawUntil = ShortRunTurns + ThinkerConsts.OutlawTurns;
+            near.OutlawUntil[HomeSystemId] = far.OutlawUntil[HomeSystemId] = ShortRunTurns + ThinkerConsts.OutlawTurns;
             // Дальний нарушитель обстреливает транспорт. У свободного патруля нет вызова и личной угрозы.
             far.Work.Mission.Order = new ShipOrder { Type = EOrderType.Attack, TargetId = neutral.Uid.Id };
             far.Equipment.Init(1);
@@ -818,8 +825,8 @@ namespace _Project.Scripts.Editor
             // Нарушитель той же фракции остаётся целью. Второй выходит за радиус, затем истекает первый статус.
             far.Position = Vector3.right * (ThinkerConsts.DetectionRadius + FarContact);
             Check(GuardTarget(Step(source, 0)) == LocalOutlawId, "Патруль пропустил единственного местного нарушителя");
-            near.Work.OutlawUntil = source.Turn;
-            guard.Work.OutlawUntil = far.Work.OutlawUntil; // Себя патруль преследовать не может.
+            near.OutlawUntil[HomeSystemId] = source.Turn;
+            guard.OutlawUntil[HomeSystemId] = far.OutlawUntil[HomeSystemId]; // Себя патруль преследовать не может.
             var idle = Step(source, 0).Systems[0].State.Ships.Find(s => s.Uid.Id == GuardId);
             Check(idle.Work.Mission.Order.Type == EOrderType.Move, "Без допустимых целей патруль должен продолжить обход");
             Debug.Log("GUARD_CHOICE_PASS");

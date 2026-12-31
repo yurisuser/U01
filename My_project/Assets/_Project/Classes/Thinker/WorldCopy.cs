@@ -89,13 +89,20 @@ namespace _Project.Scripts.Thinker
             ship.IsActive = from.IsActive;
             ship.Equipment = from.Equipment;
             ship.Work = from.Work;
-            ship.Threats.Clear();
-            foreach (var pair in from.Threats)
-                if (pair.Value >= _turn) ship.Threats.Add(pair.Key, pair.Value);
+            CopyActive(from.Threats, ship.Threats);
+            CopyActive(from.OutlawUntil, ship.OutlawUntil);
             ship.Cargo.CopyFrom(from.Cargo);
             if (_indexing && from.Owner != null) Index(ByOwner, from.Owner.Id, from);
             if (_indexing && from.Work.SupervisorId != 0) Index(BySupervisor, from.Work.SupervisorId, (from, system));
             return ship;
+        }
+
+        // Рабочий корабль может использоваться повторно. Последний ход действия включён.
+        private void CopyActive(Dictionary<int, int> from, Dictionary<int, int> destination)
+        {
+            destination.Clear();
+            foreach (var pair in from)
+                if (pair.Value >= _turn) destination.Add(pair.Key, pair.Value);
         }
 
         private static T[] Values<T>(T[] from, T[] previous) where T : struct
