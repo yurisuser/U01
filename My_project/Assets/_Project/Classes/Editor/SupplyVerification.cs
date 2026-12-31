@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using _Project.CONST;
 using _Project.DataAccess;
@@ -30,6 +31,10 @@ namespace _Project.Scripts.Editor
             VerifySupplyArea();
             foreach (int local in new[] { 0, -1 })
             {
+                VerifyPurchaseForAnotherStation(local);
+                VerifySaleAfterRefit(local, redirect: false);
+                VerifySaleAfterRefit(local, redirect: true);
+                VerifySaleAfterRefit(local, redirect: false, playerBuys: true);
                 VerifyResidualSale(local);
                 VerifyLostBuyer(local);
                 VerifySharedDemand(local);
@@ -94,7 +99,7 @@ namespace _Project.Scripts.Editor
             return system.State.Ships.Concat(system.Stations.SelectMany(p => Berth(p).DockedShips)).Single();
         }
 
-        // Даём штатному исполнителю завершить выбранное действие. Ни одной закупки до освобождения трюма.
+        // Дожидаемся результата команды. До освобождения трюма нельзя начинать новую закупку.
         private static WorldSnapshot AwaitTransfer(WorldSnapshot world, int local, ECommandType type, bool success)
         {
             for (int i = 0; i < SupplyObservationTurns; i++)
@@ -102,13 +107,114 @@ namespace _Project.Scripts.Editor
                 world = Step(world, local);
                 var ship = Supplier(world);
                 var command = ship.Work.Mission.Command;
-                Check(!world.Events.Any(e => e.Command == ECommandType.Buy), "Новая покупка при остатке на борту");
+                if (type != ECommandType.Buy)
+                    Check(!world.Events.Any(e => e.Command == ECommandType.Buy), "Новая покупка при остатке на борту");
                 if (command.Type != type || command.Status == ECommandStatus.Running) continue;
                 Check(command.Status == (success ? ECommandStatus.Success : ECommandStatus.Failed),
-                    $"Неожиданный результат операции {type} с остатком груза");
+                    $"Команда {type} завершилась со статусом {command.Status}. Причина {command.Reason}");
                 return world;
             }
             throw new InvalidOperationException($"Снабженец не завершил {type}");
+        }
+
+        // Станция отправляет лёд первому покупателю. Игрок может перенаправить транспорт ко второму.
+        private static void VerifySaleAfterRefit(int local, bool redirect, bool playerBuys = false)
+        {
+            var world = ResidualWorld();
+            var ports = world.Systems[0].Stations;
+            if (playerBuys) // У NPC баланс фиксирован. Проверяем списание на стороне покупателя-игрока.
+            {
+                (ports[0].Owner, ports[1].Owner) = (ports[1].Owner, ports[0].Owner);
+                Supplier(world).Owner = ports[0].Owner;
+            }
+            RequestIce(ports[1], SupplierLimit, SupplyHold);
+            RequestIce(ports[2], CheapOffer, SupplyHold);
+            world = Step(world, local);
+            var ship = world.Systems[0].State.Ships.Single();
+            var order = ship.Work.Mission.Order;
+            Check(order.Type == EOrderType.Trade && order.DestinationId == world.Systems[0].Stations[1].Uid.Id,
+                "Станция не отправила снабженца к первому покупателю");
+            int buyer = redirect ? 2 : 1;
+            if (redirect)
+            {
+                order.DestinationId = world.Systems[0].Stations[buyer].Uid.Id;
+                world = Step(world, local, manual: new Dictionary<int, ShipOrder> { [ship.Uid.Id] = order });
+            }
+
+            RemoveHomeMarket(world);
+            world = AwaitTransfer(world, local, ECommandType.Dock, true);
+            VerifySaleTurn(world, local, buyer, playerBuys, restored: false);
+
+            // Второй исход из того же дока. Модуль вернулся между стыковкой и обменом.
+            var modules = world.Systems[0].Stations[0].Modules.Append(Module(EStationModuleType.Trade)).ToArray();
+            Check(TryRefit(ref world.Systems[0], 0, modules), "Восстановление модуля до продажи");
+            VerifySaleTurn(world, local, buyer, playerBuys, restored: true);
+        }
+
+        private static void RemoveHomeMarket(WorldSnapshot world) // Действующий рейс сохраняется.
+        {
+            var modules = world.Systems[0].Stations[0].Modules.Where(m => m.Type != EStationModuleType.Trade).ToArray();
+            Check(TryRefit(ref world.Systems[0], 0, modules), "Демонтаж торгового модуля в пути");
+        }
+
+        // Сверяем команду, трюм, склад и расчёты до и после повтора одного хода.
+        private static void VerifySaleTurn(WorldSnapshot source, int local, int buyer, bool playerBuys, bool restored)
+        {
+            var target = new WorldSnapshot();
+            using var calc = new TurnCalculation();
+            calc.PrepareTurn(source, target, local, new ShipTurnPlayback(), null);
+            Finish(calc);
+            CheckResult();
+            if (local >= 0) // Пересчёт доступен при наличии локальной системы.
+            {
+                calc.Revise(null);
+                Finish(calc);
+                CheckResult();
+            }
+            if (!restored)
+            {
+                var next = Supplier(Step(target, local));
+                Check(next.Work.Failure == Supplier(target).Work.Mission.Command.Reason && next.Cargo.GetAmount(Ice) == SupplyHold,
+                    "Не обработан отказ в продаже");
+            }
+
+            void CheckResult()
+            {
+                var ports = target.Systems[0].Stations;
+                var ship = Berth(ports[buyer]).DockedShips.Single();
+                var command = ship.Work.Mission.Command;
+                int amount = restored ? SupplyHold : 0;
+                long total = (long)amount * (buyer == 1 ? SupplierLimit : CheapOffer);
+                Check(command.Type == ECommandType.Sell && ship.Work.SupervisorId == ports[0].Uid.Id &&
+                    ship.Cargo.GetAmount(Ice) == SupplyHold - amount && ports[buyer].Cargo.GetAmount(Ice) == amount &&
+                    ports[0].Owner.Money == (playerBuys ? EconomyConstants.NpcInfiniteMoney : ChainPlayerBudget + total) &&
+                    ports[buyer].Owner.Money == (playerBuys ? ChainPlayerBudget - total : EconomyConstants.NpcInfiniteMoney),
+                    "Неверная передача груза или оплата после переоснащения станции");
+                if (restored)
+                    Check(command.Status == ECommandStatus.Success && target.Events.Single(e => e.Command == ECommandType.Sell).Value == amount,
+                        "После восстановления модуля партия должна быть продана один раз");
+                else
+                    Check(command.Status == ECommandStatus.Failed && command.Reason == "У станции-заказчика нет торгового модуля" &&
+                        Market(ports[buyer]).OrdersBuy[Ice].Amount == SupplyHold && !target.Events.Any(e => e.Command == ECommandType.Sell),
+                        "Продажа без модуля своей станции должна завершиться отказом до обмена");
+            }
+        }
+
+        // Прямой приказ доставить товар на другую станцию сохраняет подчинение при покупке.
+        private static void VerifyPurchaseForAnotherStation(int local)
+        {
+            var world = MarketWorld(SupplierLimit, ChainPlayerBudget, CheapOffer, SupplierLimit);
+            var ports = world.Systems[0].Stations;
+            var order = ShipOrder.Deliver(ports[1].Uid.Id, ports[2].Uid.Id, Ore, SupplyHold);
+            world = Step(world, local, manual: new Dictionary<int, ShipOrder> { [Supplier(world).Uid.Id] = order });
+            RemoveHomeMarket(world);
+            world = AwaitTransfer(world, local, ECommandType.Buy, false);
+            ports = world.Systems[0].Stations;
+            var ship = Berth(ports[1]).DockedShips.Single();
+            Check(ship.Work.Mission.Command.Reason == "У станции-заказчика нет торгового модуля" &&
+                ship.Work.Mission.Order.DestinationId == ports[2].Uid.Id && ship.Cargo.Used == 0 &&
+                ports[1].Cargo.GetAmount(Ore) == SupplyHold && ports[0].Owner.Money == ChainPlayerBudget &&
+                !world.Events.Any(e => e.Command == ECommandType.Buy), "Смена получателя позволила обойти запрет закупки");
         }
 
         // При сокращении спроса оплачивается только принятая часть. Остальное продаём без повторной покупки.

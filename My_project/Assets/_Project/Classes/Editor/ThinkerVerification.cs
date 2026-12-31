@@ -106,7 +106,7 @@ namespace _Project.Scripts.Editor
         private static DockModuleState Dock(WorldSnapshot world, int station, int system = 0) =>
             (DockModuleState)world.Systems[system].Stations[station].Modules[2].State;
 
-        private static void Finish(TurnCalculation calc)
+        internal static void Finish(TurnCalculation calc)
         {
             calc.CloseInput();
             Check(SpinWait.SpinUntil(calc.TryCompleteTurn, TimeSpan.FromSeconds(TimeoutSeconds)), "Расчёт не завершён");
@@ -114,11 +114,11 @@ namespace _Project.Scripts.Editor
         }
 
         internal static WorldSnapshot Step(WorldSnapshot source, int local, WorldSnapshot buffer = null,
-            ShipTurnPlayback playback = null, int? expectedLocal = null)
+            ShipTurnPlayback playback = null, int? expectedLocal = null, IReadOnlyDictionary<int, ShipOrder> manual = null)
         {
             var target = buffer ?? new WorldSnapshot();
             using var calc = new TurnCalculation();
-            int recorded = calc.PrepareTurn(source, target, local, playback ?? new ShipTurnPlayback(), null);
+            int recorded = calc.PrepareTurn(source, target, local, playback ?? new ShipTurnPlayback(), manual);
             if (expectedLocal.HasValue) Check(recorded == expectedLocal, "Неверная система записи движения");
             Finish(calc);
             return target;

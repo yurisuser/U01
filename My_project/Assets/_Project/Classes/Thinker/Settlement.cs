@@ -34,17 +34,18 @@ namespace _Project.Scripts.Thinker
                 command.Reason = "Некорректная партия или нет склада";
                 return;
             }
+            // Прямой приказ меняет рейс, но транспорт по-прежнему торгует от имени своей станции.
+            int homeId = ship.Work.SupervisorId;
+            if (homeId != 0 && (command.Type is ECommandType.Buy or ECommandType.Sell) &&
+                (!index.Find(homeId, out var home) || home.station.Module<TradeModuleState>() == null))
+            {
+                command.Reason = "У станции-заказчика нет торгового модуля";
+                return;
+            }
+
             int transferred = order.Amount;
             if (command.Type == ECommandType.Buy)
             {
-                // Комплектацию заказчика проверяем на ходу покупки, даже если приказ выдан раньше.
-                int homeId = ship.Work.SupervisorId;
-                if (homeId != 0 && homeId == order.DestinationId &&
-                    (!index.Find(homeId, out var home) || home.station.Module<TradeModuleState>() == null))
-                {
-                    command.Reason = "У станции-заказчика нет торгового модуля";
-                    return;
-                }
                 var market = StationTradePlanner.MarketFor(station, ship.Owner);
                 if (market == null || !market.OrdersSell.TryGetValue(order.Goods, out var offer))
                 {
