@@ -88,7 +88,7 @@ namespace _Project.Scripts.Editor
             return station;
         }
 
-        internal static WorldSnapshot World(int stock = DeliveryQuantity)
+        internal static WorldSnapshot World(int stock = DeliveryQuantity, bool initializeContacts = true)
         {
             var player = new Fraction(PlayerOwnerId, "player", 0, 0, null, EFractionTypes.Player, 300);
             var npc = new Fraction(SellerOwnerId, "seller", 0, 0, null, EFractionTypes.Regular, 0);
@@ -106,7 +106,9 @@ namespace _Project.Scripts.Editor
             system.State.Ships.Add(ship);
             var second = new StarSys { Uid = new UID(EEntityType.Star, NeighborSystemId), OwnerFrac = player, State = new LocalSysRuntimeContext(),
                 Stations = new[] { Port(3, npc, 100) }, GalaxyPosition = Vector3.right, links = new[] { 0 } };
-            return new WorldSnapshot { Turn = 17, Systems = new[] { system, second } };
+            var world = new WorldSnapshot { Turn = 17, Systems = new[] { system, second } };
+            if (initializeContacts) world.InitializeStationContacts();
+            return world;
         }
 
         private static DockModuleState Dock(WorldSnapshot world, int station, int system = 0) =>
@@ -133,8 +135,8 @@ namespace _Project.Scripts.Editor
         // Станция попадает в радиус только посередине пролёта. Отмена не должна открывать её навсегда.
         private static void VerifyStationDiscovery()
         {
-            var world = World();
-            var station = world.Systems[0].Stations[0];
+            var world = World(initializeContacts: false);
+            ref var station = ref world.Systems[0].Stations[0];
             var scout = world.Systems[0].State.Ships[0];
             scout.Work = default;
             float distance = ThinkerConsts.DetectionRadius + FarContact;
@@ -144,7 +146,7 @@ namespace _Project.Scripts.Editor
             scout.Stats.MetricSpeed = scout.CurrentSpeed / SimulationConsts.MetricSpaceSpeedMultiplier;
             scout.Stats.Acceleration = scout.CurrentSpeed / SimulationConsts.LocalStepSeconds;
             var course = new Dictionary<int, ShipOrder> { [PlayerShipId] = ShipOrder.Move(Vector3.up * (distance + FarContact)) };
-            var remote = world.Systems[1].Stations[0];
+            ref var remote = ref world.Systems[1].Stations[0];
             world.Systems[1].State.Ships.Add(Transport(PlayerShipId + 1, scout.Owner));
             var next = new WorldSnapshot();
             using var calc = new TurnCalculation();
@@ -152,19 +154,19 @@ namespace _Project.Scripts.Editor
             Finish(calc);
             Check(next.Systems[0].State.Ships[0].Position.y > ThinkerConsts.DetectionRadius,
                 "Корабль не успел выйти за границу радара");
-            Check(next.IsStationKnown(station) && !world.IsStationKnown(station),
+            Check(next.Systems[0].Stations[0].KnownToPlayer && !station.KnownToPlayer && !remote.KnownToPlayer,
                 "Короткий контакт потерян или изменил исходный снимок");
             calc.Revise(new Dictionary<int, ShipOrder> { [PlayerShipId] = new ShipOrder { Type = EOrderType.Hold } });
             Finish(calc);
-            Check(!next.IsStationKnown(station) && next.IsStationKnown(remote),
+            Check(!next.Systems[0].Stations[0].KnownToPlayer && next.Systems[1].Stations[0].KnownToPlayer,
                 "Пересчёт оставил отменённое открытие или стёр сведения другой системы");
             var background = Step(world, -1, manual: course);
-            Check(background.IsStationKnown(station), "Фоновый пролёт не открыл станцию");
+            Check(background.Systems[0].Stations[0].KnownToPlayer, "Фоновый пролёт не открыл станцию");
 
             var state = new Core.GameState.GameStateService();
             _ = new TurnController(state, calc, initial: world);
             Check(state.StationMarket(station) == null, "Просмотр неизвестной станции открыл её рынок");
-            Check(state.StationMarket(remote) != null, "При запуске потерян контакт удалённого разведчика");
+            Check(remote.KnownToPlayer && state.StationMarket(remote) != null, "При запуске потерян контакт удалённого разведчика");
             world.Systems[1].State.Ships.Clear();
             world.SeatPlayer(scout.PilotUid, 0, scout.Uid.Id);
             Check(state.StationMarket(station) != null && state.StationMarket(remote) != null,
@@ -427,7 +429,7 @@ namespace _Project.Scripts.Editor
             Check(JumpPoint.TryCreate(transit.Systems, 1, 0, out var exit), "Нет выхода в соседнюю систему");
             transit.Systems[1].Stations[0].Position = exit.Center;
             var arrival = Step(transit, 0, expectedLocal: 1);
-            Check(arrival.IsStationKnown(arrival.Systems[1].Stations[0]), "Станция у выхода не открылась при прибытии");
+            Check(arrival.Systems[1].Stations[0].KnownToPlayer, "Станция у выхода не открылась при прибытии");
             Check(arrival.Player.SystemIndex == 1 && arrival.Transit.Count == 0 && arrival.Systems[1].State.Ships.Count == 1, "Не восстановлен выход");
         }
 
@@ -591,6 +593,7 @@ namespace _Project.Scripts.Editor
             var other = Transport(43, ship.Owner);
             other.Work = ship.Work;
             start.Systems[1].State.Ships.Add(other);
+            start.InitializeStationContacts();
             var demand = (TradeModuleState)start.Systems[0].Stations[1].Modules[1].State;
             demand.OrdersBuy[Goods] = new OrderBy { Key = Goods, Amount = 100, Price = 3 };
             foreach (int local in new[] { -1, 0, 1 })
@@ -618,7 +621,7 @@ namespace _Project.Scripts.Editor
 
             // При равной цене обе партии закрывают заявку, местная быстрее.
             var partial = World(StationVerificationConsts.SmallSupplyBatch);
-            partial.DiscoverStation(partial.Systems[1].Stations[0]);
+            partial.Systems[1].Stations[0].KnownToPlayer = true;
             var localShip = partial.Systems[0].State.Ships[0];
             localShip.Work = ship.Work;
             localShip.Cargo.Capacity = StationVerificationConsts.SupplyHold;
@@ -643,7 +646,7 @@ namespace _Project.Scripts.Editor
             var market = (TradeModuleState)shortStock.Systems[0].Stations[1].Modules[1].State;
             market.OrdersBuy[Goods] = new OrderBy { Key = Goods, Amount = StationVerificationConsts.SupplyHold, Price = SalePrice };
             Check(Dock(Step(shortStock, 0), 0).DockedShips.Count == 1, "Неизвестный дальний рынок вытеснил местный");
-            shortStock.DiscoverStation(shortStock.Systems[1].Stations[0]);
+            shortStock.Systems[1].Stations[0].KnownToPlayer = true;
             var trip = Step(shortStock, 0);
             var remote = (trip.Transit.Count == 0 ? trip.Systems[0].State.Ships[0] : trip.Transit[0].Ship).Work.Mission.Order;
             Check(remote.TargetId == shortStock.Systems[1].Stations[0].Uid.Id && remote.Amount == StationVerificationConsts.SupplyHold,
@@ -740,12 +743,14 @@ namespace _Project.Scripts.Editor
         // Длина задана от конца зарядки до выхода, без последующего точного подлёта.
         private static void VerifyWarp(float distance, int turns)
         {
-            var world = World();
+            var world = World(initializeContacts: false);
             var ship = world.Systems[0].State.Ships[0];
             ship.Stats = new ShipStats { Hp = 150, MetricSpeed = 50, WarpSpeed = 50, Agility = 3, Acceleration = 8 };
             ship.CurrentSpeed = ShipSpeed.GetMetricMaxSpeed(ship);
             ship.Position = Vector3.down * ship.CurrentSpeed * SimulationConsts.GlobalStepSeconds * SimulationConsts.WarpChargeTurns;
             ship.Work.Mission.Order = ShipOrder.Move(Vector3.up * (distance + SimulationConsts.WarpExitRadiusMetric));
+            world.Systems[0].Stations[0].Position = Vector3.up * (distance + ThinkerConsts.DetectionRadius - 1);
+            world.InitializeStationContacts();
             var path = new ShipTurnPlayback();
             for (int i = 0; i < SimulationConsts.WarpChargeTurns; i++)
                 world = Step(world, 0);
@@ -768,11 +773,25 @@ namespace _Project.Scripts.Editor
                         $"Задержка в варпе при пути {distance}, ход {t + 1}, шаг {i + 1}");
                 }
                 Check(Mathf.Abs(moving.Position.y - (t + 1) * perTurn) < 0.0001f, "Ошибка позиции на границе варпа");
+                Check(!world.Systems[0].Stations[0].KnownToPlayer, "Варповый участок открыл станцию до выхода в метрику");
                 if (turns == 3 && t == 0) world = ReloadWarp(world);
             }
-            var metric = Step(world, 0).Systems[0].State.Ships[0];
+            var arrived = Step(world, 0).Systems[0];
+            var metric = arrived.State.Ships[0];
             Check(metric.Warp.Phase == EShipWarpPhase.Metric && metric.Position.y > distance,
                 "Точный подлёт не начался сразу после варпа");
+            Check(arrived.Stations[0].KnownToPlayer, "Не обнаружена станция у выхода из варпа");
+
+            // Повторяем выход под огнём. После гибели разведчика метрического пролёта уже не будет.
+            var attacker = Transport(90, world.Systems[0].Stations[0].Owner);
+            attacker.Position = world.Systems[0].State.Ships[0].Position;
+            attacker.Work.Mission.Order = new ShipOrder { Type = EOrderType.Attack, TargetId = PlayerShipId };
+            attacker.Equipment.Init(1);
+            attacker.Equipment.W0.Weapon = new WeaponEntity { Damage = 200, Range = 5 };
+            world.Systems[0].State.Ships.Add(attacker);
+            var loss = Step(world, -1).Systems[0];
+            Check(!loss.State.Ships.Exists(s => s.Uid.Id == PlayerShipId) && loss.Stations[0].KnownToPlayer &&
+                !world.Systems[0].Stations[0].KnownToPlayer, "Гибель при выходе из варпа изменила границу открытия");
         }
 
         // Загружаем границу внутри полёта и пересчитываем продолжение по сохранённому снимку.

@@ -15,8 +15,6 @@ namespace _Project.Scripts.Thinker
         public readonly List<TradeRequest> Trades = new();
         public readonly List<ContinuumTransit> Departures = new();
         public readonly List<TurnEvent> Events = new();
-        // Только контакты этой системы в данном варианте хода. Между потоками записи нет.
-        public HashSet<int> Discoveries { get; private set; }
         private List<int> _unseen;
         private Dictionary<Ship, (DockModuleState dock, Vector3 position)> _admitted;
 
@@ -26,16 +24,22 @@ namespace _Project.Scripts.Thinker
             Trades.Clear();
             Departures.Clear();
             Events.Clear();
-            Discoveries?.Clear();
             _admitted?.Clear(); // При пересчёте прежние подтверждения недействительны.
             playback?.Clear();
             int turn = index.Source.Turn + 1;
             var state = system.State;
+            var stations = system.Stations ?? Array.Empty<Station>();
             var ships = index.PatrolOnly ? state.Ships : system.Residents();
             foreach (var ship in ships)
+            {
+                bool inWarp = ship.Warp.Phase == EShipWarpPhase.Warp;
                 ShipDecisions.Plan(ship, number, index, assigned, manual);
+                // Выход в метрику происходит до боя и возможной зарядки следующего варпа.
+                if (inWarp && !index.PatrolOnly && ship.Warp.Phase == EShipWarpPhase.Metric &&
+                    ship.IsActive && ship.Owner?.FractionType == EFractionTypes.Player)
+                    stations.DiscoverInRange(ship.Position);
+            }
 
-            var stations = system.Stations ?? Array.Empty<Station>();
             if (!index.PatrolOnly)
             {
                 ConfirmDocking(system, stations, turn);
@@ -54,7 +58,7 @@ namespace _Project.Scripts.Thinker
             _unseen?.Clear();
             if (hasObserver && !index.PatrolOnly)
                 for (int i = 0; i < stations.Length; i++)
-                    if (!index.PlayerKnownStations.Contains(stations[i].Uid.Id)) (_unseen ??= new()).Add(i);
+                    if (!stations[i].KnownToPlayer) (_unseen ??= new()).Add(i);
 
             playback?.Record(state.Ships);
             if (state.Ships.Count != 0 || playback != null)
@@ -105,7 +109,7 @@ namespace _Project.Scripts.Thinker
                 state.Ships.RemoveAt(i);
                 accepted.dock.DockedShips.Add(ship);
                 if (ship.Owner?.FractionType == EFractionTypes.Player)
-                    (Discoveries ??= new()).Add(command.Target);
+                    stations.DiscoverInRange(accepted.position);
                 ship.CurrentSpeed = 0;
                 ship.Position = accepted.position;
                 command.Status = ECommandStatus.Success;
@@ -144,10 +148,10 @@ namespace _Project.Scripts.Thinker
             float lengthSquared = delta.sqrMagnitude;
             for (int i = _unseen.Count - 1; i >= 0; i--)
             {
-                ref readonly var station = ref stations[_unseen[i]];
+                ref var station = ref stations[_unseen[i]];
                 float t = lengthSquared > 0 ? Mathf.Clamp01(Vector3.Dot(station.Position - start, delta) / lengthSquared) : 0;
                 if (!station.InRadarRange(start + delta * t)) continue;
-                (Discoveries ??= new()).Add(station.Uid.Id);
+                station.KnownToPlayer = true;
                 _unseen.RemoveAt(i);
             }
         }

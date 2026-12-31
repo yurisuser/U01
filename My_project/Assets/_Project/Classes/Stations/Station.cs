@@ -18,6 +18,7 @@ namespace _Project.Scripts.Stations
         public StationModule[] Modules;
         public float Hull;
         public EStationFrame Frame;
+        public bool KnownToPlayer; // Общее открытие для всей фракции игрока, независимо от доступа к рынку.
         public int? PlanetIndex; // null для станции без привязки
         public int? MoonIndex;   // null для орбиты самой планеты
         public int PowerCapacity;

@@ -199,23 +199,47 @@ namespace _Project.Scripts.Core
                 if (save.Local != local)
                     throw new InvalidDataException("Запись движения не соответствует переходу пилота");
             }
-            // У имущества игрока может быть общая карта и без личного корабля.
+            // Сохраняем формат 17. Список ID нужен только при работе с файлом.
             if (_version >= ThinkerConsts.KnownStationsFormat)
             {
-                StationIds(save.Current.PlayerKnownStations);
-                StationIds(save.Next.PlayerKnownStations);
+                StationIds(save.Current);
+                StationIds(save.Next);
             }
         }
 
-        private void StationIds(HashSet<int> ids)
+        private void StationIds(WorldSnapshot world)
         {
-            int count = Count(ids.Count);
             if (Reading)
             {
+                var ids = new HashSet<int>();
+                int count = Count(0);
                 for (int i = 0; i < count; i++)
                     if (!ids.Add(I(0))) throw new InvalidDataException("Повтор ID станции на карте игрока");
+                RestoreKnownStations(world, ids);
+                return;
             }
-            else foreach (int id in ids.OrderBy(id => id)) I(id);
+            var known = new List<int>();
+            foreach (var system in world.Systems)
+            {
+                if (system.Stations == null) continue;
+                foreach (var station in system.Stations)
+                    if (station.KnownToPlayer) known.Add(station.Uid.Id);
+            }
+            known.Sort();
+            Count(known.Count);
+            foreach (int id in known) I(id);
+        }
+
+        private static void RestoreKnownStations(WorldSnapshot world, HashSet<int> ids)
+        {
+            foreach (var system in world.Systems)
+            {
+                var stations = system.Stations;
+                if (stations == null) continue;
+                for (int i = 0; i < stations.Length; i++)
+                    stations[i].KnownToPlayer = stations[i].Owner?.FractionType == EFractionTypes.Player ||
+                        ids.Contains(stations[i].Uid.Id);
+            }
         }
 
         // Проверяем только указанное место, не разыскивая корабль по всей галактике.
@@ -251,6 +275,7 @@ namespace _Project.Scripts.Core
                 I(t.ToSystemIndex), I(t.RemainingTurns)));
             List(world.Events, e => new TurnEvent { Command = (ECommandType)I((int)e.Command), ShipId = I(e.ShipId),
                 TargetId = I(e.TargetId), Position = Point(e.Position), Value = I(e.Value), Time = F(e.Time) });
+            HashSet<int> legacyStations = null;
             if (_version >= ThinkerConsts.FreeTradeFormat)
             {
                 int count = Count(world.Markets.Count);
@@ -262,7 +287,7 @@ namespace _Project.Scripts.Core
                         // Старый отчёт игрока подтверждает знакомство, даже если его цены уже изменились.
                         if (_version < ThinkerConsts.KnownStationsFormat && _owners.TryGetValue(owner, out var faction) &&
                             faction.FractionType == EFractionTypes.Player)
-                            world.PlayerKnownStations.Add(station);
+                            (legacyStations ??= new()).Add(station);
                         else world.Markets.Add((owner, station), report);
                     }
                 else foreach (var pair in world.Markets)
@@ -273,7 +298,10 @@ namespace _Project.Scripts.Core
                 }
             }
             if (Reading && _version < ThinkerConsts.KnownStationsFormat)
-                TurnIndex.ObserveStations(world, world.PlayerKnownStations);
+            {
+                if (legacyStations != null) RestoreKnownStations(world, legacyStations);
+                world.InitializeStationContacts();
+            }
             return world;
         }
 

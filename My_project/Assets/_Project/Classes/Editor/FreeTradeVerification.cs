@@ -81,6 +81,7 @@ namespace _Project.Scripts.Editor
         private static void VerifyChoice()
         {
             var world = MarketWorld();
+            world.InitializeStationContacts();
             var ports = world.Systems[0].Stations;
             var ship = Trader(world);
             ship.Cargo.Add(Ice, PartialDemand);
@@ -89,20 +90,25 @@ namespace _Project.Scripts.Editor
             ship.Cargo.Remove(Ice, PartialDemand);
             ship.Owner.Money = DispatchPrice * PartialDemand;
             Check(Trader(Step(world, 0)).Cargo.GetAmount(Ore) == PartialDemand, "Не учтены средства торговца");
-            ship.Owner.Money = ChainPlayerBudget;
+            // Отдельный старт с третьей станцией за пределами радара.
+            world = MarketWorld();
+            ports = world.Systems[0].Stations;
+            ship = Trader(world);
             Demand(ports[1], DispatchPrice, SupplyHold);
             ports[2].Position = Vector3.left * (ThinkerConsts.DetectionRadius + DistantBuyerRange);
+            world.InitializeStationContacts();
             var idle = Trader(Step(world, 0));
             Check(idle.Work.Mission.Order.Type == EOrderType.None && idle.Work.RetryAt == 1 + ThinkerConsts.RetryTurns,
                 "Торговец выбрал рейс без прибыли или увидел неизвестную цену");
             var scout = Transport(VerificationConsts.PlayerShipId, ship.Owner);
             scout.Position = ports[2].Position;
             world.Systems[0].State.Ships.Add(scout);
+            world.InitializeStationContacts();
             var informed = Step(world, 0);
             Check(Trader(informed).Work.Mission.Order.DestinationId == ports[2].Uid.Id,
                 "Не использованы общие сведения фракции");
 
-            // После ухода разведчика сохраняется ID. Отменённой заявки больше нет и после загрузки.
+            // После ухода разведчика сохраняется флаг. Отменённой заявки больше нет и после загрузки.
             ship.Owner.Money = 0;
             var observed = Step(world, 0);
             observed.Systems[0].State.Ships.Clear();
@@ -132,10 +138,10 @@ namespace _Project.Scripts.Editor
             Check(StationTradePlanner.TrySetTradeSettings(ports[2], false), "Не удалось закрыть рынок");
             Check(Destination() == ports[2].Uid.Id, "Своя закрытая станция без наблюдателя пропущена");
             ports[2].Owner = owner;
-            world.DiscoverStation(ports[2]);
+            ports[2].KnownToPlayer = true;
             world = Reload(world);
             ports = world.Systems[0].Stations;
-            Check(world.IsStationKnown(ports[2]) && Destination() == ports[1].Uid.Id,
+            Check(ports[2].KnownToPlayer && Destination() == ports[1].Uid.Id,
                 "Закрытый рынок забыли или выбрали при поиске");
             ports[2].Owner = Trader(world).Owner;
             Check(StationTradePlanner.TrySetTradeSettings(ports[2], true), "Не удалось открыть рынок");
@@ -152,6 +158,7 @@ namespace _Project.Scripts.Editor
             world.Turn = 1;
             var ports = world.Systems[0].Stations;
             ports[2].Position = ports[1].Position;
+            world.InitializeStationContacts();
             Demand(ports[2], RaisedPrice, SupplyHold);
             int route = ports[2].Uid.Id;
             int sale = ports[1].Uid.Id;
@@ -246,6 +253,7 @@ namespace _Project.Scripts.Editor
             var second = Transport(VerificationConsts.PlayerShipId, Trader(world).Owner);
             second.Work.Behavior = EShipBehavior.Trade;
             Berth(world.Systems[0].Stations[0]).DockedShips.Add(second);
+            world.InitializeStationContacts();
             var next = Step(world, 0);
             var seller = next.Systems[0].Stations[0];
             var ships = Berth(seller).DockedShips;
@@ -259,7 +267,9 @@ namespace _Project.Scripts.Editor
         // После закупки меняем цену и спрос. Рейс завершается по новому спросу, даже если стал убыточным.
         private static void VerifySale(int demand)
         {
-            var world = Step(MarketWorld(), 0);
+            var source = MarketWorld();
+            source.InitializeStationContacts();
+            var world = Step(source, 0);
             var ports = world.Systems[0].Stations;
             var ship = Trader(world);
             long afterPurchase = ChainPlayerBudget - SupplyHold * DispatchPrice;
@@ -322,6 +332,7 @@ namespace _Project.Scripts.Editor
             var patrol = Transport(TradePatrolId, buyer.Owner);
             patrol.Work.Behavior = EShipBehavior.Patrol;
             system.State.Ships.Add(patrol);
+            world.InitializeStationContacts();
             int price = Market(buyer).OrdersBuy[Ceramic].Price;
             int purchased = 0, sold = 0, sales = 0, supplies = 0;
             long money = ChainPlayerBudget;

@@ -82,12 +82,15 @@ namespace _Project.Scripts.Editor
         }
 
         // Своей станции нужны минералы, но в трюме ещё есть лёд. Обе станции могут покупать остаток.
-        private static WorldSnapshot ResidualWorld()
+        private static WorldSnapshot ResidualWorld(bool distantBuyers = false)
         {
             var world = MarketWorld(SupplierLimit, ChainPlayerBudget, CheapOffer, SupplierLimit);
             var ports = world.Systems[0].Stations;
             Berth(ports[0]).DockedShips.Single().Cargo.Add(Ice, SupplyHold);
             ports[1].Owner.Money = ports[2].Owner.Money = ChainPlayerBudget;
+            if (distantBuyers)
+                ports[1].Position = ports[2].Position = Vector3.right * (ThinkerConsts.DetectionRadius + DistantBuyerRange);
+            world.InitializeStationContacts();
             return world;
         }
 
@@ -241,15 +244,14 @@ namespace _Project.Scripts.Editor
         private static void VerifyMarketKnowledge(int local)
         {
             // Сначала выбор ограничен известной станцией. Обнаружение меняет и цену, и размер партии.
-            var world = ResidualWorld();
+            var world = ResidualWorld(distantBuyers: true);
             var ports = world.Systems[0].Stations;
-            ports[1].Position = ports[2].Position = Vector3.right * (ThinkerConsts.DetectionRadius + DistantBuyerRange);
             RequestIce(ports[1], CheapOffer, SupplyHold);
             RequestIce(ports[2], SupplierLimit, SupplyHold);
-            world.DiscoverStation(ports[1]);
+            ports[1].KnownToPlayer = true;
             Check(Supplier(Step(world, local)).Work.Mission.Order.DestinationId == ports[1].Uid.Id,
                 "Станция продала остаток неизвестному покупателю");
-            world.DiscoverStation(ports[2]);
+            ports[2].KnownToPlayer = true;
             RequestIce(ports[2], ExpensiveOffer, PartialDemand);
             var order = Supplier(Step(world, local)).Work.Mission.Order;
             Check(order.DestinationId == ports[2].Uid.Id && order.Amount == PartialDemand,
@@ -258,8 +260,7 @@ namespace _Project.Scripts.Editor
             world = MarketWorld(SupplierLimit, ChainPlayerBudget, CheapOffer, SupplyNearPrice);
             ports = world.Systems[0].Stations;
             ports[1].Position = ports[2].Position = Vector3.right * (ThinkerConsts.DetectionRadius + DistantBuyerRange);
-            world.DiscoverStation(ports[1]);
-            world.DiscoverStation(ports[2]);
+            ports[1].KnownToPlayer = ports[2].KnownToPlayer = true;
             Market(ports[1]).OrdersSell[Ore] = new OrderSell { Key = Ore, Price = SupplierLimit, Amount = SupplyHold };
             Check(Supplier(Step(world, local)).Work.Mission.Order.TargetId == ports[2].Uid.Id,
                 "Известный поставщик изменил цену, но станция выбрала старую");
@@ -391,6 +392,7 @@ namespace _Project.Scripts.Editor
                 ship.Work = SupplyFor(home);
                 dock.DockedShips.Add(ship);
             }
+            world.InitializeStationContacts();
             return world;
         }
 
@@ -463,6 +465,7 @@ namespace _Project.Scripts.Editor
         private static void VerifySupplierChoice()
         {
             var world = MarketWorld(SupplierLimit, ChainPlayerBudget, ExpensiveOffer, SupplierLimit, CheapOffer);
+            world.InitializeStationContacts();
             var stations = world.Systems[0].Stations;
             void Expect(Station seller, int amount = SupplyHold)
             {
@@ -498,7 +501,7 @@ namespace _Project.Scripts.Editor
             Market(stations[2]).OrdersSell[Ore] = new OrderSell { Key = Ore, Price = SupplyNearPrice, Amount = SupplyHold };
             Expect(stations[3]);
             var ship = Berth(stations[0]).DockedShips.Single();
-            world.DiscoverStation(stations[3]); // Для сравнения времени обе цены должны быть известны.
+            Check(stations[3].KnownToPlayer, "Для сравнения времени дальняя цена должна быть известна");
             stations[3].Position = Vector3.right * ShipSpeed.GetMetricMaxSpeed(ship) * SimulationConsts.GlobalStepSeconds * DistantSupplyTurns;
             Expect(stations[2]);
 
@@ -532,6 +535,7 @@ namespace _Project.Scripts.Editor
         private static void VerifySplitOffers()
         {
             var world = MarketWorld(SupplierLimit, ChainPlayerBudget, CheapOffer, SupplyNearPrice);
+            world.InitializeStationContacts();
             var ports = world.Systems[0].Stations;
             var other = Transport(VerificationConsts.PlayerShipId + 1, ports[0].Owner);
             other.Cargo.Capacity = SupplyHold;
@@ -617,8 +621,8 @@ namespace _Project.Scripts.Editor
 
             Check(Supplier(Step(world, 0)).Work.Mission.Order.Type == EOrderType.None,
                 "Известный путь к звезде открыл рынок необнаруженной станции");
-            world.DiscoverStation(ports[1]);
-            world.DiscoverStation(ports[2]); // Дальняя цена известна, но шестой переход вне радиуса.
+            world.Systems[SupplyEdgeJumps].Stations[0].KnownToPlayer = true;
+            world.Systems[SupplyEdgeJumps + 1].Stations[0].KnownToPlayer = true; // Шестой переход вне радиуса.
             // Сравниваем полный рейс с локальным расчётом системы покупателя и без него.
             foreach (int local in new[] { 0, -1 })
             {
@@ -658,7 +662,9 @@ namespace _Project.Scripts.Editor
         // Смена цены после вылета не переназначает рейс. Платёж возможен только при наличии денег.
         private static void VerifyArrivalPrice(int price, long budget)
         {
-            var world = Step(MarketWorld(DispatchLimit, budget, DispatchPrice), 0);
+            var source = MarketWorld(DispatchLimit, budget, DispatchPrice);
+            source.InitializeStationContacts();
+            var world = Step(source, 0);
             var seller = world.Systems[0].Stations[1];
             Check(world.Systems[0].State.Ships.Single().Work.Mission.Order.TargetId == seller.Uid.Id,
                 "Транспорт не вылетел по исходной цене");

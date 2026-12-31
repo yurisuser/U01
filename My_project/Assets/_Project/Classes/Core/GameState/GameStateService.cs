@@ -29,7 +29,7 @@ namespace _Project.Scripts.Core.GameState
         public TradeModuleState StationMarket(in Station station)
         {
             if (Current == null || Current.Player?.InTransit == true) return null;
-            return StationTradePlanner.PlayerMarket(station, Current.PlayerKnownStations, ObserverMode && Current.Player == null);
+            return StationTradePlanner.PlayerMarket(station, ObserverMode && Current.Player == null);
         }
 
         internal void ReachBoundary()

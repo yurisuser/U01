@@ -12,6 +12,15 @@ namespace _Project.Scripts.Thinker
         internal static bool InRadarRange(this in Station station, Vector3 observer) =>
             (station.Position - observer).sqrMagnitude <= ThinkerConsts.DetectionRadius * ThinkerConsts.DetectionRadius;
 
+        // Записываем в массив рабочего снимка. Отдельная переменная Station была бы копией.
+        internal static void DiscoverInRange(this Station[] stations, Vector3 observer)
+        {
+            if (stations == null) return;
+            for (int i = 0; i < stations.Length; i++)
+                if (!stations[i].KnownToPlayer && stations[i].InRadarRange(observer))
+                    stations[i].KnownToPlayer = true;
+        }
+
         public static T Module<T>(this Station station) where T : class
         {
             if (station.Modules != null)

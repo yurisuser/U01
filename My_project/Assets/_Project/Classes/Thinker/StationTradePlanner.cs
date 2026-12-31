@@ -14,10 +14,10 @@ namespace _Project.Scripts.Thinker
     public static class StationTradePlanner
     {
         // Карточка и оба планировщика читают одни и те же опубликованные заявки.
-        internal static TradeModuleState PlayerMarket(in Station station, HashSet<int> known, bool observer = false)
+        internal static TradeModuleState PlayerMarket(in Station station, bool observer = false)
         {
             if (station.Owner?.FractionType == EFractionTypes.Player) return MarketFor(station, station.Owner);
-            return observer || known.Contains(station.Uid.Id) ? MarketFor(station) : null;
+            return observer || station.KnownToPlayer ? MarketFor(station) : null;
         }
 
         // Общий поиск видит только открытые рынки. Своя фракция сохраняет доступ к закрытому рынку.
