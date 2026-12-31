@@ -9,6 +9,7 @@ using _Project.Scripts.Stations;
 using _Project.Scripts.Thinker;
 using UnityEngine;
 using static _Project.Scripts.Editor.StationVerification;
+using static _Project.Scripts.Const.StationVerificationConsts;
 
 namespace _Project.Scripts.Editor
 {
@@ -35,25 +36,26 @@ namespace _Project.Scripts.Editor
             _trackedStock = new[] { _blocks, _super, _emitter };
         }
 
-        // Корабли уже распределены по исходным станциям. Переносим только линию защитных подсистем.
+        // В сценарии стадии разделены. Для сравнения объединяем их после выдачи тех же кораблей.
         public void Prepare(WorldSnapshot world)
         {
             int pairs = 0;
             for (int i = 0; i < world.Systems.Length; i++)
             {
                 ref var system = ref world.Systems[i];
-                int source = Array.FindIndex(system.Stations, p => p.Modules.Any(m => Makes(m, _emitter)));
-                if (source < 0) continue;
-                int target = Array.FindIndex(system.Stations, p => p.Modules.Any(m => Makes(m, _super)));
-                Check(target >= 0 && target != source, "Для переноса нужен отдельный соседний завод");
+                int target = Array.FindIndex(system.Stations, p => p.Modules.Any(m => Makes(m, _emitter)));
+                if (target < 0) continue;
+                int source = Array.FindIndex(system.Stations, p => p.Modules.Any(m => Makes(m, _defense)));
+                Check(source >= 0 && source != target, $"В {system.Name} нужен отдельный завод защитных подсистем");
                 var module = system.Stations[source].Modules.Single(m => Makes(m, _defense));
                 pairs++;
-                if (!Split) continue;
+                if (Split) continue;
                 Refit(ref system, source, module, false);
                 Refit(ref system, target, module, true);
                 StationTradePlanner.Refresh(system);
             }
-            Check(pairs > 0, "Нет совместных линий излучателей и защитных подсистем");
+            Check(pairs >= MinimumSourceCount,
+                "Недостаточно систем с парой заводов излучателей и защитных подсистем");
             // Граф в опыте постоянен. Считаем направленные расстояния от станции-заказчика один раз.
             for (int i = 0; i < world.Systems.Length; i++)
             {
@@ -81,11 +83,13 @@ namespace _Project.Scripts.Editor
         {
             var port = system.Stations[index];
             Check(port.Storage.Stock.Count == 0, "Перекомпоновка допустима только до первых поставок");
-            var modules = port.Modules.Where(m => m.Type != EStationModuleType.Storage && m != moved).ToList();
+            var modules = port.Modules.Where(m => m.Type != EStationModuleType.Storage &&
+                m.Type != EStationModuleType.Reactor && m != moved).ToList();
             if (add) modules.Add(moved);
             var plan = new ProductionStoragePlan();
             foreach (var line in modules.Select(m => m.Data).OfType<IndustryModuleData>()) plan.AddLine(line.Recipe);
             modules.AddRange(plan.Stores());
+            StationFactory.AddReactors(modules);
             Check(StationFactory.TryRefit(ref system, index, modules.ToArray()), "Нельзя перенести линию на этот завод");
             plan.Apply(system.Stations[index].Storage);
         }

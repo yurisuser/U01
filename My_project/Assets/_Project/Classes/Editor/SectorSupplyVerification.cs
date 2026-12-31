@@ -66,6 +66,7 @@ namespace _Project.Scripts.Editor
             // Проверяем, не создаёт ли покупатель раннюю нехватку, скупая стартовые запасы шахт.
             Observe(initial, order, quota, skipMines: true);
             if (quota != SupplyLinesPerTransport) Observe(initial, order, SupplyLinesPerTransport, skipMines: true);
+            Observe(WithoutCapitalTextileFactory(initial), order, quota, mode: "missingFactory");
             Debug.Log("SUPPLY_VERIFICATION_PASS");
         }
 
@@ -150,8 +151,21 @@ namespace _Project.Scripts.Editor
             throw new InvalidOperationException("Не найден поставщик текстиля");
         }
 
+        // Отдельная проба до первого хода. Вместе с заводом исключаем все его линии, склады и флот.
+        private static WorldSnapshot WithoutCapitalTextileFactory(WorldSnapshot initial)
+        {
+            var systems = (StarSys[])initial.Systems.Clone();
+            ref var capital = ref systems[Array.FindIndex(systems, system => system.isHome)];
+            var textile = Goods("textiles");
+            var factory = capital.Stations.Single(port => port.Modules.Any(m =>
+                m.Data is IndustryModuleData line && line.Recipe?.Outputs[0].Key == textile));
+            capital.Stations = capital.Stations.Where(port => port.Uid.Id != factory.Uid.Id).ToArray();
+            Debug.Log($"SUPPLY_MISSING_FACTORY system={capital.Name} station={factory.Uid.Id}");
+            return new WorldSnapshot { Systems = systems };
+        }
+
         private static void Observe(WorldSnapshot initial, Dictionary<ItemKey, long> order, int quota,
-            bool loss = false, bool skipMines = false, SectorSupplyTrace trace = null)
+            bool loss = false, bool skipMines = false, SectorSupplyTrace trace = null, string mode = null)
         {
             // Первый ход создаёт независимый снимок и стартовые заявки, затем добавляем транспорт в доки.
             var world = ThinkerVerification.Step(initial, -1);
@@ -160,7 +174,7 @@ namespace _Project.Scripts.Editor
             int fleet = AddTransports(world.Systems, quota);
             trace?.Prepare(world);
             var backlog = new Dictionary<ItemKey, long>();
-            string mode = loss ? "loss" : order == null ? "idle" : skipMines ? "factories" : "orders";
+            mode ??= loss ? "loss" : order == null ? "idle" : skipMines ? "factories" : "orders";
             if (trace != null) mode += trace.Split ? "-split" : "-joint";
             var report = new SectorSupplyReport(trace);
             for (int period = 1; period <= SupplyPeriods; period++)

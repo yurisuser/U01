@@ -51,6 +51,15 @@ namespace _Project.Scripts.Editor
             var sites = territory.SelectMany(i => galaxy[i].Stations.Select(station => (i, station))).ToArray();
             var factories = sites.Where(s => s.station.TypeKey == "station_factory").ToArray();
             Check(factories.Length == FreeholdsFactories, "Потерян завод Фрихолда");
+            // Проверяем именно стартовые заводы этого сценария. Игрок может объединять стадии.
+            foreach (var (_, factory) in factories)
+            {
+                var recipes = factory.Modules.Select(m => m.Data).OfType<IndustryModuleData>()
+                    .Select(line => line.Recipe).ToArray();
+                var products = recipes.SelectMany(r => r.Outputs).Select(output => output.Key).ToHashSet();
+                foreach (var input in recipes.SelectMany(r => r.Inputs))
+                    Check(!products.Contains(input.Key), $"Завод {factory.Uid.Id} потребляет собственный товар {input.Key}");
+            }
             var yards = new List<int>();
             foreach (string key in new[] { "station_shipyard_small", "station_shipyard_large" })
             {
