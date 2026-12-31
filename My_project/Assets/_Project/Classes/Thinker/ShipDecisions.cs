@@ -11,19 +11,62 @@ namespace _Project.Scripts.Thinker
 {
     internal static class ShipDecisions
     {
-        // Запрос работы формируется до ручного приказа. Завершившиеся разгрузка и продажа уже учтены в N.
+        // Доступ проверяет ядро. Здесь отклоняем невозможную постановку до любых изменений задачи.
+        internal static bool CanAssign(Ship ship, ShipOrder order)
+        {
+            switch (order.Type)
+            {
+                case EOrderType.Attack:
+                    if (order.TargetId <= 0 || order.TargetId == ship.Uid.Id) return false;
+                    for (int i = 0; i < ship.Equipment.WeaponSlotsCount; i++)
+                        if (ship.Equipment.GetWeaponSlot(i).Weapon.Damage > 0) return true;
+                    return false;
+                case EOrderType.Deliver:
+                case EOrderType.Trade:
+                    return order.TargetId >= 0 && order.DestinationId > 0 && !order.Goods.IsEmpty && order.Amount > 0;
+                case EOrderType.Jump:
+                    return order.TargetSystem >= 0;
+                case EOrderType.Hold:
+                case EOrderType.Move:
+                    return true;
+                default:
+                    return false; // Внутренние реакции Думателя не являются приказами игрока.
+            }
+        }
+
+        // Результат N принадлежит прежней вершине. Даже завершённая задача снимается только один раз.
+        internal static bool TryEdit(Ship ship, int turn, EOrderEdit edit, ShipOrder order)
+        {
+            ref var work = ref ship.Work;
+            if (edit == EOrderEdit.Remove && work.Mission.Order.Type == EOrderType.None) return false;
+            bool finished = Consume(ref work, turn + 1); // Тот же номер обработки результата N, что и при обычном Plan.
+            if (edit == EOrderEdit.Remove)
+            {
+                if (!finished) work.Pop();
+                return true;
+            }
+            if (edit == EOrderEdit.Add || finished)
+            {
+                work.Mission.ArmedResistance = false; // Право довести бой до конца действует только в непрерывной погоне.
+                work.Suspend();
+            }
+            work.Mission = RouteProgram.Start(order);
+            work.Mission.Starting = true;
+            return true;
+        }
+
+        // Свободный транспорт может запросить работу сразу после выгрузки или продажи.
         internal static bool RequestsSupply(Ship ship, TurnIndex index)
         {
             ref var work = ref ship.Work;
-            if (!ship.IsActive || work.Behavior != EShipBehavior.Supply || work.Escaping ||
+            if (!ship.IsActive || work.Behavior != EShipBehavior.Supply || work.Escaping || work.Suspended != null ||
                 work.RetryAt > index.Source.Turn + 1 || index.IsPlayerShip(ship)) return false;
             var task = work.Mission;
             return task.Order.Type == EOrderType.None || (task.Command.Type is ECommandType.Unload or ECommandType.Sell &&
                 task.Command.Status == ECommandStatus.Success);
         }
 
-        public static void Plan(Ship ship, int system, TurnIndex index, Dictionary<int, ShipOrder> assigned,
-            IReadOnlyDictionary<int, ShipOrder> manual)
+        public static void Plan(Ship ship, int system, TurnIndex index, Dictionary<int, ShipOrder> assigned)
         {
             int turn = index.Source.Turn + 1;
             ref var work = ref ship.Work;
@@ -55,12 +98,10 @@ namespace _Project.Scripts.Thinker
             else Consume(ref work, turn);
 
             if (assigned.TryGetValue(id, out var job)) work.Mission = RouteProgram.Start(job);
-            ShipOrder requested = default;
-            bool hasManualOrder = manual != null && manual.TryGetValue(id, out requested);
-            if (hasManualOrder)
+            bool starting = work.Mission.Starting;
+            if (starting)
             {
-                work.Mission = RouteProgram.Start(requested);
-                work.Escape = default;
+                work.Mission.Starting = false;
                 work.Failure = null;
                 if (ship.Warp.Phase == EShipWarpPhase.Metric) ship.Warp = default;
             }
@@ -76,17 +117,17 @@ namespace _Project.Scripts.Thinker
             {
                 if (ship.Type == EShipType.Transport)
                 {
-                    if (work.Mission.AttackRule != EAttackRule.None) work.Mission = default; // Бой прерван спасением.
+                    if (work.Mission.AttackRule != EAttackRule.None) work.Pop(); // Бой прерван спасением.
                     work.Escape = Escape(ship, system, index, ECommandType.None);
                 }
-                else if (!hasManualOrder) Defend(ship, system, index);
+                else if (!starting) Defend(ship, system, index);
             }
 
-            if (automatic && !hasManualOrder && !work.Escaping && work.Behavior == EShipBehavior.Guard &&
+            if (automatic && !starting && !work.Escaping && work.Behavior == EShipBehavior.Guard &&
                 work.Mission.Order.Type == EOrderType.Move && index.Source.Systems[system].State.Signals.Count > 0)
-                work.Mission = default; // Обычный патруль уступает место вызову.
+                work.Pop(); // Обычный патруль уступает место вызову.
 
-            if (automatic && !hasManualOrder && !work.Escaping && work.Mission.Order.Type == EOrderType.None && turn >= work.RetryAt)
+            if (automatic && !starting && !work.Escaping && work.Mission.Order.Type == EOrderType.None && turn >= work.RetryAt)
             {
                 work.Mission = RouteProgram.Start(DefaultOrder(ship, system, index, ref count));
                 if (work.Behavior == EShipBehavior.Guard && work.Mission.Order.Type == EOrderType.Attack)
@@ -149,7 +190,7 @@ namespace _Project.Scripts.Thinker
                 bool defending = pursuit.AttackRule == EAttackRule.SelfDefense && guard.Threats.ContainsKey(other.Uid.Id);
                 bool enforcing = sector.OwnerFrac != null && LocalLaw.LawfulFire(guard, other, sector, index.Source.Turn + 1);
                 if (guard.Work.Behavior == EShipBehavior.Guard && (defending || enforcing)) return other;
-                pursuit = default; // Отмена без успеха, ошибки и задержки перед выбором следующей работы.
+                guard.Work.Pop(); // Отмена без успеха, ошибки и задержки перед выбором следующей работы.
                 return null;
             }
             // Сохраняем приказ и результат до Consume. Право на новый бой не переносим.
@@ -160,29 +201,30 @@ namespace _Project.Scripts.Thinker
         private static bool Visible(Ship guard, Ship other) => other.IsActive &&
             (guard.Position - other.Position).sqrMagnitude <= ThinkerConsts.DetectionRadius * ThinkerConsts.DetectionRadius;
 
-        private static void Consume(ref ShipWork work, int turn)
+        private static bool Consume(ref ShipWork work, int turn)
         {
             ref var task = ref work.Mission;
             var command = task.Command;
             if (command.Status == ECommandStatus.Failed)
             {
                 work.Failure = command.Reason;
-                task = default;
-                return;
+                work.Pop();
+                return true;
             }
-            if (command.Status != ECommandStatus.Success) return;
+            if (command.Status != ECommandStatus.Success) return false;
             task.Command = default;
-            if (command.Type == ECommandType.Undock) return;
+            if (command.Type == ECommandType.Undock) return false;
             if (task.Order.IsRoute)
             {
                 // Перелёт между системами не завершает ветку прибытия к станции.
-                if (command.Type == ECommandType.Jump) return;
+                if (command.Type == ECommandType.Jump) return false;
                 task.Step++;
-                if (RouteProgram.At(task.Step, task.Order.Type) != ECommandType.None) return;
+                if (RouteProgram.At(task.Step, task.Order.Type) != ECommandType.None) return false;
             }
-            task = default;
+            work.Pop();
             work.CompletedOn = turn;
             work.Failure = null;
+            return true;
         }
 
         // Условие завершения можно поменять независимо от команды движения.
@@ -310,7 +352,12 @@ namespace _Project.Scripts.Thinker
                 var station = location.station;
                 var operation = delivery ? RouteProgram.At(task.Step, order.Type) : ECommandType.Dock;
                 if (operation == ECommandType.Buy || operation == ECommandType.Unload || operation == ECommandType.Sell)
-                    return dock == target ? Running(operation, target) : Fail("Корабль вне дока назначения");
+                {
+                    if (dock == target) return Running(operation, target);
+                    // Пока рейс был прерван, корабль мог покинуть док. Возвращаемся к стыковке на той же ветке.
+                    task.Step--;
+                    continue;
+                }
                 if (dock == target && delivery)
                 {
                     task.Step++; // Спасение уже выполнило часть доставки.

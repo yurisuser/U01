@@ -7,7 +7,7 @@ using _Project.Scripts.Stations;
 
 namespace _Project.Scripts.Thinker
 {
-    // Выдача до применения ручных приказов. Распределение одинаково при любом порядке расчёта систем.
+    // Станция видит уже изменённые задачи N до распределения свободного транспорта.
     internal static class SupplyPlanner
     {
         public static Dictionary<int, ShipOrder> Assign(TurnIndex index, Dictionary<int, List<(Ship ship, int system)>> groups)
@@ -30,21 +30,33 @@ namespace _Project.Scripts.Thinker
                 {
                     if (!ship.IsActive || ship.Work.Behavior != EShipBehavior.Supply) continue;
                     hasCargo |= ship.Cargo.Stock.Count > 0;
-                    var task = ship.Work.Mission;
-                    var order = task.Order;
-                    if (task.Command.Status == ECommandStatus.Failed) continue;
-                    bool success = task.Command.Status == ECommandStatus.Success;
-                    if (order.Type == EOrderType.Trade && order.TargetId == 0)
+                    // У приостановленного рейса остаётся назначение. Одну партию учитываем максимум один раз.
+                    Dictionary<ItemKey, int> counted = null;
+                    AccountTask(ship.Work.Mission);
+                    for (var item = ship.Work.Suspended; item != null; item = item.Next) AccountTask(item.Frame);
+
+                    void AccountTask(in TaskFrame task)
                     {
-                        if (!success || task.Command.Type != ECommandType.Sell) AccountSale(order);
-                        continue;
+                        var order = task.Order;
+                        if (!order.IsRoute || task.Command.Status == ECommandStatus.Failed) return;
+                        bool success = task.Command.Status == ECommandStatus.Success;
+                        if (success && task.Command.Type is ECommandType.Unload or ECommandType.Sell) return;
+                        bool loaded = RouteProgram.Returning(task.Step) || (success && task.Command.Type == ECommandType.Buy);
+                        if (loaded)
+                        {
+                            int used = 0;
+                            counted?.TryGetValue(order.Goods, out used);
+                            order.Amount = Math.Min(order.Amount, ship.Cargo.GetAmount(order.Goods) - used);
+                            if (order.Amount <= 0) return;
+                            if (ship.Work.Suspended != null)
+                                (counted ??= new())[order.Goods] = used + order.Amount;
+                        }
+                        if (order.Type == EOrderType.Trade && order.TargetId == 0) AccountSale(order);
+                        if (order.Type != EOrderType.Deliver || order.DestinationId != group.Key ||
+                            need == null || !need.ContainsKey(order.Goods)) return;
+                        if (loaded) Account(order.Goods, order.Amount);
+                        else if (index.Find(order.TargetId, out _)) Account(order.Goods, order.Amount, order.TargetId);
                     }
-                    if (order.Type != EOrderType.Deliver || order.DestinationId != group.Key ||
-                        need == null || !need.ContainsKey(order.Goods)) continue;
-                    if (success && task.Command.Type == ECommandType.Unload) continue; // Груз уже на складе.
-                    bool loaded = RouteProgram.Returning(task.Step) || (success && task.Command.Type == ECommandType.Buy);
-                    if (loaded) Account(order.Goods, Math.Min(order.Amount, ship.Cargo.GetAmount(order.Goods)));
-                    else if (index.Find(order.TargetId, out _)) Account(order.Goods, order.Amount, order.TargetId);
                 }
                 if (!hasCargo && (need == null || need.Count == 0)) continue;
 

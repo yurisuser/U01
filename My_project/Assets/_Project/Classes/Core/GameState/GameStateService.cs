@@ -19,8 +19,10 @@ namespace _Project.Scripts.Core.GameState
         public event Action StateChanged;
         public event Action BoundaryReached;
         public bool InputFormOpen { get; set; }
-        public bool AtBoundary { get; internal set; }
-        public PlayerOrderBuffer Orders { get; } = new();
+        public bool AtBoundary { get; private set; }
+        internal bool RecalculationRequired { get; private set; }
+        internal bool CanEdit => RunMode == ERunMode.Paused && CanContactStations &&
+            (AtBoundary || RecalculationRequired); // До следующего тика можно внести несколько правок.
         public WorldSnapshot Previous { get; private set; }
         public WorldSnapshot Current { get; private set; }
         internal bool ObserverMode { get; set; }
@@ -41,34 +43,53 @@ namespace _Project.Scripts.Core.GameState
             BoundaryReached?.Invoke();
         }
 
-        // Настройки станции меняем на паузе. Показанный снимок остаётся доступен только для чтения.
+        internal void BeginCalculation()
+        {
+            AtBoundary = false;
+            RecalculationRequired = false;
+        }
+
+        // Изменился сам N. Ранее рассчитанный N+1 больше нельзя публиковать.
+        private void InvalidateNext()
+        {
+            AtBoundary = false;
+            RecalculationRequired = true;
+            NotifyChanged();
+        }
+
+        // Проверка доступа и пересчёт заявок остаются у планировщика станции.
         public bool TrySetStationTrade(int systemIndex, int stationId, bool allowExternal, params ItemKey[] goods)
         {
-            if (!CanContactStations || !AtBoundary || RunMode != ERunMode.Paused ||
-                (uint)systemIndex >= Current.Systems.Length) return false;
+            if (!CanEdit || (uint)systemIndex >= Current.Systems.Length) return false;
             var stations = Current.Systems[systemIndex].Stations;
             if (stations == null) return false;
             foreach (var station in stations)
             {
                 if (station.Uid.Id != stationId) continue;
-                if (!StationTradePlanner.TryCreateSettings(station, allowExternal, goods, out var settings)) return false;
-                Orders.Replace(stationId, settings);
-                AtBoundary = false;
+                if (!StationTradePlanner.TrySetTradeSettings(station, allowExternal, goods, out bool changed)) return false;
+                if (changed) InvalidateNext();
                 return true;
             }
             return false;
         }
 
-        public bool TryOrder(int id, ShipOrder order)
+        public bool TryOrder(int id, ShipOrder order) => EditOrder(id, EOrderEdit.Replace, order);
+        public bool TryAddOrder(int id, ShipOrder order) => EditOrder(id, EOrderEdit.Add, order);
+        public bool TryRemoveLastOrder(int id) => EditOrder(id, EOrderEdit.Remove, default);
+
+        // Доступны свои корабли в космосе и в доках, независимо от открытой карты. В переходе связи нет.
+        private bool EditOrder(int id, EOrderEdit edit, ShipOrder order)
         {
-            // Приказы на N+1 доступны по присутствию в N, независимо от камеры и готового прибытия.
-            int local = PlayerSystemIndex;
-            if (local < 0 || (TurnProgress >= 1 && RunMode != ERunMode.Paused && !AtBoundary)) return false;
-            foreach (var ship in Current.Systems[local].Residents())
+            if (!CanEdit) return false;
+            foreach (var system in Current.Systems)
+            foreach (var ship in system.Residents())
             {
-                if (ship.Uid.Id != id || ship.Owner?.FractionType != EFractionTypes.Player) continue;
-                Orders.Replace(id, order);
-                AtBoundary = false;
+                if (ship.Uid.Id != id) continue;
+                if (!ship.IsActive || ship.Owner?.FractionType != EFractionTypes.Player) return false;
+                if (order.Type == EOrderType.Move && Current.Player?.Aboard(ship) != true) return false;
+                if (edit != EOrderEdit.Remove && !ShipDecisions.CanAssign(ship, order)) return false;
+                if (!ShipDecisions.TryEdit(ship, Current.Turn, edit, order)) return false;
+                InvalidateNext();
                 return true;
             }
             return false;
@@ -144,6 +165,8 @@ namespace _Project.Scripts.Core.GameState
             Current = snapshot;
             CurrentTurnNumber = snapshot.Turn;
             _galaxy = snapshot.Systems;
+            AtBoundary = true; // Исходный снимок до первого запуска Думателя.
+            RecalculationRequired = false;
         }
 
         internal void RestoreBoundary(TurnSave save)
@@ -161,6 +184,7 @@ namespace _Project.Scripts.Core.GameState
             TurnProgress = 1;
             RequestedRunMode = RunMode = save.Paused ? ERunMode.Paused : ERunMode.Auto;
             AtBoundary = true;
+            RecalculationRequired = false;
             NotifyChanged();
         }
 

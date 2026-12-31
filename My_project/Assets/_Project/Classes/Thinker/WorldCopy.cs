@@ -92,8 +92,8 @@ namespace _Project.Scripts.Thinker
             CopyActive(from.Threats, ship.Threats);
             CopyActive(from.OutlawUntil, ship.OutlawUntil);
             ship.Cargo.CopyFrom(from.Cargo);
-            if (_indexing && from.Owner != null) Index(ByOwner, from.Owner.Id, from);
-            if (_indexing && from.Work.SupervisorId != 0) Index(BySupervisor, from.Work.SupervisorId, (from, system));
+            if (from.Owner != null) Index(ByOwner, from.Owner.Id, from);
+            if (from.Work.SupervisorId != 0) Index(BySupervisor, from.Work.SupervisorId, (from, system));
             return ship;
         }
 
@@ -168,42 +168,6 @@ namespace _Project.Scripts.Thinker
                     station.Modules = modules;
                 }
                 destination.Stations[i] = station;
-            }
-        }
-
-        // Повторная подготовка локального расчёта не меняет группы и выданные поручения.
-        public void ResetLocal(WorldSnapshot source, WorldSnapshot target, int number)
-        {
-            _indexing = false;
-            CopySystem(source.Systems[number], ref target.Systems[number], number);
-            _indexing = true;
-        }
-
-        private bool _indexing = true;
-
-        // После правки на паузе восстанавливаем только то, что изменил общий расчёт сделок и производства.
-        public void ResetMarkets(WorldSnapshot source, WorldSnapshot target, SystemTurn[] plans)
-        {
-            foreach (var owner in _owners) owner.Value.Money = owner.Key.Money;
-            for (int i = 0; i < plans.Length; i++)
-            {
-                foreach (var request in plans[i].Trades)
-                {
-                    request.Ship.Work.Mission.Command = request.Command;
-                    request.Ship.Cargo.CopyFrom(request.OriginalCargo);
-                }
-                var stations = source.Systems[i].Stations;
-                if (stations == null) continue;
-                for (int j = 0; j < stations.Length; j++)
-                {
-                    target.Systems[i].Stations[j].Storage?.CopyFrom(stations[j].Storage);
-                    var from = stations[j].Modules;
-                    if (from == null) continue;
-                    var to = target.Systems[i].Stations[j].Modules;
-                    for (int k = 0; k < from.Length; k++)
-                        if (from[k]?.State is TradeModuleState or IndustryModuleState)
-                            to[k] = CopyModule(from[k], to[k], i);
-                }
             }
         }
 

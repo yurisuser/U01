@@ -45,11 +45,10 @@ namespace _Project.Scripts.UI
 
             _systemIndex = systemIndex;
             _stationId = station.Uid.Id;
-            bool pending = _state.Orders.TryGetTrade(_stationId, out var settings);
-            _settings = settings ?? trade.Settings;
+            _settings = trade.Settings;
             if (_keys.Count == 0) LoadGoods();
-            bool editable = _state.AtBoundary && _state.RunMode == ERunMode.Paused;
-            _status.text = !editable ? "Pause to edit trade" : pending ? "Trade changes next turn" : "Trade settings";
+            bool editable = _state.CanEdit;
+            _status.text = editable ? "Trade settings" : "Pause to edit trade";
             _external.SetEnabled(editable);
             _goods.SetEnabled(editable && _keys.Count > 0);
             _resale.SetEnabled(editable && _keys.Count > 0);
@@ -86,9 +85,14 @@ namespace _Project.Scripts.UI
                 if (!_resale.value) goods.Remove(key);
                 else if (!goods.Contains(key)) goods.Add(key);
             }
-            // Изменяем только буфер. Вкладки Buy и Sell по-прежнему показывают опубликованный ход.
+            // Следующая правка опирается на уже принятый ассортимент станции.
             if (!_state.TrySetStationTrade(_systemIndex, _stationId, _external.value, goods.ToArray()))
+            {
                 ShowSelection();
+                return;
+            }
+            foreach (var station in _state.Current.Systems[_systemIndex].Stations)
+                if (station.Uid.Id == _stationId) { Show(_systemIndex, station); break; }
         }
     }
 }

@@ -158,23 +158,8 @@ namespace _Project.Scripts.Core
             save.Selected = I(save.Selected);
             save.Local = I(save.Local);
             save.Constellations = Sequence(save.Constellations, row => Sequence(row, I));
-            save.Orders ??= new();
-            int n = Count(save.Orders.Count);
-            if (Reading)
-                for (int i = 0; i < n; i++) save.Orders.Add(I(0), Order(default));
-            else
-                foreach (var pair in save.Orders) { I(pair.Key); Order(pair.Value); }
-            // После загрузки на паузе игрок ещё может изменить решение и пересчитать N+1.
-            save.Trade ??= new();
-            if (_version >= ThinkerConsts.StationTradeSettingsFormat)
-            {
-                int changes = Count(save.Trade.Count);
-                if (Reading)
-                    for (int i = 0; i < changes; i++) save.Trade.Add(I(0), TradeSettings(null));
-                else
-                    foreach (var pair in save.Trade) { I(pair.Key); TradeSettings(pair.Value); }
-            }
-            save.Current = World(save.Current);
+            if (_version < ThinkerConsts.TaskStackFormat) ReadLegacyInput(save);
+            else save.Current = World(save.Current);
             save.Next = World(save.Next);
             save.Playback ??= new ShipTurnPlayback();
             save.Playback.Transfer(this);
@@ -260,6 +245,29 @@ namespace _Project.Scripts.Core
                 ? world.Systems[system].Residents().Any(IsPlayerShip)
                 : world.Transit.Any(entry => IsPlayerShip(entry.Ship));
             if (!found) throw new InvalidDataException("Корабль пилота отсутствует в указанном месте");
+        }
+
+        // В прежнем формате приказы и настройки располагались перед N. Переносим их один раз при чтении.
+        private void ReadLegacyInput(TurnSave save)
+        {
+            var orders = new Dictionary<int, ShipOrder>();
+            int count = Count(0);
+            for (int i = 0; i < count; i++) orders.Add(I(0), Order(default));
+            var trade = new Dictionary<int, StationTradeSettings>();
+            int changes = _version >= ThinkerConsts.StationTradeSettingsFormat ? Count(0) : 0;
+            for (int i = 0; i < changes; i++) trade.Add(I(0), TradeSettings(null));
+
+            save.Current = World(null);
+            if (count == 0 && changes == 0) return;
+            foreach (var system in save.Current.Systems)
+            {
+                foreach (var ship in system.Residents())
+                    if (orders.TryGetValue(ship.Uid.Id, out var order))
+                        ShipDecisions.TryEdit(ship, save.Current.Turn, EOrderEdit.Replace, order);
+                foreach (var station in system.Stations ?? Array.Empty<Station>())
+                    if (trade.TryGetValue(station.Uid.Id, out var settings))
+                        StationTradePlanner.ApplySettings(station, settings);
+            }
         }
 
         private WorldSnapshot World(WorldSnapshot world)
@@ -728,6 +736,21 @@ namespace _Project.Scripts.Core
                 if (B(w.TradeCenter.HasValue)) work.TradeCenter = I(w.TradeCenter.GetValueOrDefault());
                 work.TradeRadius = I(w.TradeRadius);
             }
+            if (_version >= ThinkerConsts.TaskStackFormat)
+            {
+                // На диске задачи идут от верхней к нижней. Собираем хвост без рекурсии.
+                int count = 0;
+                for (var item = w.Suspended; item != null; item = item.Next) count++;
+                count = Count(count);
+                if (Reading && count > 0)
+                {
+                    var frames = new TaskFrame[count];
+                    for (int i = 0; i < count; i++) frames[i] = Frame(default);
+                    for (int i = count - 1; i >= 0; i--) work.Suspended = new SuspendedTask(frames[i], work.Suspended);
+                }
+                else if (!Reading)
+                    for (var item = w.Suspended; item != null; item = item.Next) Frame(item.Frame);
+            }
             return work;
         }
 
@@ -757,7 +780,9 @@ namespace _Project.Scripts.Core
             var rule = _version >= ThinkerConsts.AttackRuleFormat && order.Type == EOrderType.Attack
                 ? (EAttackRule)I((int)frame.AttackRule) : EAttackRule.None;
             bool resistance = rule != EAttackRule.None && B(frame.ArmedResistance);
-            return new TaskFrame { Order = order, AttackRule = rule, ArmedResistance = resistance, Step = step, Command = command };
+            bool starting = _version >= ThinkerConsts.TaskStackFormat && B(frame.Starting);
+            return new TaskFrame { Order = order, AttackRule = rule, ArmedResistance = resistance,
+                Step = step, Command = command, Starting = starting };
         }
 
         private ShipOrder Order(ShipOrder o) => new()

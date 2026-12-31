@@ -5,7 +5,7 @@ using _Project.Items;
 
 namespace _Project.Scripts.Stations
 {
-    // Настройки заменяются целиком. Снимки и буфер ввода могут читать один и тот же неизменяемый набор.
+    // Настройки заменяются целиком. Снимки могут читать один и тот же неизменяемый набор.
     public sealed class StationTradeSettings
     {
         public static readonly StationTradeSettings Default =

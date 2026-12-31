@@ -1,6 +1,6 @@
 namespace _Project.Scripts.Thinker
 {
-    // Для рейса достаточно двух уровней стека. Повторное нападение не вкладывает новое спасение.
+    // Mission — вершина обычных задач. Спасение временно перехватывает исполнение.
     public struct ShipWork
     {
         public EShipBehavior Behavior;
@@ -8,6 +8,7 @@ namespace _Project.Scripts.Thinker
         public int TradeRadius;
         public int SupervisorId;
         public TaskFrame Mission;
+        internal SuspendedTask Suspended;
         public TaskFrame Escape;
         public int RetryAt;
         public int AttackedOn;
@@ -15,6 +16,18 @@ namespace _Project.Scripts.Thinker
         public int CompletedOn;
         public int EscapedOn;
         public string Failure;
+
+        // Один и тот же хвост безопасно разделяют снимки N и N+1.
+        internal void Suspend()
+        {
+            if (Mission.Order.Type != EOrderType.None) Suspended = new SuspendedTask(Mission, Suspended);
+        }
+
+        internal void Pop()
+        {
+            Mission = Suspended?.Frame ?? default;
+            Suspended = Suspended?.Next;
+        }
 
         public bool Escaping => Escape.Order.Type != EOrderType.None;
         public TaskFrame Current => Escaping ? Escape : Mission;

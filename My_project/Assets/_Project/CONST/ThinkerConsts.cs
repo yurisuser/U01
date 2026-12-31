@@ -30,7 +30,8 @@ namespace _Project.Scripts.Const
         public const int AttackRuleFormat = 15; // Основание автоматической погони в задаче атаки.
         public const int LocalOutlawFormat = 16; // Розыск хранится отдельно для каждой системы.
         public const int KnownStationsFormat = 17; // Станции на карте игрока сохраняются по ID, без цен.
-        public const int SaveFormat = KnownStationsFormat;
+        public const int TaskStackFormat = 18; // Правки находятся в N, приостановленные задачи принадлежат кораблю.
+        public const int SaveFormat = TaskStackFormat;
         public const int SaveCollectionLimit = 10000000;
     }
 }

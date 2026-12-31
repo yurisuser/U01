@@ -39,6 +39,7 @@ namespace _Project.Scripts.Editor
             VerifyTrip(-1);
             VerifyShortage();
             VerifyRecalculation();
+            VerifyRemoteMarket();
             VerifyJump();
             VerifyPilot();
             VerifyPilotDecisions(autopilot: false);
@@ -114,22 +115,40 @@ namespace _Project.Scripts.Editor
         private static DockModuleState Dock(WorldSnapshot world, int station, int system = 0) =>
             (DockModuleState)world.Systems[system].Stations[station].Modules[2].State;
 
-        internal static void Finish(TurnCalculation calc, IReadOnlyDictionary<int, StationTradeSettings> trade = null)
+        internal static void Finish(TurnCalculation calc)
         {
-            calc.CloseInput(trade);
             Check(SpinWait.SpinUntil(calc.TryCompleteTurn, TimeSpan.FromSeconds(TimeoutSeconds)), "Расчёт не завершён");
             Check(calc.TryCompleteTurn(), "Результат не удержан");
         }
 
         internal static WorldSnapshot Step(WorldSnapshot source, int local, WorldSnapshot buffer = null,
-            ShipTurnPlayback playback = null, int? expectedLocal = null, IReadOnlyDictionary<int, ShipOrder> manual = null)
+            ShipTurnPlayback playback = null, int? expectedLocal = null, (int id, ShipOrder order)? manual = null)
         {
             var target = buffer ?? new WorldSnapshot();
             using var calc = new TurnCalculation();
-            int recorded = calc.PrepareTurn(source, target, local, playback ?? new ShipTurnPlayback(), manual);
+            int recorded = manual.HasValue ? WithOrder(calc, source, target, local, manual.Value, playback) :
+                calc.PrepareTurn(source, target, local, playback ?? new ShipTurnPlayback());
             if (expectedLocal.HasValue) Check(recorded == expectedLocal, "Неверная система записи движения");
-            Finish(calc);
+            if (!manual.HasValue) Finish(calc);
             return target;
+        }
+
+        // Две ветви проверки начинают с одного N. Возвращаем исходную задачу только после остановки обоих проходов.
+        internal static int WithOrder(TurnCalculation calc, WorldSnapshot source, WorldSnapshot target, int local,
+            (int id, ShipOrder order) edit, ShipTurnPlayback playback = null)
+        {
+            foreach (var system in source.Systems)
+            foreach (var ship in system.Residents())
+            {
+                if (ship.Uid.Id != edit.id) continue;
+                var original = ship.Work;
+                ShipDecisions.TryEdit(ship, source.Turn, EOrderEdit.Replace, edit.order);
+                int recorded = calc.PrepareTurn(source, target, local, playback ?? new ShipTurnPlayback());
+                Finish(calc);
+                ship.Work = original;
+                return recorded;
+            }
+            throw new InvalidOperationException("В сценарии отсутствует адресат приказа");
         }
 
         // Станция попадает в радиус только посередине пролёта. Отмена не должна открывать её навсегда.
@@ -145,19 +164,17 @@ namespace _Project.Scripts.Editor
             scout.CurrentSpeed = 2 * distance / SimulationConsts.GlobalStepSeconds;
             scout.Stats.MetricSpeed = scout.CurrentSpeed / SimulationConsts.MetricSpaceSpeedMultiplier;
             scout.Stats.Acceleration = scout.CurrentSpeed / SimulationConsts.LocalStepSeconds;
-            var course = new Dictionary<int, ShipOrder> { [PlayerShipId] = ShipOrder.Move(Vector3.up * (distance + FarContact)) };
+            var course = (PlayerShipId, ShipOrder.Move(Vector3.up * (distance + FarContact)));
             ref var remote = ref world.Systems[1].Stations[0];
             world.Systems[1].State.Ships.Add(Transport(PlayerShipId + 1, scout.Owner));
             var next = new WorldSnapshot();
             using var calc = new TurnCalculation();
-            calc.PrepareTurn(world, next, 0, new ShipTurnPlayback(), course);
-            Finish(calc);
+            WithOrder(calc, world, next, 0, course);
             Check(next.Systems[0].State.Ships[0].Position.y > ThinkerConsts.DetectionRadius,
                 "Корабль не успел выйти за границу радара");
             Check(next.Systems[0].Stations[0].KnownToPlayer && !station.KnownToPlayer && !remote.KnownToPlayer,
                 "Короткий контакт потерян или изменил исходный снимок");
-            calc.Revise(new Dictionary<int, ShipOrder> { [PlayerShipId] = new ShipOrder { Type = EOrderType.Hold } });
-            Finish(calc);
+            WithOrder(calc, world, next, 0, (PlayerShipId, new ShipOrder { Type = EOrderType.Hold }));
             Check(!next.Systems[0].Stations[0].KnownToPlayer && next.Systems[1].Stations[0].KnownToPlayer,
                 "Пересчёт оставил отменённое открытие или стёр сведения другой системы");
             var background = Step(world, -1, manual: course);
@@ -328,6 +345,54 @@ namespace _Project.Scripts.Editor
             Check(Dock(Step(next, 0), 0).DockedShips[0].Work.Failure != null, "Потеряна причина отказа");
         }
 
+        // Два перехода между игроком и снабженцем NPC. В промежуточной системе идёт независимый полёт.
+        private static void VerifyRemoteMarket()
+        {
+            foreach (bool open in new[] { false, true })
+            {
+                var world = World();
+                ref var a = ref world.Systems[0];
+                var b = world.Systems[1];
+                var home = b.Stations[0];
+                b.OwnerFrac = home.Owner;
+                home.Cargo.Remove(Goods, home.Cargo.Used);
+                var market = home.Module<TradeModuleState>();
+                market.OrdersSell.Clear();
+                market.OrdersBuy[Goods] = new OrderBy { Key = Goods, Amount = DeliveryQuantity, Price = SalePrice };
+                var supplier = Transport(PlayerShipId + 1, home.Owner);
+                supplier.Work = new ShipWork { SupervisorId = home.Uid.Id, Behavior = EShipBehavior.Supply };
+                b.State.Ships.Add(supplier);
+                a.Stations[0].Owner = a.OwnerFrac;
+                var seller = a.Stations[0];
+                Check(StationTradePlanner.TrySetTradeSettings(seller, !open), "Начальный доступ к продавцу");
+                var traveler = a.State.Ships[0];
+                a.State.Ships.Clear();
+                traveler.Work.Mission.Order = ShipOrder.Move(Vector3.up * FarContact);
+                var c = new StarSys { Uid = new UID(EEntityType.Star, NeighborSystemId + 1),
+                    State = new LocalSysRuntimeContext(), Stations = Array.Empty<Station>(),
+                    links = new[] { 0, 2 }, GalaxyPosition = Vector3.right * 0.5f };
+                c.State.Ships.Add(traveler);
+                b.links = new[] { 1 };
+                world.Systems = new[] { a, c, b };
+                var state = new Core.GameState.GameStateService();
+                using var calc = new TurnCalculation();
+                var turns = new TurnController(state, calc, initial: world);
+                Check(SpinWait.SpinUntil(() => { turns.Tick(0); return turns.CanSave; }, TimeSpan.FromSeconds(TimeoutSeconds)),
+                    "Не подготовлен первый вариант рынка");
+                Check(state.TrySetStationTrade(0, seller.Uid.Id, open), "Изменение рынка продавца");
+                var baseline = Step(world, -1);
+                state.SetRequestedRunMode(Core.GameState.ERunMode.Step);
+                Check(SpinWait.SpinUntil(() => { turns.Tick(0); return state.Current != world; }, TimeSpan.FromSeconds(TimeoutSeconds)),
+                    "Не опубликован пересчёт рынка");
+                var actual = state.Current.Systems[2].State.Ships[0].Work.Mission.Order;
+                Check(actual.Type == (open ? EOrderType.Deliver : EOrderType.None) &&
+                    actual.TargetId == baseline.Systems[2].State.Ships[0].Work.Mission.Order.TargetId &&
+                    state.Current.Systems[1].State.Ships[0].Position == baseline.Systems[1].State.Ships[0].Position,
+                    "Рынок игрока не изменил выбор снабженца в системе без имущества игрока");
+            }
+            Debug.Log("REMOTE_MARKET_RECALCULATION_PASS");
+        }
+
         private static void VerifyRecalculation()
         {
             var source = World();
@@ -336,12 +401,11 @@ namespace _Project.Scripts.Editor
             source.Systems[1].State.Ships.Add(second);
             var next = new WorldSnapshot();
             using var calc = new TurnCalculation();
-            calc.PrepareTurn(source, next, 0, new ShipTurnPlayback(), null);
+            calc.PrepareTurn(source, next, 0, new ShipTurnPlayback());
             Finish(calc);
             var remote = Dock(next, 0, 1).DockedShips[0]; // Сравним с тем же кораблём после пересчёта.
             Check(Dock(next, 0).DockedShips[0].Cargo.Used == 100 && remote.Cargo.Used == 0, "Приоритет по снимку");
-            calc.Revise(new Dictionary<int, ShipOrder> { [PlayerShipId] = new ShipOrder { Type = EOrderType.Hold } });
-            Finish(calc);
+            WithOrder(calc, source, next, 0, (PlayerShipId, new ShipOrder { Type = EOrderType.Hold }));
             Check(remote == Dock(next, 0, 1).DockedShips[0] && remote.Cargo.Used == 100 &&
                 remote.Owner.Money == 100 && next.Systems[0].Stations[0].Cargo.Used == 100 &&
                 next.Systems[0].State.Ships[0].Cargo.Used == 0, "Пересчёт общего счёта");
@@ -454,9 +518,7 @@ namespace _Project.Scripts.Editor
             own.Threats[70] = second.Threats[70] = start.Turn + ThinkerConsts.ThreatTurns;
             using var calc = new TurnCalculation();
             var target = new WorldSnapshot();
-            calc.PrepareTurn(start, target, 0, new ShipTurnPlayback(),
-                new Dictionary<int, ShipOrder> { [second.Uid.Id] = hold });
-            Finish(calc);
+            WithOrder(calc, start, target, 0, (second.Uid.Id, hold));
             Check(target.Systems[0].State.Ships[0].Work.Current.Command.Type == ECommandType.Hold,
                 "Обстрел сменил цель личного корабля без приказа");
             var sheltered = Dock(target, 0).DockedShips.Find(s => s.Uid.Id == second.Uid.Id);
@@ -483,9 +545,7 @@ namespace _Project.Scripts.Editor
             var destination = Vector3.up * 50;
             var flight = new WorldSnapshot();
             using var calc = new TurnCalculation();
-            calc.PrepareTurn(start, flight, 0, new ShipTurnPlayback(),
-                new Dictionary<int, ShipOrder> { [ship.Uid.Id] = ShipOrder.Move(destination) });
-            Finish(calc);
+            WithOrder(calc, start, flight, 0, (ship.Uid.Id, ShipOrder.Move(destination)));
             var current = flight.Systems[0].State.Ships[0];
             Check(current.Work.Current.Order.Point == destination && current.Position != destination &&
                 Vector3.Distance(current.Position, destination) <= ThinkerConsts.DetectionRadius,
@@ -507,11 +567,10 @@ namespace _Project.Scripts.Editor
             using (var calc = new TurnCalculation())
             {
                 var cancelled = new WorldSnapshot();
-                calc.PrepareTurn(start, cancelled, 0, new ShipTurnPlayback(), null);
+                calc.PrepareTurn(start, cancelled, 0, new ShipTurnPlayback());
                 Finish(calc);
                 Check(cancelled.Player.InTransit && start.Player.SystemIndex == 0, "Рабочий прыжок изменил N");
-                calc.Revise(new Dictionary<int, ShipOrder> { [PlayerShipId] = new ShipOrder { Type = EOrderType.Hold } });
-                Finish(calc);
+                WithOrder(calc, start, cancelled, 0, (PlayerShipId, new ShipOrder { Type = EOrderType.Hold }));
                 Check(cancelled.Player.SystemIndex == 0 && cancelled.Transit.Count == 0 && cancelled.Systems[0].State.Ships.Count == 1,
                     "Прыжок не отменён до публикации");
             }
@@ -882,15 +941,13 @@ namespace _Project.Scripts.Editor
             using (var calc = new TurnCalculation())
             {
                 var target = new WorldSnapshot();
-                calc.PrepareTurn(source, target, 0, new ShipTurnPlayback(), null);
+                calc.PrepareTurn(source, target, 0, new ShipTurnPlayback());
                 Finish(calc);
                 Check(GuardTarget(target) == chosen, "Чужой выбор изменил назначение патруля");
                 int manual = chosen == LocalOutlawId ? ForeignOutlawId : LocalOutlawId;
-                calc.Revise(new Dictionary<int, ShipOrder>
-                    { [GuardId] = new ShipOrder { Type = EOrderType.Attack, TargetId = manual } });
-                Finish(calc);
+                WithOrder(calc, source, target, 0, (GuardId, new ShipOrder { Type = EOrderType.Attack, TargetId = manual }));
                 Check(GuardTarget(target) == manual, "Жеребьёвка заменила прямой приказ");
-                calc.Revise(null);
+                calc.PrepareTurn(source, target, 0, new ShipTurnPlayback());
                 Finish(calc);
                 Check(GuardTarget(target) == chosen, "Пересчёт изменил выбор патруля");
             }

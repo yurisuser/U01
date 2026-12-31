@@ -19,7 +19,7 @@ namespace _Project.Scripts.Thinker
         private Dictionary<Ship, (DockModuleState dock, Vector3 position)> _admitted;
 
         public PlayerLocation Calculate(int number, StarSys system, TurnIndex index, Dictionary<int, ShipOrder> assigned,
-            IReadOnlyDictionary<int, ShipOrder> manual, ShipTurnPlayback playback, PlayerLocation player = null)
+            ShipTurnPlayback playback, PlayerLocation player = null)
         {
             Trades.Clear();
             Departures.Clear();
@@ -33,7 +33,7 @@ namespace _Project.Scripts.Thinker
             foreach (var ship in ships)
             {
                 bool inWarp = ship.Warp.Phase == EShipWarpPhase.Warp;
-                ShipDecisions.Plan(ship, number, index, assigned, manual);
+                ShipDecisions.Plan(ship, number, index, assigned);
                 // Выход в метрику происходит до боя и возможной зарядки следующего варпа.
                 if (inWarp && !index.PatrolOnly && ship.Warp.Phase == EShipWarpPhase.Metric &&
                     ship.IsActive && ship.Owner?.FractionType == EFractionTypes.Player)

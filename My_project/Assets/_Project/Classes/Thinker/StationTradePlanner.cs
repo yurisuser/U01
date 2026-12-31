@@ -41,11 +41,13 @@ namespace _Project.Scripts.Thinker
             !key.IsEmpty && key.Type == EItemType.Item && CATALOG.ItemsById != null &&
             CATALOG.ItemsById.TryGetValue(key.Id, out var item) && !item.IsLootOnly ? item.Price : 0;
 
+        public static bool TrySetTradeSettings(in Station station, bool allowExternal, params ItemKey[] goods) =>
+            TrySetTradeSettings(station, allowExternal, goods, out _);
+
         // Проверяем всю заявку до изменения склада. Повтор одного товара не даёт ему вторую долю.
-        internal static bool TryCreateSettings(in Station station, bool allowExternal, ItemKey[] goods,
-            out StationTradeSettings settings)
+        internal static bool TrySetTradeSettings(in Station station, bool allowExternal, ItemKey[] goods, out bool changed)
         {
-            settings = null;
+            changed = false;
             if (station.Owner?.FractionType != EFractionTypes.Player || goods == null ||
                 station.Storage == null || station.Module<TradeModuleData>() == null) return false;
             var unique = new List<ItemKey>(goods.Length);
@@ -54,26 +56,21 @@ namespace _Project.Scripts.Thinker
                 if (!IsTradable(key)) return false;
                 if (!unique.Contains(key)) unique.Add(key);
             }
-            settings = new StationTradeSettings(allowExternal, unique.ToArray());
+            changed = ApplySettings(station, new StationTradeSettings(allowExternal, unique.ToArray()));
             return true;
         }
 
-        // Для настройки станции при создании мира. В игре ввод идёт через буфер на следующий ход.
-        public static bool TrySetTradeSettings(in Station station, bool allowExternal, params ItemKey[] goods)
-        {
-            if (!TryCreateSettings(station, allowExternal, goods, out var settings)) return false;
-            ApplySettings(station, settings);
-            return true;
-        }
-
-        internal static void ApplySettings(in Station station, StationTradeSettings settings)
+        internal static bool ApplySettings(in Station station, StationTradeSettings settings)
         {
             var trade = station.Module<TradeModuleData>();
             var old = trade.Settings;
+            bool sameGoods = old.SameGoods(settings);
+            if (sameGoods && old.AllowExternalTrade == settings.AllowExternalTrade) return false;
             trade.Settings = settings;
-            if (old.SameGoods(settings)) return; // Смена доступа не затрагивает склад и заявки снабжения.
+            if (sameGoods) return true; // Смена доступа не затрагивает склад и заявки снабжения.
             ConfigureGoods(station);
             Refresh(station);
+            return true;
         }
 
         // Пересчёт ассортимента после смены рецепта или комплектации. Сам груз остаётся на складе.

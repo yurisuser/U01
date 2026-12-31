@@ -108,7 +108,7 @@ namespace _Project.Scripts.Editor
             var saved = Reload(result);
             Check(Docked(saved)[0].OutlawUntil[NeighborSystemId] == free.OutlawUntil[NeighborSystemId] &&
                 Find(saved, LocalOutlawId).OutlawUntil[HomeSystemId] == result.Turn, "Загрузка сдвинула сроки в доке или в космосе");
-            var next = Step(saved, local, manual: new Dictionary<int, ShipOrder> { [LocalOutlawId] = wanted.Work.Mission.Order });
+            var next = Step(saved, local, manual: (LocalOutlawId, wanted.Work.Mission.Order));
             Check(Docked(next).Exists(s => s.Uid.Id == LocalOutlawId && s.OutlawUntil.Count == 0) &&
                 next.Events.Exists(e => e.ShipId == LocalOutlawId && e.Command == ECommandType.Dock),
                 "На первом ходу после окончания розыска станция не приняла корабль");
@@ -149,16 +149,15 @@ namespace _Project.Scripts.Editor
             var world = UnderFire(false);
             var result = new WorldSnapshot();
             using var calc = new TurnCalculation();
-            calc.PrepareTurn(world, result, 0, new ShipTurnPlayback(), null);
+            calc.PrepareTurn(world, result, 0, new ShipTurnPlayback());
             Finish(calc);
             Check(Docked(result).Count == 1 && !Fired(result, GuardId), "Нет защиты при торговой стыковке");
             Check(result.Events.Exists(e => e.Command == ECommandType.Buy),
                 $"При первой стыковке не состоялась покупка. {Docked(result)[0].Work.Mission.Command.Reason}");
-            calc.Revise(new Dictionary<int, ShipOrder> { [PlayerShipId] = new ShipOrder { Type = EOrderType.Hold } });
-            Finish(calc);
+            WithOrder(calc, world, result, 0, (PlayerShipId, new ShipOrder { Type = EOrderType.Hold }));
             Check(Docked(result).Count == 0 && Fired(result, GuardId) && Fired(result, SecondGuardId) &&
                 Find(result, GuardId).OutlawUntil.ContainsKey(HomeSystemId), "Пересчёт оставил защиту отменённой стыковки");
-            calc.Revise(null);
+            calc.PrepareTurn(world, result, 0, new ShipTurnPlayback());
             Finish(calc);
             Check(Docked(result).Count == 1 && Find(result, GuardId).OutlawUntil.Count == 0, "Пересчёт сохранил розыск");
             Check(result.Events.FindAll(e => e.Command == ECommandType.Buy).Count == 1,
@@ -183,14 +182,14 @@ namespace _Project.Scripts.Editor
                 "Загрузка в Континууме потеряла розыск");
             for (int i = 0; i < ContinuumConsts.JumpDurationTurns; i++) world = Step(world, -1);
             var visit = ShipOrder.Deliver(3, home.DestinationId, home.Goods, home.Amount);
-            world = Step(world, 1, manual: new Dictionary<int, ShipOrder> { [PlayerShipId] = visit });
+            world = Step(world, 1, manual: (PlayerShipId, visit));
             Check(Docked(world, 1).Count == 1 && Docked(world, 1)[0].OutlawUntil[HomeSystemId] == until,
                 "Розыск распространился на соседнюю систему или исчез после перелёта");
 
             var back = new ShipOrder { Type = EOrderType.Jump, TargetSystem = 0 };
-            world = Step(world, 1, manual: new Dictionary<int, ShipOrder> { [PlayerShipId] = back });
+            world = Step(world, 1, manual: (PlayerShipId, back));
             for (int i = 0; i <= ContinuumConsts.JumpDurationTurns; i++) world = Step(world, -1);
-            world = Step(world, 0, manual: new Dictionary<int, ShipOrder> { [PlayerShipId] = home });
+            world = Step(world, 0, manual: (PlayerShipId, home));
             Check(world.Turn <= until && Find(world, PlayerShipId).Work.Mission.Command.Status == ECommandStatus.Failed &&
                 Find(world, PlayerShipId).Work.Mission.Command.Type == ECommandType.Dock && Docked(world).Count == 0,
                 "Возвращение до истечения срока дало доступ к доку");

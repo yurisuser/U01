@@ -142,7 +142,7 @@ namespace _Project.Scripts.Editor
             if (redirect)
             {
                 order.DestinationId = world.Systems[0].Stations[buyer].Uid.Id;
-                world = Step(world, local, manual: new Dictionary<int, ShipOrder> { [ship.Uid.Id] = order });
+                world = Step(world, local, manual: (ship.Uid.Id, order));
             }
 
             RemoveHomeMarket(world);
@@ -166,33 +166,26 @@ namespace _Project.Scripts.Editor
         {
             var target = new WorldSnapshot();
             using var calc = new TurnCalculation();
-            calc.PrepareTurn(source, target, local, new ShipTurnPlayback(), null);
+            calc.PrepareTurn(source, target, local, new ShipTurnPlayback());
             Finish(calc);
             CheckResult();
-            if (local >= 0) // Пересчёт доступен при наличии локальной системы.
+            calc.PrepareTurn(source, target, local, new ShipTurnPlayback());
+            Finish(calc);
+            CheckResult();
+            if (restored && playerBuys) // Закрываем рынок после расчёта успешной продажи.
             {
-                calc.Revise(null);
+                Check(StationTradePlanner.TrySetTradeSettings(source.Systems[0].Stations[buyer], false),
+                    "Не удалось закрыть рынок покупателя");
+                calc.PrepareTurn(source, target, local, new ShipTurnPlayback());
                 Finish(calc);
-                CheckResult();
-                if (restored && playerBuys) // Закрываем рынок после расчёта успешной продажи.
-                {
-                    // Готовим настройки отдельно, чтобы не менять исходный снимок хода.
-                    int id = source.Systems[0].Stations[buyer].Uid.Id;
-                    var trade = Module(EStationModuleType.Trade);
-                    var port = Port(id, true, Module(Storage), trade);
-                    Check(StationTradePlanner.TrySetTradeSettings(port, false), "Не удалось закрыть рынок покупателя");
-                    var closed = ((TradeModuleData)trade.Data).Settings;
-                    calc.Revise(null);
-                    Finish(calc, new Dictionary<int, StationTradeSettings> { [id] = closed });
-                    var revised = Supplier(target);
-                    var refused = revised.Work.Mission.Command;
-                    var buyerPort = target.Systems[0].Stations[buyer];
-                    Check(refused.Type == ECommandType.Sell && refused.Status == ECommandStatus.Failed &&
-                        refused.TradeAmount == 0 && refused.TradeTotalCents == 0 && refused.Available == 0 &&
-                        !string.IsNullOrEmpty(refused.Reason) && !target.Events.Any(e => e.Command == ECommandType.Sell) &&
-                        revised.Cargo.GetAmount(Ice) == SupplyHold && buyerPort.Cargo.GetAmount(Ice) == 0 &&
-                        buyerPort.Owner.Money == ChainPlayerBudget, "После пересчёта остались последствия отменённой продажи");
-                }
+                var revised = Supplier(target);
+                var refused = revised.Work.Mission.Command;
+                var buyerPort = target.Systems[0].Stations[buyer];
+                Check(refused.Type == ECommandType.Sell && refused.Status == ECommandStatus.Failed &&
+                    refused.TradeAmount == 0 && refused.TradeTotalCents == 0 && refused.Available == 0 &&
+                    !string.IsNullOrEmpty(refused.Reason) && !target.Events.Any(e => e.Command == ECommandType.Sell) &&
+                    revised.Cargo.GetAmount(Ice) == SupplyHold && buyerPort.Cargo.GetAmount(Ice) == 0 &&
+                    buyerPort.Owner.Money == ChainPlayerBudget, "После пересчёта остались последствия отменённой продажи");
             }
             if (!restored)
             {
@@ -230,7 +223,7 @@ namespace _Project.Scripts.Editor
             var world = MarketWorld(SupplierLimit, ChainPlayerBudget, CheapOffer, SupplierLimit);
             var ports = world.Systems[0].Stations;
             var order = ShipOrder.Deliver(ports[1].Uid.Id, ports[2].Uid.Id, Ore, SupplyHold);
-            world = Step(world, local, manual: new Dictionary<int, ShipOrder> { [Supplier(world).Uid.Id] = order });
+            world = Step(world, local, manual: (Supplier(world).Uid.Id, order));
             RemoveHomeMarket(world);
             world = AwaitTransfer(world, local, ECommandType.Buy, false);
             ports = world.Systems[0].Stations;
@@ -583,6 +576,20 @@ namespace _Project.Scripts.Editor
                 Check(next.State.Ships.Count == 1 && next.Stations[Factory].Cargo.GetAmount(Ore) == lower - 1 &&
                     Market(next.Stations[Factory]).OrdersBuy[Ore].Amount == demand, "Ожидаемая поставка изменила склад, рынок или вызвала второй рейс");
 
+                // Ждать поверх рейса сохраняет его в прогнозе, замена снимает назначение.
+                var original = fleet[0].Work;
+                var hold = new ShipOrder { Type = EOrderType.Hold };
+                ShipDecisions.TryEdit(fleet[0], world.Turn, EOrderEdit.Add, hold);
+                next = Step(world, local).Systems[0];
+                Check(next.State.Ships.Count == 0 && Berth(next.Stations[Factory]).DockedShips.Count == fleet.Count,
+                    "Ждать поверх поставки вызвало дублирующий рейс");
+                ShipDecisions.TryEdit(fleet[0], world.Turn, EOrderEdit.Remove, default);
+                ShipDecisions.TryEdit(fleet[0], world.Turn, EOrderEdit.Replace, hold);
+                next = Step(world, local).Systems[0];
+                Check(next.State.Ships.Single().Uid.Id == fleet[1].Uid.Id,
+                    "Замена рейса оставила отменённую поставку в прогнозе");
+                fleet[0].Work = original;
+
                 // Срыв возвращает потребность сразу при следующем распределении, без ожидания старой партии.
                 fleet[0].Work.Mission.Command = new ShipCommand { Type = ECommandType.Buy, Status = ECommandStatus.Failed };
                 next = Step(world, local).Systems[0];
@@ -598,6 +605,16 @@ namespace _Project.Scripts.Editor
                 next = Step(world, local).Systems[0];
                 Check(next.State.Ships.Count == 2 && next.State.Ships.All(s => s.Work.Mission.Order.Goods == Ore),
                     "Прогноз ниже границы, но оставшийся спрос пропущен");
+
+                // Два поручения вернуть одну и ту же единицу со своего борта не закрывают нехватку двух.
+                var cargo = ShipOrder.DeliverFromHold(home.Uid.Id, Ore, 1);
+                fleet[0].Cargo.Add(Ore, 1);
+                ShipDecisions.TryEdit(fleet[0], world.Turn, EOrderEdit.Replace, cargo);
+                ShipDecisions.TryEdit(fleet[0], world.Turn, EOrderEdit.Add, cargo);
+                ShipDecisions.TryEdit(fleet[0], world.Turn, EOrderEdit.Add, hold);
+                next = Step(world, local).Systems[0];
+                Check(next.State.Ships.Single().Uid.Id == fleet[1].Uid.Id,
+                    "Один и тот же груз на борту учтён дважды");
             }
         }
 

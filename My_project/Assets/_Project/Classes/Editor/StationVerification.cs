@@ -69,6 +69,7 @@ namespace _Project.Scripts.Editor
             VerifyStorage();
             VerifyResale();
             VerifyTradeInput();
+            VerifyFullRecalculation();
             VerifyAccessInTransit();
             foreach (bool player in new[] { false, true })
             {
@@ -150,6 +151,17 @@ namespace _Project.Scripts.Editor
             {
                 stream.Position = 0;
                 stream.Write(BitConverter.GetBytes(OldCreditFormat), 0, sizeof(int));
+                // До версии 18 после заголовка шли размеры двух списков отложенного ввода.
+                var reader = new BinaryReader(stream);
+                reader.ReadBoolean(); // Пауза.
+                reader.ReadInt32(); // Выбранная система.
+                reader.ReadInt32(); // Локальная система.
+                Check(reader.ReadBoolean() && reader.ReadInt32() == 0, "Ожидался пустой список созвездий");
+                int offset = (int)stream.Position;
+                var bytes = stream.ToArray();
+                stream.Write(BitConverter.GetBytes(0), 0, sizeof(int));
+                stream.Write(BitConverter.GetBytes(0), 0, sizeof(int));
+                stream.Write(bytes, offset, bytes.Length - offset);
             });
             var port = restored.Systems[0].Stations[0];
             var prices = StationTradePlanner.MarketFor(port);
@@ -426,7 +438,7 @@ namespace _Project.Scripts.Editor
             Check(SpinWait.SpinUntil(() => { controller.Tick(0); return controller.CanSave; },
                 TimeSpan.FromSeconds(VerificationConsts.TimeoutSeconds)), "Не завершён пересчёт рынка");
 
-        // На паузе меняется только N+1, включая повторную правку после загрузки.
+        // Настройки, распределение места и заявки меняются сразу в N.
         private static void VerifyTradeInput()
         {
             var world = ThinkerVerification.World();
@@ -444,17 +456,21 @@ namespace _Project.Scripts.Editor
             controls.Show(0, station);
             Check(card.Q<Toggle>("ExternalTrade").value && !card.Q<Toggle>("Resale").value &&
                 card.Q<DropdownField>("TradeGoods").choices.Count > 0, "Отображение настроек новой станции");
-            Check(state.TrySetStationTrade(0, id, false, Ceramic) && !controller.CanSave, "Буфер не отложил сохранение");
+            Check(state.TrySetStationTrade(0, id, false, Ceramic) && !controller.CanSave, "Старый расчёт доступен после правки");
+            Check(StationTradePlanner.MarketFor(station) == null && station.Storage.Shares.ContainsKey(Ceramic) &&
+                StationTradePlanner.MarketFor(station, station.Owner).OrdersBuy.ContainsKey(Ceramic),
+                "Склад и рынок не обновились до запуска пересчёта");
             WaitForMarket(controller);
+            Check(state.TrySetStationTrade(0, id, false, Ceramic, Ceramic) && controller.CanSave,
+                "Повтор тех же настроек запустил лишний пересчёт");
             controls.Show(0, station);
-            Check(!card.Q<Toggle>("ExternalTrade").value && StationTradePlanner.MarketFor(station) != null &&
-                !StationTradePlanner.MarketFor(station).OrdersBuy.ContainsKey(Ceramic), "Настройка изменила опубликованный снимок");
+            Check(!card.Q<Toggle>("ExternalTrade").value, "Карточка не обновила доступ к рынку");
             using var file = new MemoryStream();
             controller.Save(file);
             file.Position = 0;
             controller.Load(file);
-            Check(state.Orders.TryGetTrade(id, out var saved) && !saved.AllowExternalTrade &&
-                saved.Resale.SequenceEqual(new[] { Ceramic }), "Не восстановлен ввод на паузе");
+            var saved = state.Current.Systems[0].Stations[1].Module<TradeModuleData>().Settings;
+            Check(!saved.AllowExternalTrade && saved.Resale.SequenceEqual(new[] { Ceramic }), "Не восстановлены настройки N");
             Check(state.TrySetStationTrade(0, id, false, Ceramic, Ore), "Повторная правка на паузе");
             WaitForMarket(controller);
             state.SetRequestedRunMode(ERunMode.Step);
@@ -467,8 +483,58 @@ namespace _Project.Scripts.Editor
                 Check(StationTradePlanner.MarketFor(port) == null && orders.ContainsKey(Ceramic) && orders.ContainsKey(Ore),
                     "Потеряны настройки при публикации или сохранении");
             }
-            Check(!state.Orders.TryGetTrade(id, out _) && !state.TrySetStationTrade(0, id, true),
-                "Ввод не очищен или рынок изменён в середине хода");
+            Check(!state.TrySetStationTrade(0, id, true), "Рынок изменён в середине хода");
+        }
+
+        // В соседней системе нет собственности игрока. Сверяем повторный расчёт с единственным ходом из N.
+        private static void VerifyFullRecalculation()
+        {
+            var source = ThinkerVerification.World();
+            var factory = Port(source.Systems[1].Stations[0].Uid.Id, false, Module(EStationModuleType.Industry), Module(Storage));
+            factory.Owner = source.Systems[0].Stations[0].Owner;
+            source.Systems[1].Stations[0] = factory;
+            source.Systems[1].OwnerFrac = factory.Owner;
+            int slot = LineSlot(factory);
+            Check(StationIndustry.TryAssignRecipe(factory, slot, BatchRecipe(BatchTurns)), "Рецепт удалённой фабрики");
+            factory.Cargo.Add(Ore, BatchOre);
+            factory.Cargo.Add(Ice, BatchIce);
+            int turn = source.Turn - BatchTurns + 1;
+            Advance(source.Systems[1], ref turn, BatchTurns - 1);
+            var traveler = ThinkerVerification.Transport(FreeTraderId, factory.Owner);
+            traveler.Work.Mission.Order = ShipOrder.Move(UnityEngine.Vector3.up * VerificationConsts.FarContact);
+            source.Systems[1].State.Ships.Add(traveler);
+            var state = new GameStateService();
+            using var calc = new TurnCalculation();
+            var turns = new TurnController(state, calc, initial: source);
+            state.SelectSystemByIndex(0);
+            Check(state.ActivateLocalFromSelectedSystem(), "Не выбрана локальная система");
+            WaitForMarket(turns);
+            Check(!state.TryOrder(FreeTraderId, new ShipOrder { Type = EOrderType.Hold }) && turns.CanSave,
+                "Принят приказ чужому транспорту");
+            var ship = source.Systems[0].State.Ships.Single();
+            Check(state.TryAddOrder(ship.Uid.Id, new ShipOrder { Type = EOrderType.Hold }), "Приостановка покупки");
+            WaitForMarket(turns);
+            Check(state.TryRemoveLastOrder(ship.Uid.Id), "Возврат к покупке");
+            WaitForMarket(turns);
+            Check(state.Current == source && factory.Cargo.GetAmount(Ceramic) == 0 &&
+                Line(factory, slot).ProductionProgressTurns == BatchTurns - 1 && traveler.Position == UnityEngine.Vector3.zero &&
+                ship.Cargo.Used == 0, "Будущее движение, сделка или выпуск попали в N");
+            var baseline = ThinkerVerification.Step(source, 0);
+            state.SetRequestedRunMode(ERunMode.Step);
+            turns.Tick(0);
+            var result = state.Current;
+            var remote = result.Systems[1];
+            Check(result.Turn == source.Turn + 1 && result.Turn == baseline.Turn &&
+                remote.State.Ships.Single().Position == baseline.Systems[1].State.Ships.Single().Position &&
+                remote.State.Ships.Single().Position != traveler.Position && remote.Stations[0].Cargo.GetAmount(Ceramic) == 1 &&
+                remote.Stations[0].Cargo.Used == baseline.Systems[1].Stations[0].Cargo.Used &&
+                Line(remote.Stations[0], slot).ProductionProgressTurns == 0 &&
+                result.Events.Count(e => e.Command == ECommandType.Buy) == 1 &&
+                result.Systems[0].Stations[0].Cargo.Used == 0 &&
+                result.Systems[0].OwnerFrac.Money == baseline.Systems[0].OwnerFrac.Money &&
+                remote.OwnerFrac.Money == baseline.Systems[1].OwnerFrac.Money,
+                "Пересчёт изменил движение, выпуск, сделку или общий счёт");
+            UnityEngine.Debug.Log("FULL_RECALCULATION_PASS");
         }
 
         private static void VerifyAccessInTransit()

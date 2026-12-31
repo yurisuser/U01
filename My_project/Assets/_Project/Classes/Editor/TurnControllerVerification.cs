@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Generic;
 using System.IO;
 using System.Threading;
 using _Project.Scripts.Core;
@@ -21,26 +20,35 @@ namespace _Project.Scripts.Editor
     public sealed class TurnControllerVerification : ITurnCalculation
     {
         private bool _ready;
-        private int _closed;
+        private int _completed;
+        private int _started;
         private int _target;
 
-        public int PrepareTurn(WorldSnapshot source, WorldSnapshot target, int local, ShipTurnPlayback playback,
-            IReadOnlyDictionary<int, ShipOrder> manual)
+        public int PrepareTurn(WorldSnapshot source, WorldSnapshot target, int local, ShipTurnPlayback playback)
         {
             target.Turn = source.Turn + 1;
             target.Systems = Array.Empty<StarSys>();
-            Check(target.Turn == ++_target, "Повтор или пропуск подготовки");
+            _started++;
+            _target = target.Turn;
             return local;
         }
 
-        public void CloseInput(IReadOnlyDictionary<int, StationTradeSettings> trade = null) => _closed++;
-        public bool TryCompleteTurn() => _ready;
-        public void Revise(IReadOnlyDictionary<int, ShipOrder> orders) => throw new InvalidOperationException();
+        public bool TryCompleteTurn()
+        {
+            if (!_ready) return false;
+            _completed++;
+            return true;
+        }
 
         [MenuItem("Tools/Tests/Verify Turn Controller")]
         public static void Run()
         {
+            _Project.DataAccess.CatalogPreloader.PreloadAll();
             VerifyBoundary();
+            VerifyPausedCalculation();
+            VerifyFinishedTask();
+            VerifyRemoteJump();
+            VerifyStack();
             VerifyFile();
             VerifyLegacySave("StationV1.bytes");
             VerifyLegacySave("StationV2.bytes");
@@ -64,13 +72,13 @@ namespace _Project.Scripts.Editor
             var turns = new TurnController(state, calculation, 1, viewReady: _ => mapReady);
             state.SetRequestedRunMode(ERunMode.Auto);
             turns.Tick(5);
-            Check(state.TurnProgress == 1 && calculation._closed == 1 && !state.AtBoundary, "Ожидание");
+            Check(state.TurnProgress == 1 && calculation._completed == 0 && !state.AtBoundary, "Ожидание");
             calculation._ready = true;
             // Имитируем задержку загрузки карты.
             turns.Tick(5);
             turns.Tick(5);
-            Check(state.AtBoundary && state.CurrentTurnNumber == 0 && calculation._closed == 1 &&
-                calculation._target == 1 && state.RequestedRunMode == ERunMode.Auto, "Ход ушёл вперёд при загрузке");
+            Check(state.AtBoundary && state.CurrentTurnNumber == 0 && calculation._completed == 1 &&
+                calculation._started == 1 && calculation._target == 1 && state.RequestedRunMode == ERunMode.Auto, "Ход ушёл вперёд при загрузке");
             mapReady = true;
             turns.Tick(5);
             Check(state.TurnProgress == 0 && state.CurrentTurnNumber == 1 && calculation._target == 2, "Публикация");
@@ -78,12 +86,141 @@ namespace _Project.Scripts.Editor
             turns.Tick(0.5);
             Check(state.TurnProgress == 0.5 && state.RunMode == ERunMode.Auto, "Ранняя пауза");
             turns.Tick(0.5);
-            Check(state.AtBoundary && calculation._closed == 2 && state.CurrentTurnNumber == 1, "Пауза без готового хода");
+            Check(state.AtBoundary && calculation._completed == 2 && state.CurrentTurnNumber == 1, "Пауза без готового хода");
             state.SetRequestedRunMode(ERunMode.Step);
             turns.Tick(0);
             turns.Tick(1);
-            Check(state.AtBoundary && state.CurrentTurnNumber == 2 && calculation._closed == 3 &&
+            Check(state.AtBoundary && state.CurrentTurnNumber == 2 && calculation._completed == 3 &&
                 state.RunMode == ERunMode.Paused, "Одиночный шаг");
+        }
+
+        // Держим расчёт незавершённым независимо от скорости фонового потока.
+        private static void VerifyPausedCalculation()
+        {
+            var state = new GameStateService();
+            var world = ThinkerVerification.World();
+            var ship = world.Systems[0].State.Ships[0];
+            var calculation = new TurnControllerVerification { _ready = true };
+            var turns = new TurnController(state, calculation, initial: world);
+            turns.Tick(0);
+            Check(turns.CanSave && !state.TryOrder(ship.Uid.Id, default) &&
+                !state.TryOrder(ship.Uid.Id, new ShipOrder { Type = EOrderType.Attack, TargetId = ship.Uid.Id + 1 }),
+                "Ошибка приказа изменила доступность границы или пропущена проверка оружия");
+            turns.Tick(0);
+            Check(calculation._started == 1 && turns.CanSave, "Пересчёт без принятой правки");
+            var hold = new ShipOrder { Type = EOrderType.Hold };
+            Check(state.TryAddOrder(ship.Uid.Id, hold) && !turns.CanSave, "Остался доступен прежний результат");
+            calculation._ready = false;
+            turns.Tick(0);
+            state.SetRequestedRunMode(ERunMode.Step);
+            turns.Tick(1);
+            Check(calculation._started == 2 && calculation._target == world.Turn + 1 &&
+                state.Current == world && !state.AtBoundary && state.RunMode == ERunMode.Paused &&
+                !state.TryRemoveLastOrder(ship.Uid.Id) && ship.Work.Mission.Order.Type == EOrderType.Hold,
+                "Запрос шага опубликовал устаревший результат или изменил N во время чтения");
+            state.SetRequestedRunMode(ERunMode.Paused);
+            calculation._ready = true;
+            turns.Tick(0);
+            Check(state.TryRemoveLastOrder(ship.Uid.Id) && ship.Work.Mission.Order.Type == EOrderType.Deliver,
+                "После пересчёта не открылся ввод");
+            turns.Tick(0);
+            turns.Tick(0);
+            Check(calculation._started == 3 && calculation._completed == 3 && calculation._target == world.Turn + 1 &&
+                state.CurrentTurnNumber == world.Turn, "Пересчёт продвинул время или повторился без правок");
+        }
+        // Завершение, отказ или снятие верхнего поручения не должны снять и следующее.
+        private static void VerifyFinishedTask()
+        {
+            foreach (bool failed in new[] { false, true })
+            {
+                var world = ThinkerVerification.World(failed ? 0 : VerificationConsts.DeliveryQuantity);
+                var ship = world.Systems[0].State.Ships[0];
+                var delivery = ship.Work.Mission.Order;
+                ship.Work.Mission.Order = new ShipOrder { Type = EOrderType.Hold };
+                ShipDecisions.TryEdit(ship, world.Turn, EOrderEdit.Add, delivery);
+                do world = ThinkerVerification.Step(world, -1);
+                while (!failed && world.Turn < VerificationConsts.DeliveryTurn);
+                int dock = failed ? 0 : 1;
+                ship = world.Systems[0].Stations[dock].Module<DockModuleState>().DockedShips[0];
+                var next = ThinkerVerification.Step(world, -1);
+                var resumed = next.Systems[0].Stations[dock].Module<DockModuleState>().DockedShips[0];
+                Check(resumed.Work.Mission.Command.Type == ECommandType.Hold && resumed.Work.Suspended == null &&
+                    ship.Work.Mission.Order.Type == EOrderType.Deliver, "Не возобновлена нижняя задача или изменён исходный стек");
+                Check(ShipDecisions.TryEdit(ship, world.Turn, EOrderEdit.Remove, default) &&
+                    ship.Work.Mission.Order.Type == EOrderType.Hold && ship.Work.Suspended == null &&
+                    ship.Work.CompletedOn == resumed.Work.CompletedOn && ship.Work.Failure == resumed.Work.Failure,
+                    "Результат завершённой задачи при снятии отличается от обычного хода");
+            }
+        }
+
+
+        // Карта и система игрока остаются в A. Пересчитываем отправление из B, затем отменяем его на той же паузе.
+        private static void VerifyRemoteJump()
+        {
+            foreach (bool cancel in new[] { false, true })
+            {
+                var world = ThinkerVerification.World();
+                world.SeatPlayer(new UID(EEntityType.Individ, VerificationConsts.PilotId), 0, VerificationConsts.PlayerShipId);
+                var remote = ThinkerVerification.Transport(VerificationConsts.PlayerShipId + 1, world.Systems[0].OwnerFrac);
+                Check(JumpPoint.TryCreate(world.Systems, 1, 0, out var gate), "Нет ворот B → A");
+                remote.Position = gate.Center;
+                world.Systems[1].State.Ships.Add(remote);
+                var state = new GameStateService();
+                using var calc = new TurnCalculation();
+                var turns = new TurnController(state, calc, initial: world);
+                state.SelectSystemByIndex(0);
+                Wait(turns, () => turns.CanSave);
+                int id = remote.Uid.Id;
+                Check(state.TryOrder(id, new ShipOrder { Type = EOrderType.Jump, TargetSystem = 0 }) &&
+                    !state.TryOrder(id, ShipOrder.Move(UnityEngine.Vector3.up)) &&
+                    remote.Work.Mission.Order.Type == EOrderType.Jump, "Удалённый приказ или отказ изменил цель");
+                Wait(turns, () => turns.CanSave);
+                var hold = new ShipOrder { Type = EOrderType.Hold };
+                if (cancel) Check(state.TryOrder(id, hold), "Не отменено подготовленное отправление");
+                state.SetRequestedRunMode(ERunMode.Step);
+                Wait(turns, () => state.CurrentTurnNumber == world.Turn + 1);
+                turns.Tick(SimulationConsts.DefaultPlaybackSeconds);
+                Wait(turns, () => turns.CanSave);
+                Check(state.Current.Transit.Count == (cancel ? 0 : 1) &&
+                    state.Current.Systems[1].State.Ships.Count == (cancel ? 1 : 0) &&
+                    state.TryAddOrder(id, hold) == cancel, "Потерян удалённый приказ или доступен корабль в переходе");
+            }
+        }
+
+        // Покупка уже состоялась. Поверх обратного пути добавляем и снимаем несколько задач.
+        private static void VerifyStack()
+        {
+            var paid = ThinkerVerification.Step(ThinkerVerification.World(), -1);
+            var ship = paid.Systems[0].Stations[0].Module<DockModuleState>().DockedShips[0];
+            int id = ship.Uid.Id;
+            long money = ship.Owner.Money;
+            var hold = new ShipOrder { Type = EOrderType.Hold };
+            var state = new GameStateService();
+            using var calc = new TurnCalculation();
+            var turns = new TurnController(state, calc, initial: paid);
+            Wait(turns, () => turns.CanSave);
+            Check(ship.Work.Mission.Command.Type == ECommandType.Buy && ship.Work.Mission.Command.Status == ECommandStatus.Success,
+                $"Исходная покупка не прошла. {ship.Work.Mission.Command.Reason}");
+            Check(state.TryAddOrder(id, hold) && state.TryAddOrder(id, hold) && state.TryOrder(id, hold), "Правка задач в доке");
+            Check(ship.Work.Suspended?.Next?.Frame.Order.Type == EOrderType.Deliver, "Потеря рейса до пересчёта");
+            Wait(turns, () => turns.CanSave);
+            using var buffer = new MemoryStream();
+            turns.Save(buffer);
+            buffer.Position = 0;
+            turns.Load(buffer);
+            ship = state.Current.Systems[0].Stations[0].Module<DockModuleState>().DockedShips[0];
+            Check(state.TryRemoveLastOrder(id) && ship.Work.Mission.Order.Type == EOrderType.Hold, "Снята лишняя задача");
+            Check(state.TryRemoveLastOrder(id) && ship.Work.Mission.Order.Type == EOrderType.Deliver &&
+                RouteProgram.Returning(ship.Work.Mission.Step) && ship.Work.Suspended == null,
+                $"После снятия задач не восстановился обратный путь. {ship.Work.Mission.Order.Type} {ship.Work.Mission.Step}");
+            state.SetRequestedRunMode(ERunMode.Step);
+            Wait(turns, () => state.CurrentTurnNumber == paid.Turn + 1);
+            var flight = state.Current;
+            Check(flight.Systems[0].State.Ships[0].Work.Mission.Command.Type == ECommandType.Undock &&
+                ship.Cargo.Used == VerificationConsts.DeliveryQuantity, "После снятия приказа повторена покупка");
+            while (flight.Turn < VerificationConsts.DeliveryTurn) flight = ThinkerVerification.Step(flight, -1);
+            Check(flight.Systems[0].Stations[1].Cargo.Used == VerificationConsts.DeliveryQuantity &&
+                flight.Systems[0].OwnerFrac.Money == money, "После прерывания потерян груз или повторно списаны деньги");
         }
 
         private static void VerifyFile()
@@ -176,7 +313,7 @@ namespace _Project.Scripts.Editor
             start.Turn = 20;
             var hold = new ShipOrder { Type = EOrderType.Hold };
             var remote = ThinkerVerification.Transport(43, start.Systems[0].OwnerFrac);
-            remote.PilotUid = default; // Автопилот не даёт права управлять кораблём из другой системы.
+            remote.PilotUid = default; // В удалённой системе работает автопилот.
             remote.Work.Mission.Order = hold;
             start.Systems[1].State.Ships.Add(remote);
             var ship = start.Systems[0].State.Ships[0];
@@ -196,8 +333,8 @@ namespace _Project.Scripts.Editor
                 controls.Show(0, station);
                 Check(state.Current.Player.InTransit && state.AtBoundary && state.RunMode == ERunMode.Paused &&
                     turns.CanSave, "Проверка связи должна проходить на паузе в переходе");
-                Check(!state.TrySetStationTrade(0, stationId, true) && !state.Orders.TryGetTrade(stationId, out _) &&
-                    turns.CanSave && state.AtBoundary, "Настройки в переходе изменили буфер или сорвали сохранение");
+                Check(!state.TrySetStationTrade(0, stationId, true) && turns.CanSave && state.AtBoundary,
+                    "Попытка смены настроек в переходе нарушила границу хода");
                 Check(controls.Panel.style.display.value == DisplayStyle.None && state.StationMarket(station) == null &&
                     StationTradePlanner.MarketFor(station) == null, "В переходе открылись настройки или отменилось закрытие рынка");
             }
@@ -221,14 +358,15 @@ namespace _Project.Scripts.Editor
             }
 
             state.SelectSystemByIndex(1);
-            Check(!state.ActivateLocalFromSelectedSystem() && !state.TryOrder(43, hold), "Управление через обзор B");
+            Check(!state.ActivateLocalFromSelectedSystem() && !state.TryOrder(43, ShipOrder.Move(Vector3.up)) &&
+                state.TryAddOrder(43, hold), "Права на удалённый приказ или указание точки");
             Wait(turns, () => turns.CanSave);
             controls.Show(0, state.Current.Systems[0].Stations[1]);
             Check(controls.Panel.style.display.value == DisplayStyle.Flex && state.TrySetStationTrade(0, stationId, false),
                 "Рассчитанный вылет преждевременно отключил связь со станцией");
             Restore();
             Check(state.SelectedSystemIndex == 1 && state.PlayerSystemIndex == 0 &&
-                !state.TryOrder(43, hold), "Сохранение подменило присутствие выбором карты");
+                state.TryRemoveLastOrder(43), "После загрузки недоступен удалённый корабль");
             Advance();
             Check(state.ActiveLocalSystemIndex == 0 && state.Current.Player.InTransit &&
                 !state.TryOrder(VerificationConsts.PlayerShipId, hold), "Отправление из A");
@@ -275,25 +413,28 @@ namespace _Project.Scripts.Editor
             using var calc = new TurnCalculation();
             var controller = new TurnController(state, calc, seconds, world);
             state.SelectSystemByIndex(0);
-            state.TryOrder(VerificationConsts.PlayerShipId, new ShipOrder { Type = EOrderType.Hold });
+            Check(state.TryOrder(VerificationConsts.PlayerShipId, new ShipOrder { Type = EOrderType.Hold }), "Первый приказ");
             state.SetRequestedRunMode(ERunMode.Auto);
             Wait(controller, () => state.CurrentTurnNumber == 1);
             controller.Tick(seconds / 2);
-            for (int i = 1; i <= 5; i++)
-                Check(state.TryOrder(VerificationConsts.PlayerShipId, ShipOrder.Move(Vector3.up * i)), "Приказ игрока отклонён");
+            Check(!state.TryOrder(VerificationConsts.PlayerShipId, ShipOrder.Move(Vector3.up)), "Показ изменил задачу в N");
             state.SetRequestedRunMode(ERunMode.Paused);
             controller.Tick(seconds / 2);
             Wait(controller, () => state.AtBoundary);
             Check(state.Galaxy[0].State.Ships[0].Position == Vector3.zero, "Изменено положение в N");
-            Check(state.Orders.TryGet(VerificationConsts.PlayerShipId, out var order) && order.Point.y == 5, "Потерян последний клик");
+            for (int i = 1; i <= 5; i++)
+                Check(state.TryOrder(VerificationConsts.PlayerShipId, ShipOrder.Move(Vector3.up * i)), "Правка на паузе отклонена");
+            Check(state.Current.Systems[0].State.Ships[0].Work.Mission.Order.Point.y == 5 && !controller.CanSave,
+                "Последний приказ не заменил вершину или доступен устаревший результат");
+            Wait(controller, () => controller.CanSave);
             // Разрешено исправить приказ и после восстановления уже подготовленного хода.
             using (var buffer = new System.IO.MemoryStream())
             {
                 controller.Save(buffer);
                 buffer.Position = 0;
                 controller.Load(buffer);
-                Check(state.AtBoundary && state.Orders.TryGet(VerificationConsts.PlayerShipId, out var saved) && saved.Point.y == 5,
-                    "После восстановления потерян отложенный приказ");
+                Check(state.AtBoundary && state.Current.Systems[0].State.Ships[0].Work.Mission.Order.Point.y == 5,
+                    "После восстановления потерян приказ из снимка");
             }
             state.TryOrder(VerificationConsts.PlayerShipId, ShipOrder.Move(Vector3.up));
             Check(!state.AtBoundary, "Старый снимок доступен после правки");
@@ -304,7 +445,8 @@ namespace _Project.Scripts.Editor
                 if (state.CurrentTurnNumber != 2 || seen) return;
                 seen = true;
                 Check(state.Previous.Turn == 1 && state.Current.Turn == 2 && state.TurnProgress == 0 &&
-                    !state.Orders.TryGet(VerificationConsts.PlayerShipId, out _) && state.Galaxy[0].State.CurrShipSnapshots.Count == 1, "Публикация частями");
+                    state.Previous.Systems[0].State.Ships[0].Work.Mission.Order.Point == Vector3.up &&
+                    state.Galaxy[0].State.CurrShipSnapshots.Count == 1, "Публикация частями");
             };
             state.SetRequestedRunMode(ERunMode.Step);
             controller.Tick(0);

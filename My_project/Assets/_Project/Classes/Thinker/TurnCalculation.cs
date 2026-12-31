@@ -23,8 +23,6 @@ namespace _Project.Scripts.Thinker
         private Dictionary<int, ShipOrder> _assigned;
         private ShipTurnPlayback _playback;
         private int _local;
-        private IReadOnlyDictionary<int, StationTradeSettings> _trade;
-        private bool _closed;
         private bool _complete;
 
         public TurnCalculation(bool patrolOnly = false)
@@ -35,13 +33,13 @@ namespace _Project.Scripts.Thinker
         }
 
         public int PrepareTurn(WorldSnapshot source, WorldSnapshot target, int local,
-            ShipTurnPlayback playback, IReadOnlyDictionary<int, ShipOrder> manual)
+            ShipTurnPlayback playback)
         {
             if (_worker != null && !_complete) throw new InvalidOperationException("Предыдущий расчёт ещё занят");
             _target = target;
             // При наличии пилота выбор карты не участвует в расчёте.
             _local = source.Player?.SystemIndex ?? local;
-            _closed = _complete = false;
+            _complete = false;
             _playback = playback;
             _playback.Clear();
             _copy.Prepare(source, target);
@@ -53,13 +51,12 @@ namespace _Project.Scripts.Thinker
             if (!_patrolOnly) PrepareTransit();
 
             // Фоновый проход не обращается к Unity-сцене, вводу или локальным объектам N+1.
-            var frozen = manual == null || manual.Count == 0 ? null : new Dictionary<int, ShipOrder>(manual);
             _worker = Task.Run(() =>
             {
                 for (int i = 0; i < _plans.Length; i++)
-                    if (i != _local) _plans[i].Calculate(i, target.Systems[i], _index, _assigned, frozen, null);
+                    if (i != _local) _plans[i].Calculate(i, target.Systems[i], _index, _assigned, null);
             });
-            CalculateLocal(manual);
+            CalculateLocal();
             return _local;
         }
 
@@ -67,7 +64,7 @@ namespace _Project.Scripts.Thinker
         internal int LocalCalculationCount { get; private set; }
 #endif
 
-        private void CalculateLocal(IReadOnlyDictionary<int, ShipOrder> manual)
+        private void CalculateLocal()
         {
             if (_local < 0) return;
 #if UNITY_EDITOR
@@ -75,47 +72,15 @@ namespace _Project.Scripts.Thinker
 #endif
             // При пересчёте берём положение из N, даже если предыдущий вариант уже отправил корабль в путь.
             _target.Player = _plans[_local].Calculate(_local, _target.Systems[_local], _index, _assigned,
-                manual, _playback, _index.Source.Player);
+                _playback, _index.Source.Player);
             _target.Systems[_local].State.Playback = _playback;
-        }
-
-        public void Revise(IReadOnlyDictionary<int, ShipOrder> manual)
-        {
-            if (_local < 0) throw new InvalidOperationException("Нет локальной системы для приказов");
-            if (_complete && !_patrolOnly)
-            {
-                // Возвращаемся к независимым результатам удалённых систем до общего расчёта.
-                foreach (var entry in _arrivals)
-                    _target.Systems[entry.ToSystemIndex].State.Ships.Remove(entry.Ship);
-                _target.Transit.Clear();
-                _target.Events.Clear();
-                _copy.ResetMarkets(_index.Source, _target, _plans);
-            }
-            _closed = _complete = false;
-            _copy.ResetLocal(_index.Source, _target, _local);
-            CalculateLocal(manual);
-        }
-
-        public void CloseInput(IReadOnlyDictionary<int, StationTradeSettings> trade = null)
-        {
-            _trade = trade;
-            _closed = true;
         }
 
         public bool TryCompleteTurn()
         {
             if (_complete) return true;
-            if (!_closed || !_worker.IsCompleted) return false;
+            if (!_worker.IsCompleted) return false;
             _worker.GetAwaiter().GetResult(); // Исключение из расчёта запрещает публикацию.
-            // Поручения выданы по N. К моменту расчёта сделки уже действуют новые условия станции.
-            if (_trade?.Count > 0)
-                foreach (var system in _target.Systems)
-                {
-                    if (system.Stations == null) continue;
-                    foreach (var station in system.Stations)
-                        if (_trade.TryGetValue(station.Uid.Id, out var settings))
-                            StationTradePlanner.ApplySettings(station, settings);
-                }
             if (!_patrolOnly)
             {
                 Settlement.Apply(_target, _plans, _index);

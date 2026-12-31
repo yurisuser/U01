@@ -55,25 +55,24 @@ namespace _Project.Scripts.Editor
         private static bool Fired(WorldSnapshot world, int source, int target) =>
             world.Events.Exists(e => e.Command == ECommandType.Fire && e.ShipId == source && e.TargetId == target);
 
-        private static Dictionary<int, ShipOrder> Attack(int source, int target) =>
-            new() { [source] = new ShipOrder { Type = EOrderType.Attack, TargetId = target } };
+        private static (int, ShipOrder) Attack(int source, int target) =>
+            (source, new ShipOrder { Type = EOrderType.Attack, TargetId = target });
 
         private static void VerifyExpiry()
         {
             var chase = Step(Encounter(), 0);
             var last = new WorldSnapshot();
             using var calc = new TurnCalculation();
-            calc.PrepareTurn(chase, last, 0, new ShipTurnPlayback(), null);
+            calc.PrepareTurn(chase, last, 0, new ShipTurnPlayback());
             Finish(calc);
             Check(Fired(last, GuardId, LocalOutlawId), "Патруль не стрелял в последний ход розыска");
             CheckCancelled(last);
 
             // Прямой приказ на ту же цель переживает границу срока без повторного ввода.
-            calc.Revise(Attack(GuardId, LocalOutlawId));
-            Finish(calc);
+            WithOrder(calc, chase, last, 0, Attack(GuardId, LocalOutlawId));
             Check(Fired(Step(StationVerification.Reload(last), -1), GuardId, LocalOutlawId),
                 "Срок розыска отменил прямой приказ");
-            calc.Revise(null);
+            calc.PrepareTurn(chase, last, 0, new ShipTurnPlayback());
             Finish(calc);
             CheckCancelled(StationVerification.Reload(last));
         }
@@ -131,6 +130,12 @@ namespace _Project.Scripts.Editor
             var manual = Step(world, 0, manual: Attack(GuardId, LocalOutlawId));
             Check(Fired(manual, GuardId, LocalOutlawId) && Find(manual, GuardId).OutlawUntil[HomeSystemId] > manual.Turn,
                 "Новый приказ унаследовал право прежней погони");
+            // Прежний бой прерван. После снятия ожидания нужны действующие основания для огня.
+            ShipDecisions.TryEdit(Find(world, GuardId), world.Turn, EOrderEdit.Add, new ShipOrder { Type = EOrderType.Hold });
+            var interrupted = Step(world, 0);
+            ShipDecisions.TryEdit(Find(interrupted, GuardId), interrupted.Turn, EOrderEdit.Remove, default);
+            Check(!Fired(Step(interrupted, -1), GuardId, LocalOutlawId), "После прерывания вернулось право прежней погони");
+
             Find(next, LocalOutlawId).Stats.Hp = 1;
             var kill = Step(next, 0);
             Check(Find(kill, LocalOutlawId) == null && Find(kill, GuardId).Work.Mission.Command.Status == ECommandStatus.Success,
@@ -145,11 +150,10 @@ namespace _Project.Scripts.Editor
             var source = Armed();
             var target = new WorldSnapshot();
             using var calc = new TurnCalculation();
-            calc.PrepareTurn(source, target, 0, new ShipTurnPlayback(), null);
+            calc.PrepareTurn(source, target, 0, new ShipTurnPlayback());
             Finish(calc);
             Check(Find(target, GuardId).Work.Mission.ArmedResistance, "Не учтён незаконный ответ");
-            calc.Revise(new Dictionary<int, ShipOrder> { [LocalOutlawId] = new ShipOrder { Type = EOrderType.Hold } });
-            Finish(calc);
+            WithOrder(calc, source, target, 0, (LocalOutlawId, new ShipOrder { Type = EOrderType.Hold }));
             Check(!Find(target, GuardId).Work.Mission.ArmedResistance && !Fired(target, LocalOutlawId, GuardId) &&
                 Find(target, LocalOutlawId).OutlawUntil[HomeSystemId] == ThinkerConsts.OutlawTurns, "Пересчёт сохранил отменённый выстрел");
 

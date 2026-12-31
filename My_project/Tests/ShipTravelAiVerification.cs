@@ -26,8 +26,7 @@ public static class ShipTravelAiVerification
         for (int turn = 0; turn < 100; turn++)
         {
             var next = new WorldSnapshot();
-            calculator.PrepareTurn(source, next, turn % 2 == 0 ? 0 : -1, playback, null);
-            calculator.CloseInput();
+            calculator.PrepareTurn(source, next, turn % 2 == 0 ? 0 : -1, playback);
             if (!SpinWait.SpinUntil(calculator.TryCompleteTurn, TimeSpan.FromSeconds(10)))
                 throw new TimeoutException("Переход между системами");
             var result = next.Systems[0].State.Ships[0];

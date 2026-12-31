@@ -7,16 +7,13 @@ namespace _Project.Scripts.Thinker
     {
         public readonly Ship Ship;
         public readonly ShipCommand Command;
-        public readonly _Project.Items.Cargo OriginalCargo;
         public readonly int Priority;
 
         public TradeRequest(Ship ship, int turn)
         {
             Ship = ship;
-            OriginalCargo = new _Project.Items.Cargo();
-            OriginalCargo.CopyFrom(ship.Cargo);
             Command = ship.Work.Mission.Command;
-            // Жребий для равных заявок повторяется при замене локального приказа.
+            // Жребий для равных заявок повторяется при пересчёте того же хода.
             Priority = new System.Random(unchecked(turn * ThinkerConsts.SeedMultiplier ^ ship.Uid.Id)).Next();
         }
     }

@@ -16,7 +16,6 @@ namespace _Project.Scripts.Core
         private readonly double _playbackSeconds;
         private double _elapsed;
         private bool _prepared;
-        private bool _inputClosed;
         private bool _ready;
         private int _local;
         private WorldSnapshot _previous = new();
@@ -42,12 +41,9 @@ namespace _Project.Scripts.Core
 
         private void Prepare()
         {
-            _loaded = false;
-            _inputClosed = _ready = false;
-            _state.AtBoundary = false;
-            _local = _calculation.PrepareTurn(_current, _next, _state.PreviewSystemIndex,
-                _pending, _state.Orders.Orders);
-            _state.Orders.Accepted();
+            _ready = false;
+            _state.BeginCalculation(); // До завершения обоих проходов снимок N доступен только для чтения.
+            _local = _calculation.PrepareTurn(_current, _next, _state.PreviewSystemIndex, _pending);
             _prepared = true;
         }
 
@@ -56,17 +52,8 @@ namespace _Project.Scripts.Core
             if (!(elapsedSeconds >= 0) || double.IsInfinity(elapsedSeconds))
                 throw new ArgumentOutOfRangeException(nameof(elapsedSeconds));
 
-            // Изменение рынка может затронуть удалённую систему. Пересчёт допустим после завершения обоих проходов.
-            if (!_prepared || (_state.Orders.Dirty && (_loaded || (_ready && _state.Orders.Trade.Count > 0))))
-                Prepare();
-            // Приказы последнего кадра попадают в этот расчёт до закрытия ввода.
-            if (_state.Orders.Dirty && _state.PlayerSystemIndex == _local)
-            {
-                _calculation.Revise(_state.Orders.Orders);
-                _state.Orders.Accepted();
-                _ready = _inputClosed = false;
-                _state.AtBoundary = false;
-            }
+            // Правки между тиками уже внесены в N. Полностью заменяем подготовленный N+1.
+            if (!_prepared || _state.RecalculationRequired) Prepare();
 
             if (_elapsed < _playbackSeconds)
             {
@@ -77,11 +64,6 @@ namespace _Project.Scripts.Core
                     _state.SetRequestedRunMode(ERunMode.Paused);
             }
 
-            if (!_inputClosed)
-            {
-                _calculation.CloseInput(_state.Orders.Trade);
-                _inputClosed = true;
-            }
             if (!_ready)
             {
                 if (!_calculation.TryCompleteTurn()) return; // При задержке остаёмся на конце N.
@@ -96,7 +78,7 @@ namespace _Project.Scripts.Core
             if (!_state.AtBoundary) _state.ReachBoundary();
             if (_saveRequested && CanSave) WriteRequestedSave();
             var mode = _state.RequestedRunMode;
-            if (mode == ERunMode.Paused || _state.Orders.Dirty)
+            if (mode == ERunMode.Paused || _state.RecalculationRequired)
             {
                 _state.SetRunMode(ERunMode.Paused);
                 _viewReady?.Invoke(_current);
@@ -104,11 +86,11 @@ namespace _Project.Scripts.Core
             }
 
             if (_viewReady != null && !_viewReady(_next)) return;
+            if (_state.RecalculationRequired) return; // Обработчик карты мог изменить N.
 
             (_previous, _current, _next) = (_current, _next, _previous);
             (_shown, _pending) = (_pending, _shown);
             _elapsed = 0;
-            _state.Orders.Clear();
             _state.PublishTurn(_previous, _current, _local, mode);
             Prepare(); // Подписчики уже перешли на новую пару.
         }
