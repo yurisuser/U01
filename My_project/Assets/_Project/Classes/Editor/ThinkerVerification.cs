@@ -25,6 +25,7 @@ namespace _Project.Scripts.Editor
         [MenuItem("Tools/Tests/Verify Thinker")]
         public static void Run()
         {
+            VerifyGuardChoice();
             StationVerification.Run();
             SupplyVerification.Run();
             FreeTradeVerification.Run();
@@ -62,10 +63,12 @@ namespace _Project.Scripts.Editor
             if (!success) throw new InvalidOperationException(reason);
         }
 
-        internal static Ship Transport(int id, Fraction owner)
+        internal static Ship Transport(int id, Fraction owner) => TestShip(id, owner, EShipType.Transport);
+
+        private static Ship TestShip(int id, Fraction owner, EShipType type)
         {
-            return new Ship(new UID(EEntityType.Ship, id), new UID(EEntityType.Individ, id), owner, EShipType.Transport, Vector3.zero,
-                Quaternion.identity, 100, 0, 1000, 6, true, 100, 1, "transport", 100);
+            return new Ship(new UID(EEntityType.Ship, id), new UID(EEntityType.Individ, id), owner, type, Vector3.zero,
+                Quaternion.identity, 100, 0, 1000, 6, true, 100, 1, type == EShipType.Transport ? "transport" : "fighter", 100);
         }
 
         private static Station Port(int id, Fraction owner, int amount)
@@ -745,6 +748,103 @@ namespace _Project.Scripts.Editor
                 path.Current[1].Uid.Id == 43, "Последний шаг не интерполирован или состав изменился заранее");
             path.Seek(1);
             Check(path.Current[1].Uid.Id == 44, "Не показано прибытие на границе хода");
+        }
+
+        // Сравниваем ID назначенной цели, порядок кораблей в снимке может меняться.
+        private static int GuardTarget(WorldSnapshot world)
+        {
+            var guard = world.Systems[0].State.Ships.Find(s => s.Uid.Id == GuardId);
+            var task = guard.Work.Mission;
+            Check(task.Order.Type == EOrderType.Attack && task.Command.Type == ECommandType.Fire &&
+                task.Command.Target == task.Order.TargetId, "Патруль не передал назначенную цель в команду огня");
+            Check(task.Order.TargetId == LocalOutlawId || task.Order.TargetId == ForeignOutlawId,
+                "Патруль выбрал цель вне списка нарушителей");
+            return task.Order.TargetId;
+        }
+
+        private static void VerifyGuardChoice()
+        {
+            var owner = new Fraction(PlayerOwnerId, "local");
+            var system = new StarSys { OwnerFrac = owner, State = new LocalSysRuntimeContext() };
+            var source = new WorldSnapshot { Systems = new[] { system } };
+            var ships = system.State.Ships;
+            var guard = TestShip(GuardId, owner, EShipType.Fighter);
+            guard.Work.Behavior = EShipBehavior.Guard;
+            var neutral = Transport(PlayerShipId, owner);
+            var near = TestShip(LocalOutlawId, owner, EShipType.Fighter);
+            var far = TestShip(ForeignOutlawId, new Fraction(SellerOwnerId, "visitor"), EShipType.Fighter);
+            neutral.Position = Vector3.right * PeacefulContact;
+            near.Position = Vector3.right * NearContact;
+            far.Position = Vector3.right * FarContact;
+            near.Work.OutlawUntil = far.Work.OutlawUntil = ShortRunTurns + ThinkerConsts.OutlawTurns;
+            // Дальний нарушитель обстреливает транспорт. У свободного патруля нет вызова и личной угрозы.
+            far.Work.Mission.Order = new ShipOrder { Type = EOrderType.Attack, TargetId = neutral.Uid.Id };
+            far.Equipment.Init(1);
+            far.Equipment.W0.Weapon = new WeaponEntity { Damage = 1, Range = FarContact };
+            ships.AddRange(new[] { guard, neutral, near, far });
+
+            var first = Step(source, 0);
+            Check(first.Events.Exists(e => e.Command == ECommandType.Fire && e.ShipId == ForeignOutlawId &&
+                e.TargetId == PlayerShipId), "Дальний нарушитель не обстрелял транспорт");
+            int chosen = GuardTarget(first);
+            ships.Reverse();
+            Check(GuardTarget(Step(source, 0)) == chosen, "Перестановка контактов изменила цель патруля");
+            Check(GuardTarget(Step(StationVerification.Reload(source), -1)) == chosen,
+                "Загрузка исходного хода или фоновый расчёт изменили цель");
+
+            // Независимое назначение другого патруля и повторный расчёт не меняют исходный выбор.
+            var second = TestShip(SecondGuardId, owner, EShipType.Fighter);
+            second.Work.Behavior = EShipBehavior.Guard;
+            ships.Insert(0, second);
+            using (var calc = new TurnCalculation())
+            {
+                var target = new WorldSnapshot();
+                calc.PrepareTurn(source, target, 0, new ShipTurnPlayback(), null);
+                Finish(calc);
+                Check(GuardTarget(target) == chosen, "Чужой выбор изменил назначение патруля");
+                int manual = chosen == LocalOutlawId ? ForeignOutlawId : LocalOutlawId;
+                calc.Revise(new Dictionary<int, ShipOrder>
+                    { [GuardId] = new ShipOrder { Type = EOrderType.Attack, TargetId = manual } });
+                Finish(calc);
+                Check(GuardTarget(target) == manual, "Жеребьёвка заменила прямой приказ");
+                calc.Revise(null);
+                Finish(calc);
+                Check(GuardTarget(target) == chosen, "Пересчёт изменил выбор патруля");
+            }
+            ships.Remove(second);
+            VerifyPursuit(source, first);
+
+            // Нарушитель той же фракции остаётся целью. Второй выходит за радиус, затем истекает первый статус.
+            far.Position = Vector3.right * (ThinkerConsts.DetectionRadius + FarContact);
+            Check(GuardTarget(Step(source, 0)) == LocalOutlawId, "Патруль пропустил единственного местного нарушителя");
+            near.Work.OutlawUntil = source.Turn;
+            guard.Work.OutlawUntil = far.Work.OutlawUntil; // Себя патруль преследовать не может.
+            var idle = Step(source, 0).Systems[0].State.Ships.Find(s => s.Uid.Id == GuardId);
+            Check(idle.Work.Mission.Order.Type == EOrderType.Move, "Без допустимых целей патруль должен продолжить обход");
+            Debug.Log("GUARD_CHOICE_PASS");
+        }
+
+        // Находим ход, когда новое назначение сменило бы цель. Начатая погоня должна продолжиться.
+        private static void VerifyPursuit(WorldSnapshot source, WorldSnapshot previous)
+        {
+            int chosen = GuardTarget(previous);
+            for (int turn = 1; turn < ShortRunTurns; turn++)
+            {
+                source.Turn = turn;
+                var fresh = Step(source, -1);
+                if (GuardTarget(fresh) == chosen)
+                {
+                    previous = fresh;
+                    continue;
+                }
+                var contacts = previous.Systems[0].State.Ships;
+                var a = contacts.Find(s => s.Uid.Id == LocalOutlawId);
+                var b = contacts.Find(s => s.Uid.Id == ForeignOutlawId);
+                (a.Position, b.Position) = (b.Position, a.Position);
+                Check(GuardTarget(Step(previous, 0)) == chosen, "На следующем ходу патруль сменил цель погони");
+                return;
+            }
+            throw new InvalidOperationException("В серии новых назначений патруль всегда выбирал одну цель");
         }
 
         // Воспроизводим тот же выбор точки C и задаём выход к B точно по курсу либо строго с обратной стороны.

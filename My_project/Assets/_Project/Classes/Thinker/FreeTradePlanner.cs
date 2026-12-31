@@ -75,15 +75,7 @@ namespace _Project.Scripts.Thinker
                     Goods = key, Amount = amount });
             }
 
-            ShipOrder Pick(int seed)
-            {
-                if (best.Count == 1) return best[0];
-                // При равенстве оценок результат не зависит от порядка заполнения словарей и загрузки.
-                best.Sort((a, b) => (a.TargetId, a.DestinationId, a.Goods.Id)
-                    .CompareTo((b.TargetId, b.DestinationId, b.Goods.Id)));
-                int key = unchecked((index.Source.Turn + 1) * ThinkerConsts.SeedMultiplier ^ ship.Uid.Id ^ seed);
-                return best[new Random(key).Next(best.Count)];
-            }
+            ShipOrder Pick(int operation) => OrderChoice.Pick(best, index.Source.Turn + 1, ship.Uid.Id, operation);
         }
     }
 }

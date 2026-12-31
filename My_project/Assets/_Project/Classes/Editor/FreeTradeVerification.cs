@@ -24,6 +24,7 @@ namespace _Project.Scripts.Editor
         public static void Run()
         {
             VerifyChoice();
+            VerifyEqualOffers();
             VerifyTradeArea();
             VerifyNpcTrip();
             VerifyCompetition();
@@ -110,6 +111,25 @@ namespace _Project.Scripts.Editor
             for (int i = 0; i < ThinkerConsts.RetryTurns; i++) loaded = Step(loaded, 0);
             Check(Trader(loaded).Work.Mission.Order.DestinationId == ports[2].Uid.Id,
                 "Устаревшая заявка потеряна при загрузке или обновлена без контакта");
+        }
+
+        // На втором ходу прежние ключи дают разные результаты для нового рейса и продажи из трюма.
+        private static void VerifyEqualOffers()
+        {
+            var world = MarketWorld();
+            world.Turn = 1;
+            var ports = world.Systems[0].Stations;
+            ports[2].Position = ports[1].Position;
+            Demand(ports[2], RaisedPrice, SupplyHold);
+            int route = ports[2].Uid.Id;
+            int sale = ports[1].Uid.Id;
+            Check(Trader(Step(world, 0)).Work.Mission.Order.DestinationId == route, "Изменился выбор равного рейса");
+            Array.Reverse(ports);
+            Check(Trader(Step(world, -1)).Work.Mission.Order.DestinationId == route, "Выбор рейса зависит от порядка станций");
+            Trader(world).Cargo.Add(Ore, SupplyHold);
+            Check(Trader(Step(world, 0)).Work.Mission.Order.DestinationId == sale, "Изменился выбор покупателя груза");
+            Array.Reverse(ports);
+            Check(Trader(Step(world, -1)).Work.Mission.Order.DestinationId == sale, "Выбор покупателя зависит от порядка станций");
         }
 
         // На границе радиуса груз продаётся дешевле, чем ещё на один переход дальше.

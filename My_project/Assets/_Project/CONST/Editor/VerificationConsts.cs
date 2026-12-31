@@ -50,6 +50,15 @@ namespace _Project.Scripts.Const
         public const int PlayerShipId = 42;
         public const int PilotId = 7;
 
+        // Свободный патруль и два нарушителя в пределах обнаружения.
+        public const int GuardId = 91;
+        public const int LocalOutlawId = 92;
+        public const int ForeignOutlawId = 93;
+        public const int SecondGuardId = 94;
+        public const float PeacefulContact = 10f;
+        public const float NearContact = 20f;
+        public const float FarContact = 40f;
+
         // Состояние из файлов старых версий фиксировано и независимо от новой игры.
         public const string SaveFixtures = "_Project/Classes/Editor/Fixtures";
         public const int LegacyStationStock = 42;

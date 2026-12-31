@@ -154,17 +154,27 @@ namespace _Project.Scripts.Thinker
             if (behavior == EShipBehavior.Idle || behavior == EShipBehavior.Supply) return default;
             if (behavior == EShipBehavior.Trade) return FreeTradePlanner.Choose(ship, system, index);
             if (behavior == EShipBehavior.Guard)
+            {
                 foreach (var signal in state.Signals)
                     if (signal.Expires > index.Source.Turn)
                         return new ShipOrder { Type = EOrderType.Investigate, TargetId = signal.VictimId, Point = signal.Point };
 
-            if (behavior == EShipBehavior.Pirate || behavior == EShipBehavior.Guard)
+                // Местный нарушитель подлежит преследованию и в своей фракции.
+                List<ShipOrder> targets = null;
+                foreach (var other in state.Ships)
+                {
+                    if (other.Uid.Id == ship.Uid.Id || other.Work.OutlawUntil <= index.Source.Turn) continue;
+                    if (Vector3.Distance(ship.Position, other.Position) > ThinkerConsts.DetectionRadius) continue;
+                    (targets ??= new List<ShipOrder>()).Add(new ShipOrder { Type = EOrderType.Attack, TargetId = other.Uid.Id });
+                }
+                if (targets != null)
+                    return OrderChoice.Pick(targets, index.Source.Turn + 1, ship.Uid.Id, ThinkerConsts.GuardTargetSeed);
+            }
+            else if (behavior == EShipBehavior.Pirate)
                 foreach (var other in state.Ships)
                 {
                     if (other.Uid.Id == ship.Uid.Id || other.Owner == ship.Owner) continue;
-                    bool target = behavior == EShipBehavior.Pirate ? other.Type == EShipType.Transport :
-                        other.Work.OutlawUntil > index.Source.Turn;
-                    if (target && Vector3.Distance(ship.Position, other.Position) <= ThinkerConsts.DetectionRadius)
+                    if (other.Type == EShipType.Transport && Vector3.Distance(ship.Position, other.Position) <= ThinkerConsts.DetectionRadius)
                         return new ShipOrder { Type = EOrderType.Attack, TargetId = other.Uid.Id };
                 }
 
