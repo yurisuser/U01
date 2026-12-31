@@ -11,14 +11,14 @@ namespace _Project.Scripts.Thinker
 {
     internal static class ShipDecisions
     {
-        // Запрос работы формируется до применения ручного приказа. Завершившаяся разгрузка уже учтена в N.
+        // Запрос работы формируется до ручного приказа. Завершившиеся разгрузка и продажа уже учтены в N.
         internal static bool RequestsSupply(Ship ship, TurnIndex index)
         {
             ref var work = ref ship.Work;
             if (!ship.IsActive || work.Behavior != EShipBehavior.Supply || work.Escaping ||
                 work.RetryAt > index.Source.Turn + 1 || index.IsPlayerShip(ship)) return false;
             var task = work.Mission;
-            return task.Order.Type == EOrderType.None || (task.Command.Type == ECommandType.Unload &&
+            return task.Order.Type == EOrderType.None || (task.Command.Type is ECommandType.Unload or ECommandType.Sell &&
                 task.Command.Status == ECommandStatus.Success);
         }
 

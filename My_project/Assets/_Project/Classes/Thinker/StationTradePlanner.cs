@@ -222,7 +222,7 @@ namespace _Project.Scripts.Thinker
                 if (!use.Consumed && !use.Produced && !trade.Settings.Includes(key)) continue;
                 var amounts = Decide(station.Storage, trade, key, use.Consumed);
                 // Предыдущая заявка не задаёт цену следующей. При нулевом объёме снимаем её.
-                int sellPrice = amounts.Sell > 0 ? ResolvePrice(key, trade.PriceSellMultiplier) : 0;
+                int sellPrice = amounts.Sell > 0 ? SalePrice(trade, key) : 0;
                 if (sellPrice > 0)
                     market.OrdersSell[key] = new OrderSell { Key = key, Price = sellPrice, Amount = amounts.Sell };
                 else market.OrdersSell.Remove(key);
@@ -233,6 +233,9 @@ namespace _Project.Scripts.Thinker
                 else market.OrdersBuy.Remove(key);
             }
         }
+
+        // Отпускная цена действует и для излишка на борту, даже если на складе нет предложения.
+        internal static int SalePrice(TradeModuleData trade, ItemKey key) => ResolvePrice(key, trade.PriceSellMultiplier);
 
         private static int ResolvePrice(ItemKey key, float multiplier) => Credits.UnitPrice(TradePrice(key), multiplier);
     }

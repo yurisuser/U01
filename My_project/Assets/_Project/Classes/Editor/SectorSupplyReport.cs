@@ -26,7 +26,13 @@ namespace _Project.Scripts.Editor
         private readonly HashSet<int> _idleStations = new();
         private int _idle, _idleWithBids, _idleWithoutSeller, _shipTurns, _blockedIdle;
         private int _empty, _full, _mined, _rawSales, _firstStop, _buy, _unload;
-        private long _inFlight;
+        // Транспорты начинают пустыми. Незавершённые партии переходят через границу отчётного периода.
+        private readonly Dictionary<(int ship, ItemKey key), int> _inFlight = new();
+        private readonly Dictionary<ItemKey, int> _resales = new();
+        private int _resold, _sales;
+        private readonly SectorSupplyTrace _trace;
+
+        public SectorSupplyReport(SectorSupplyTrace trace = null) => _trace = trace;
 
         public void Measure(WorldSnapshot before, WorldSnapshot after, int fleet)
         {
@@ -51,6 +57,7 @@ namespace _Project.Scripts.Editor
                 foreach (var ship in system.State.Ships) Register(ship);
             foreach (var jump in after.Transit) Register(jump.Ship);
             Check(_ships.Count == fleet, "Изменилось число транспортов Фрихолда");
+            _trace?.Measure(before, after, _ships, _markets);
             _shipTurns += fleet;
             foreach (var ship in _ships.Values)
             {
@@ -87,6 +94,7 @@ namespace _Project.Scripts.Editor
                             _empty++;
                             if (_idleStations.Contains(port.Uid.Id)) _blockedIdle++;
                             var missing = MissingInput(system, port, line, state);
+                            _trace?.Shortage(port, missing, _markets);
                             _shortages.TryGetValue(missing, out var problem);
                             problem.blocked++;
                             if (!_offers.ContainsKey(missing)) problem.noSeller++;
@@ -106,25 +114,40 @@ namespace _Project.Scripts.Editor
             // События отражают только успешные сделки. В полёте груз всё ещё принадлежит транспорту.
             foreach (var action in after.Events)
             {
-                if (action.Command != ECommandType.Buy && action.Command != ECommandType.Unload) continue;
+                if (action.Command is not (ECommandType.Buy or ECommandType.Unload or ECommandType.Sell)) continue;
                 var key = _ships[action.ShipId].Work.Mission.Order.Goods;
                 Check(!key.IsEmpty && action.Value > 0, "Перевозка без груза");
+                var lot = (action.ShipId, key);
+                _inFlight.TryGetValue(lot, out int carried);
+                carried = checked(carried + (action.Command == ECommandType.Buy ? action.Value : -action.Value));
+                if (carried == 0) _inFlight.Remove(lot);
+                else _inFlight[lot] = carried;
+                _trace?.Trade(after.Turn, action.TargetId, key, action.Command, action.Value);
                 _goods.TryGetValue(key, out var item);
                 if (action.Command == ECommandType.Buy)
                 {
                     item.bought += action.Value;
                     _buy += action.Value;
-                    _inFlight += action.Value;
                     if (CATALOG.ItemsById[key.Id].IsMineable) _rawSales += action.Value;
                 }
                 else
                 {
-                    item.delivered += action.Value;
-                    item.trips++;
-                    if (item.first == 0) item.first = after.Turn;
-                    item.last = after.Turn;
-                    _unload += action.Value;
-                    _inFlight -= action.Value;
+                    // Склад получателя пополняется в обоих случаях. Продажа не является разгрузкой своей станции.
+                    if (action.Command == ECommandType.Sell)
+                    {
+                        _resales.TryGetValue(key, out int previous);
+                        _resales[key] = previous + action.Value;
+                        _resold += action.Value;
+                        _sales++;
+                    }
+                    else
+                    {
+                        item.delivered += action.Value;
+                        item.trips++;
+                        if (item.first == 0) item.first = after.Turn;
+                        item.last = after.Turn;
+                        _unload += action.Value;
+                    }
                     if (_mineIds.Contains(action.TargetId))
                     {
                         _destinations.Add(action.TargetId);
@@ -134,6 +157,22 @@ namespace _Project.Scripts.Editor
                 }
                 _goods[key] = item;
             }
+            VerifyHolds(after.Turn);
+        }
+
+        // Сверяем каждую пару «корабль, товар» на каждом ходу. Ошибки разных трюмов не должны взаимно погашаться.
+        private void VerifyHolds(int turn)
+        {
+            foreach (var (lot, expected) in _inFlight)
+            {
+                int actual = _ships[lot.ship].Cargo.GetAmount(lot.key);
+                if (expected != actual)
+                    throw new System.InvalidOperationException($"Ход {turn}, корабль {lot.ship}, товар {lot.key.Id}, по сделкам {expected}, в трюме {actual}");
+            }
+            foreach (var ship in _ships.Values)
+            foreach (var key in ship.Cargo.Stock.Keys)
+                if (!_inFlight.ContainsKey((ship.Uid.Id, key)))
+                    throw new System.InvalidOperationException($"Ход {turn}, корабль {ship.Uid.Id}, товар {key.Id} без покупки");
         }
 
         // Ищем первый недостающий вход по фактической следующей партии, включая дробный остаток.
@@ -161,19 +200,23 @@ namespace _Project.Scripts.Editor
         // Сводка за период. Товары в пути и остатки переходят в следующий период.
         public void Finish(string mode, int period, int quota, int fleet, long pending)
         {
-            Check(_ships.Values.Sum(s => (long)s.Cargo.Stock.Values.Sum()) == _inFlight, "Нарушен баланс перевозок");
             Check(_buy > 0 && _unload > 0 && _rawSales > 0, "Прекращение перевозок в секторе");
+            _trace?.Finish(mode, period, fleet);
             var inputs = string.Join(",", _shortages.Select(x => $"{x.Key.Id}:{x.Value.blocked}/{x.Value.noSeller}"));
             string mines = string.Join(",", _toMines.Select(x => $"{x.Key.Id}:{x.Value}"));
+            string resales = string.Join(",", _resales.OrderBy(x => x.Key.Id).Select(x => $"{x.Key.Id}:{x.Value}"));
             var flows = string.Join(" ", _goods.OrderBy(x => x.Key.Id).Select(x =>
                 $"{x.Key.Id}={x.Value.bought}/{x.Value.delivered}/{x.Value.trips}/{x.Value.first}/{x.Value.last}"));
             var stops = string.Join(",", _stops.OrderByDescending(x => x.Value).Select(x => $"{x.Key}:{x.Value}"));
             Debug.Log($"SUPPLY_PERIOD mode={mode} period={period} quota={quota} fleet={fleet} mined={_mined} rawSales={_rawSales} " +
                 $"idle={_idle} shipTurns={_shipTurns} withBids={_idleWithBids} withoutSeller={_idleWithoutSeller} " +
                 $"blockedIdle={_blockedIdle} inputs={inputs} mineSupply={mines} " +
-                $"bought={_buy} delivered={_unload} cargo={_inFlight} mines={_destinations.Count}/{_mineIds.Count} " +
+                $"bought={_buy} delivered={_unload} resold={_resold} sales={_sales} resales={resales} " +
+                $"cargo={_inFlight.Values.Sum()} mines={_destinations.Count}/{_mineIds.Count} " +
                 $"empty={_empty} full={_full} firstStop={_firstStop} pending={pending} stops={stops} flows={flows}");
             _goods.Clear();
+            _resales.Clear();
+            _resold = _sales = 0;
             _toMines.Clear();
             _shortages.Clear();
             _idle = _idleWithBids = _idleWithoutSeller = _shipTurns = _blockedIdle = 0;

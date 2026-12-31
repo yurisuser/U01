@@ -21,6 +21,16 @@ namespace _Project.Scripts.Editor
     {
         public static void Run()
         {
+            RunScenarios(false);
+        }
+
+        public static void RunChain()
+        {
+            RunScenarios(true);
+        }
+
+        private static void RunScenarios(bool chain)
+        {
             var args = Environment.GetCommandLineArgs();
             int parameter = Array.IndexOf(args, "-factoryModulesPerShip");
             if (parameter < 0 || parameter + 1 >= args.Length || !int.TryParse(args[parameter + 1], out int quota) || quota <= 0)
@@ -37,6 +47,18 @@ namespace _Project.Scripts.Editor
 
             var initial = new WorldSnapshot { Systems = systems };
             var order = FinalDemand();
+            if (chain)
+            {
+                // Сравниваем компоновки при тех же кораблях. Контроль без вывоза отделяет конкуренцию за товар.
+                foreach (int norm in new[] { quota, SupplyLinesPerTransport }.Distinct())
+                foreach (bool split in new[] { false, true })
+                {
+                    Observe(initial, order, norm, skipMines: true, trace: new SectorSupplyTrace(split));
+                    Observe(initial, null, norm, trace: new SectorSupplyTrace(split));
+                }
+                Debug.Log("SUPPLY_CHAIN_PASS");
+                return;
+            }
             Observe(initial, null, quota);
             Observe(initial, order, quota);
             Observe(initial, order, quota, loss: true);
@@ -63,7 +85,7 @@ namespace _Project.Scripts.Editor
         }
 
         // До появления заказов верфей моделируем только вывоз готовых товаров. Дефицит переносим дальше.
-        private static void Collect(StarSys[] systems, Dictionary<ItemKey, long> backlog, bool skipMines)
+        private static void Collect(StarSys[] systems, Dictionary<ItemKey, long> backlog, bool skipMines, SectorSupplyTrace trace)
         {
             foreach (var system in systems)
             {
@@ -78,6 +100,7 @@ namespace _Project.Scripts.Editor
                         int amount = (int)Math.Min(need, offer.Amount);
                         Check(port.Storage.GetAmount(key) >= amount, "Продажа сверх остатка при вывозе");
                         port.Storage.Remove(key, amount);
+                        trace?.Collect(port.Uid.Id, key, amount);
                         backlog[key] -= amount;
                     }
                 }
@@ -128,16 +151,18 @@ namespace _Project.Scripts.Editor
         }
 
         private static void Observe(WorldSnapshot initial, Dictionary<ItemKey, long> order, int quota,
-            bool loss = false, bool skipMines = false)
+            bool loss = false, bool skipMines = false, SectorSupplyTrace trace = null)
         {
             // Первый ход создаёт независимый снимок и стартовые заявки, затем добавляем транспорт в доки.
             var world = ThinkerVerification.Step(initial, -1);
             var buffer = new WorldSnapshot();
             var playback = new ShipTurnPlayback();
             int fleet = AddTransports(world.Systems, quota);
+            trace?.Prepare(world);
             var backlog = new Dictionary<ItemKey, long>();
             string mode = loss ? "loss" : order == null ? "idle" : skipMines ? "factories" : "orders";
-            var report = new SectorSupplyReport();
+            if (trace != null) mode += trace.Split ? "-split" : "-joint";
+            var report = new SectorSupplyReport(trace);
             for (int period = 1; period <= SupplyPeriods; period++)
             {
                 if (loss && period == 2) StopTextileLine(world.Systems);
@@ -154,7 +179,8 @@ namespace _Project.Scripts.Editor
                     report.Measure(world, next, fleet);
                     buffer = world;
                     world = next;
-                    if (order != null) Collect(world.Systems, backlog, skipMines);
+                    if (order != null) Collect(world.Systems, backlog, skipMines, trace);
+                    trace?.VerifyStocks(world);
                 }
                 report.Finish(mode, period, quota, fleet, backlog.Values.Sum());
             }

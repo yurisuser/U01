@@ -1,6 +1,6 @@
 ﻿param(
     [string]$UnityEditor,
-    [ValidateSet('Travel','Thinker','Turn','Galaxy','Economy','Supply','Extended','Scenes','Overview')]
+    [ValidateSet('Travel','Thinker','Turn','Galaxy','Economy','Supply','SupplyChain','Extended','Scenes','Overview')]
     [string]$Suite = 'Travel'
 )
 $ErrorActionPreference = 'Stop'
@@ -89,6 +89,7 @@ $checks = @{
     Galaxy   = @('_Project.Scripts.Editor.GalaxyTurnVerification.Run','GALAXY_VERIFICATION_PASS')
     Economy  = @('_Project.Scripts.Editor.GalaxyEconomyVerification.Run','ECONOMY_VERIFICATION_PASS')
     Supply   = @('_Project.Scripts.Editor.SectorSupplyVerification.Run','SUPPLY_VERIFICATION_PASS')
+    SupplyChain = @('_Project.Scripts.Editor.SectorSupplyVerification.RunChain','SUPPLY_CHAIN_PASS')
     Extended = @('_Project.Scripts.Editor.GalaxyTurnVerification.RunExtended','GALAXY_VERIFICATION_PASS')
     Scenes   = @('_Project.Scripts.Editor.SceneTurnVerification.Run','SCENE_VERIFICATION_PASS')
     Overview = @('_Project.Scripts.Editor.SceneTurnVerification.RunOverview','OVERVIEW_VERIFICATION_PASS')
@@ -131,7 +132,7 @@ try {
         Remove-Item -LiteralPath $logPath
     }
     $arguments = '-batchmode -nographics -projectPath "{0}" -executeMethod {1} -logFile "{2}"' -f $testRoot, $method, $logPath
-    if ($Suite -eq 'Supply') {
+    if ($Suite -in 'Supply','SupplyChain') {
         # Пробная квота заводов берётся из рабочего Jobs только для проверки в редакторе.
         $catalog = Get-Content -LiteralPath (Join-Path $projectRoot 'Docs/04 Контент/Jobs.json') -Encoding UTF8 -Raw | ConvertFrom-Json
         $supply = @($catalog.jobs | Where-Object {
@@ -148,7 +149,7 @@ try {
     $process = Start-Process -FilePath $UnityEditor -ArgumentList $arguments -WindowStyle Hidden -PassThru
     $process.WaitForExit()
     $log = Get-Content -LiteralPath $logPath -Encoding UTF8
-    $log | Select-String 'TRAVEL_CHECK_PASS|TRAVEL_AI_CHECK_PASS|VERIFICATION_|GALAXY_|EDITOR_CAMERA_PASS'
+    $log | Select-String 'TRAVEL_CHECK_PASS|TRAVEL_AI_CHECK_PASS|VERIFICATION_|GALAXY_|EDITOR_CAMERA_PASS|SUPPLY_CHAIN_PASS'
     # Две системы ввода могут пересечься при загрузке и разойтись до проверки следующего кадра.
     if ($Suite -in 'Scenes','Overview' -and ($log -match 'There can be only one active Event System')) {
         throw "При переключении карт одновременно активировались две системы ввода. Журнал $logPath"

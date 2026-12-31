@@ -28,6 +28,13 @@ namespace _Project.Scripts.Editor
             VerifySplitOffers();
             VerifyProjectedSupply();
             VerifySupplyArea();
+            foreach (int local in new[] { 0, -1 })
+            {
+                VerifyResidualSale(local);
+                VerifyLostBuyer(local);
+                VerifySharedDemand(local);
+            }
+            Debug.Log("SUPPLY_RESALE_PASS");
             VerifyArrivalPrice(ReducedPrice, ChainPlayerBudget);
             VerifyArrivalPrice(RaisedPrice, ChainPlayerBudget);
             VerifyArrivalPrice(RaisedPrice, DispatchPrice * SupplyHold);
@@ -66,6 +73,116 @@ namespace _Project.Scripts.Editor
                 stations[i + 1] = seller;
             }
             return new WorldSnapshot { Systems = new[] { new StarSys { Stations = stations, State = new LocalSysRuntimeContext() } } };
+        }
+
+        // Своей станции нужны минералы, но в трюме ещё есть лёд. Обе станции могут покупать остаток.
+        private static WorldSnapshot ResidualWorld()
+        {
+            var world = MarketWorld(SupplierLimit, ChainPlayerBudget, CheapOffer, SupplierLimit);
+            var ports = world.Systems[0].Stations;
+            Berth(ports[0]).DockedShips.Single().Cargo.Add(Ice, SupplyHold);
+            ports[1].Owner.Money = ports[2].Owner.Money = ChainPlayerBudget;
+            return world;
+        }
+
+        private static void RequestIce(Station port, int price, int amount) =>
+            Market(port).OrdersBuy[Ice] = new OrderBy { Key = Ice, Price = price, Amount = amount };
+
+        private static Ship Supplier(WorldSnapshot world)
+        {
+            var system = world.Systems[0];
+            return system.State.Ships.Concat(system.Stations.SelectMany(p => Berth(p).DockedShips)).Single();
+        }
+
+        // Даём штатному исполнителю завершить выбранное действие. Ни одной закупки до освобождения трюма.
+        private static WorldSnapshot AwaitTransfer(WorldSnapshot world, int local, ECommandType type, bool success)
+        {
+            for (int i = 0; i < SupplyObservationTurns; i++)
+            {
+                world = Step(world, local);
+                var ship = Supplier(world);
+                var command = ship.Work.Mission.Command;
+                Check(!world.Events.Any(e => e.Command == ECommandType.Buy), "Новая покупка при остатке на борту");
+                if (command.Type != type || command.Status == ECommandStatus.Running) continue;
+                Check(command.Status == (success ? ECommandStatus.Success : ECommandStatus.Failed),
+                    $"Неожиданный результат операции {type} с остатком груза");
+                return world;
+            }
+            throw new InvalidOperationException($"Снабженец не завершил {type}");
+        }
+
+        // При сокращении спроса оплачивается только принятая часть. Остальное продаём без повторной покупки.
+        private static void VerifyResidualSale(int local)
+        {
+            var world = ResidualWorld();
+            var ports = world.Systems[0].Stations;
+            RequestIce(ports[1], CheapOffer, SupplyHold);
+            RequestIce(ports[2], SupplierLimit, SupplyHold);
+            world = Step(world, local);
+            var order = Supplier(world).Work.Mission.Order;
+            Check(order.Type == EOrderType.Trade && order.TargetId == 0 && order.DestinationId == ports[2].Uid.Id &&
+                order.Goods == Ice && order.Amount == SupplyHold, "Не выбран лучший покупатель груза");
+            RequestIce(world.Systems[0].Stations[2], ReducedPrice, PartialDemand);
+            world = AwaitTransfer(world, local, ECommandType.Sell, true);
+            int rest = SupplyHold - PartialDemand;
+            long revenue = PartialDemand * ReducedPrice;
+            Check(world.Events.Single(e => e.Command == ECommandType.Sell).Value == PartialDemand &&
+                Supplier(world).Cargo.GetAmount(Ice) == rest && Supplier(world).Owner.Money == ChainPlayerBudget + revenue &&
+                world.Systems[0].Stations[2].Cargo.GetAmount(Ice) == PartialDemand, "Ошибка при частичной продаже");
+            world = AwaitTransfer(world, local, ECommandType.Sell, true);
+            revenue += rest * CheapOffer;
+            Check(Supplier(world).Cargo.Used == 0 && Supplier(world).Owner.Money == ChainPlayerBudget + revenue &&
+                world.Systems[0].Stations[1].Cargo.GetAmount(Ice) == rest, "Не продан остаток второму покупателю");
+            var next = Supplier(Step(world, local)).Work.Mission.Order;
+            Check(next.Type == EOrderType.Deliver && next.Goods == Ore && next.TargetId == ports[1].Uid.Id,
+                "После полной продажи не возобновились закупки");
+        }
+
+        // Покупатель исчез в пути. В ожидании следующего поиска возвращается потребность своей станции.
+        private static void VerifyLostBuyer(int local)
+        {
+            var world = ResidualWorld();
+            RequestIce(world.Systems[0].Stations[1], SupplierLimit, SupplyHold);
+            world = Step(world, local);
+            Market(world.Systems[0].Stations[1]).OrdersBuy.Remove(Ice);
+            world = AwaitTransfer(world, local, ECommandType.Sell, false);
+            Check(!world.Events.Any(e => e.Command == ECommandType.Sell) && Supplier(world).Owner.Money == ChainPlayerBudget,
+                "Пропавший спрос привёл к сделке");
+            world = Step(world, local);
+            int retry = world.Turn + ThinkerConsts.RetryTurns;
+            Check(Supplier(world).Work.RetryAt == retry, "Неверный срок повторного поиска");
+            RequestIce(world.Systems[0].Stations[2], SupplierLimit, SupplyHold);
+            while (world.Turn < retry - 1)
+            {
+                world = Step(world, local);
+                Check(Supplier(world).Work.Mission.Order.Type == EOrderType.None &&
+                    Supplier(world).Cargo.GetAmount(Ice) == SupplyHold, "Ожидание продажи прервано или груз утрачен");
+            }
+            // Сравниваем два продолжения одного снимка с одинаковым внешним спросом.
+            var sale = Supplier(Step(world, local)).Work.Mission.Order;
+            Check(sale.Type == EOrderType.Trade && sale.Goods == Ice && sale.TargetId == 0,
+                "Повторный поиск не нашёл покупателя");
+            RequestIce(world.Systems[0].Stations[0], CheapOffer, PartialDemand);
+            world = AwaitTransfer(world, local, ECommandType.Unload, true);
+            Check(Supplier(world).Cargo.Used == 0 && world.Systems[0].Stations[0].Cargo.GetAmount(Ice) == SupplyHold &&
+                Supplier(world).Owner.Money == ChainPlayerBudget, "Свой склад не получил приоритет перед продажей");
+        }
+
+        // Нет заявок своей станции. Два снабженца не должны продать одному покупателю одну и ту же партию.
+        private static void VerifySharedDemand(int local)
+        {
+            var world = ResidualWorld();
+            var ports = world.Systems[0].Stations;
+            Market(ports[0]).OrdersBuy.Clear();
+            var other = Transport(VerificationConsts.PlayerShipId + 1, ports[0].Owner);
+            other.Work = SupplyFor(ports[0]);
+            other.Cargo.Add(Ice, SupplyHold);
+            Berth(ports[0]).DockedShips.Add(other);
+            RequestIce(ports[1], SupplierLimit, SupplyHold);
+            var next = Step(world, local).Systems[0];
+            Check(next.State.Ships.Single().Work.Mission.Order.Type == EOrderType.Trade &&
+                Berth(next.Stations[0]).DockedShips.Single().Work.Mission.Order.Type == EOrderType.None &&
+                Market(next.Stations[1]).OrdersBuy[Ice].Amount == SupplyHold, "Дублирование продажи или резерв на рынке");
         }
 
         // Одна система, реальные месторождения и рецепт 102. Сначала даём добыче наполнить склады.
