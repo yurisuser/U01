@@ -33,7 +33,8 @@ namespace _Project.Scripts.Const
         public const int KnownStationsFormat = 17; // Станции на карте игрока сохраняются по ID, без цен.
         public const int TaskStackFormat = 18; // Правки находятся в N, приостановленные задачи принадлежат кораблю.
         public const int MotherStarUidFormat = 19; // На каждой орбите храним только UID звезды.
-        public const int SaveFormat = MotherStarUidFormat;
+        public const int PopulationFormat = 20; // Численность жителей планет и лун.
+        public const int SaveFormat = PopulationFormat;
         public const int SaveCollectionLimit = 10000000;
     }
 }

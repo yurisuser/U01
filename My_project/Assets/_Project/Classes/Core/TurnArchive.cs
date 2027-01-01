@@ -402,7 +402,8 @@ namespace _Project.Scripts.Core
                 Uid = Id(p.Uid), Name = Text(p.Name), Mass = F(p.Mass), Type = (EPlanetType)I((int)p.Type),
                 Atmosphere = F(p.Atmosphere), Radius = F(p.Radius), OrbitalDistance = F(p.OrbitalDistance),
                 OrbitalPeriod = F(p.OrbitalPeriod), Temperature = F(p.Temperature), Gravity = F(p.Gravity),
-                ResourceDeposits = Sequence(p.ResourceDeposits, Deposit), isHome = B(p.isHome)
+                ResourceDeposits = Sequence(p.ResourceDeposits, Deposit), isHome = B(p.isHome),
+                Population = _version >= ThinkerConsts.PopulationFormat ? L(p.Population) : 0
             };
             sys.Moons = Sequence(sys.Moons, m => new Moon
             {
@@ -410,7 +411,8 @@ namespace _Project.Scripts.Core
                 OrbitIndex = I(m.OrbitIndex), Mass = F(m.Mass), Radius = F(m.Radius), OrbitDistance = F(m.OrbitDistance),
                 OrbitPeriod = F(m.OrbitPeriod), Inclination = F(m.Inclination), Atmosphere = F(m.Atmosphere),
                 Temperature = F(m.Temperature), Gravity = F(m.Gravity), isHome = B(m.isHome),
-                ResourceDeposits = Sequence(m.ResourceDeposits, Deposit)
+                ResourceDeposits = Sequence(m.ResourceDeposits, Deposit),
+                Population = _version >= ThinkerConsts.PopulationFormat ? L(m.Population) : 0
             });
             return sys;
         }

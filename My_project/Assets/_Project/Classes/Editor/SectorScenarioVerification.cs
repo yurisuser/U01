@@ -45,6 +45,7 @@ namespace _Project.Scripts.Editor
         internal static void VerifyTerritory(StarSys[] galaxy, int[][] routes, int[] territory, int minimumYardDepth)
         {
             int capital = territory.Single(i => galaxy[i].isHome);
+            SettlementVerification.VerifyPopulation(territory.Select(i => galaxy[i]));
             var border = territory.Where(i => routes[i].Any(j => !territory.Contains(j))).ToArray();
             Check(border.Length > 0, $"Нет выхода с территории {galaxy[capital].Name}");
             // Внутренние поставки не должны требовать вылета на чужую территорию.

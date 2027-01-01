@@ -76,6 +76,19 @@ namespace _Project.Scripts.Editor
             current.Position = 0;
             Read(current);
 
+            // Старый архив не задаёт население. В новой записи проверяем оба снимка и числа больше Int32.
+            ref var body = ref save.Current.Systems[0].PlanetSysArr[0];
+            Check(body.Planet.Population == 0 && body.Moons[0].Population == 0, "Жители добавлены при чтении старого мира");
+            body.Planet.Population = SettlementRules.MaximumPopulationMillions * SettlementRules.Million;
+            save.Next.Systems[0].PlanetSysArr[0].Moons[0].Population = SettlementRules.MinimumColonyPopulation;
+            using var populated = new MemoryStream();
+            save.Write(populated);
+            populated.Position = 0;
+            var restored = Read(populated);
+            Check(restored.Current.Systems[0].PlanetSysArr[0].Planet.Population == body.Planet.Population &&
+                restored.Next.Systems[0].PlanetSysArr[0].Moons[0].Population == SettlementRules.MinimumColonyPopulation,
+                "После загрузки изменилось население планеты или луны");
+
             static TurnSave Read(Stream stream)
             {
                 var result = TurnSave.Read(stream);

@@ -1591,6 +1591,16 @@ namespace _Project.Scripts.Editor
                 StationIndustry.TryBind(system, MoonStation, 0, 0), "Одна станция на орбите");
             int oreSlot = LineSlot(system.Stations[PlanetStation]);
             int iceSlot = LineSlot(system.Stations[MoonStation]);
+            // У обычной колонии isHome не установлен. Население соседнего тела добыче не мешает.
+            ref var body = ref system.PlanetSysArr[0];
+            body.Planet.Population = SettlementRules.MinimumColonyPopulation;
+            Check(!StationIndustry.TryAssignMine(system, PlanetStation, oreSlot, ore, OreDeposit), "Шахта на заселённой планете");
+            body.Planet.Population = 0;
+            body.Moons[0].Population = SettlementRules.MinimumColonyPopulation;
+            Check(!StationIndustry.TryAssignMine(system, MoonStation, iceSlot, ice, IceDeposit) &&
+                StationIndustry.TryAssignMine(system, PlanetStation, oreSlot, ore, OreDeposit),
+                "Обитаемая луна влияет на добычу с планеты");
+            body.Moons[0].Population = 0;
             var plant = system.Stations[Factory];
             Check(StationIndustry.TryAssignMine(system, PlanetStation, oreSlot, ore, OreDeposit) &&
                 StationIndustry.TryAssignMine(system, MoonStation, iceSlot, ice, IceDeposit) &&

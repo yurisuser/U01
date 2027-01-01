@@ -49,7 +49,7 @@ namespace _Project.Scripts.Thinker
                 recipe.Type != ERecipeType.Extraction || recipe.Outputs.Length != 1) return false;
             if (!IsOrbitalRecipe(recipe) || !station.PlanetIndex.HasValue) return false;
             var source = system.PlanetSysArr[station.PlanetIndex.Value];
-            if (station.MoonIndex.HasValue ? source.Moons[station.MoonIndex.Value].isHome : source.Planet.isHome)
+            if (station.MoonIndex.HasValue ? source.Moons[station.MoonIndex.Value].IsInhabited : source.Planet.IsInhabited)
                 return false;
             var key = recipe.Outputs[0].Key;
             if (key.Type != EItemType.Item || data.MiningCategory != StationStorage.Category(key)) return false;

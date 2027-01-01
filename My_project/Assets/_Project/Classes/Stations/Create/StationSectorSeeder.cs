@@ -24,6 +24,12 @@ namespace _Project.Scripts.Stations
             BaseHull = StationConsts.BaseHull,
         };
 
+        private static readonly StationTypeDef TradeDef = new()
+        {
+            Key = StationConsts.TradeStationKey, PrefabKey = DefaultDef.PrefabKey,
+            DefaultModules = DefaultDef.DefaultModules, BaseHull = DefaultDef.BaseHull
+        };
+
         private static readonly StationTypeDef MiningDef = new()
         {
             Key = "station_mining",
@@ -73,7 +79,7 @@ namespace _Project.Scripts.Stations
                 var deposit = lines[i];
                 var recipe = FindExtractionRecipe(deposit.ResourceId) ??
                     throw new System.InvalidOperationException($"{sys.Name}: нет рецепта добычи ресурса {deposit.ResourceId}");
-                sources[i] = Source(sys, planet, moon, deposit, recipe);
+                sources[i] = Source(planet, moon, deposit, recipe);
             }
             PlaceMine(ref sys, sources);
         }
@@ -97,12 +103,9 @@ namespace _Project.Scripts.Stations
             foreach (var source in group)
                 modules.Add(StationFactory.Mine(StationStorage.Category(source.Recipe.Outputs[0].Key)));
             StationFactory.AddReactors(modules);
-            var position = FindMiningStationPosition(sys, first);
             var def = modules.Count <= StationConsts.SmallSlots ? MiningDef : MediumMiningDef;
-            AppendStation(ref sys, StationCreator.Create(def, sys.OwnerFrac, position, modules.ToArray()));
-            int index = sys.Stations.Length - 1;
-            if (!StationIndustry.TryBind(sys, index, first.PlanetIndex, first.IsMoon ? first.MoonIndex : null))
-                throw new System.InvalidOperationException("Орбита станции уже занята");
+            float angle = OrbitMath.SeedAngle(first.Deposit.ResourceId, first.Deposit.DepositId);
+            int index = PlaceOrbitalStation(ref sys, first.PlanetIndex, first.MoonIndex, angle, def, modules.ToArray());
             foreach (var source in group)
             {
                 if (!StationIndustry.TryAssignMine(sys, index, slot++, source.Recipe, source.Deposit.DepositId))
@@ -115,11 +118,37 @@ namespace _Project.Scripts.Stations
                     IndustryTradeConstants.InitialMineInputTurns, IndustryTradeConstants.InitialStockTurns);
         }
 
-        private static Vector3 FindMiningStationPosition(in StarSys sys, MiningSource source)
+        // Торговая станция имеет собственный склад, док и рынок без производственных линий.
+        internal static void PlaceTradeStation(ref StarSys sys, int planet, int? moon)
         {
+            float angle = OrbitMath.SeedAngle(sys.Uid.Id, sys.PlanetSysArr[planet].OrbitIndex);
+            PlaceOrbitalStation(ref sys, planet, moon, angle, TradeDef);
+        }
+
+        // Одна привязка для станций любого назначения. При отказе восстанавливаем прежний список.
+        private static int PlaceOrbitalStation(ref StarSys sys, int planet, int? moon, float angle,
+            StationTypeDef def, StationModule[] modules = null)
+        {
+            var position = FindOrbitalPosition(sys, planet, moon, angle);
+            var previous = sys.Stations;
+            AppendStation(ref sys, StationCreator.Create(def, sys.OwnerFrac, position, modules));
+            int index = sys.Stations.Length - 1;
+            if (StationIndustry.TryBind(sys, index, planet, moon)) return index;
+            sys.Stations = previous;
+            throw new System.IO.InvalidDataException($"{sys.Name}: орбита для {def.Key} занята или недоступна");
+        }
+
+        private static Vector3 FindOrbitalPosition(in StarSys sys, int planetIndex, int? moonIndex, float baseAngle)
+        {
+            var planet = sys.PlanetSysArr[planetIndex];
+            var center = GetPlanetPosition(planet);
             // Станцию у луны размещаем со стороны, противоположной планете.
-            if (source.IsMoon)
-                return OrbitMath.FirstSatelliteOrbitPosition(source.Center, source.Center - source.ParentCenter);
+            if (moonIndex.HasValue)
+            {
+                int m = moonIndex.Value;
+                var satellite = center + GetMoonPosition(planetIndex, m, planet.Moons[m]);
+                return OrbitMath.FirstSatelliteOrbitPosition(satellite, satellite - center);
+            }
 
             var obstacles = CollectCelestialPositions(sys);
             if (sys.Stations != null)
@@ -130,15 +159,14 @@ namespace _Project.Scripts.Stations
 
             // Сохраняем прежний радиус размещения станций у планет.
             const float orbitRadius = StarSysemConstants.PlanetOrbitUnit;
-            float baseAngle = source.AnchorAngle;
-            var hasFirstMoon = TryGetFirstMoonAngle(sys.PlanetSysArr[source.PlanetIndex], source.PlanetIndex, out var moonAngle);
+            var hasFirstMoon = TryGetFirstMoonAngle(planet, planetIndex, out var moonAngle);
             if (hasFirstMoon)
             {
-                var plusPosition = source.Center + new Vector3(
+                var plusPosition = center + new Vector3(
                     Mathf.Cos(moonAngle + StationConsts.PlacementStepRadians),
                     Mathf.Sin(moonAngle + StationConsts.PlacementStepRadians),
                     0f) * orbitRadius;
-                var minusPosition = source.Center + new Vector3(
+                var minusPosition = center + new Vector3(
                     Mathf.Cos(moonAngle - StationConsts.PlacementStepRadians),
                     Mathf.Sin(moonAngle - StationConsts.PlacementStepRadians),
                     0f) * orbitRadius;
@@ -148,12 +176,12 @@ namespace _Project.Scripts.Stations
             }
 
             float bestScore = float.MinValue;
-            Vector3 bestPosition = source.Center + new Vector3(Mathf.Cos(baseAngle), Mathf.Sin(baseAngle), 0f) * orbitRadius;
+            Vector3 bestPosition = center + new Vector3(Mathf.Cos(baseAngle), Mathf.Sin(baseAngle), 0f) * orbitRadius;
             for (int i = 0; i < StationConsts.PlacementAttempts; i++)
             {
                 // Порядок умножения и деления влияет на округление при сравнении позиций.
                 float angle = baseAngle + i * Mathf.PI / StationConsts.PlacementStepsPerHalfOrbit;
-                var candidate = source.Center + new Vector3(
+                var candidate = center + new Vector3(
                     Mathf.Cos(angle) * orbitRadius,
                     Mathf.Sin(angle) * orbitRadius,
                     0f);
@@ -241,21 +269,20 @@ namespace _Project.Scripts.Stations
             for (int planetIndex = 0; planetIndex < sys.PlanetSysArr.Length; planetIndex++)
             {
                 var planetSys = sys.PlanetSysArr[planetIndex];
-                if (!planetSys.Planet.isHome)
-                    AddDeposits(sys, planetSys.Planet.ResourceDeposits, planetIndex, -1, sources, resourceIds);
+                if (!planetSys.Planet.IsInhabited)
+                    AddDeposits(planetSys.Planet.ResourceDeposits, planetIndex, -1, sources, resourceIds);
 
                 if (planetSys.Moons == null)
                     continue;
                 for (int moonIndex = 0; moonIndex < planetSys.Moons.Length; moonIndex++)
-                    if (!planetSys.Moons[moonIndex].isHome)
-                        AddDeposits(sys, planetSys.Moons[moonIndex].ResourceDeposits, planetIndex, moonIndex, sources, resourceIds);
+                    if (!planetSys.Moons[moonIndex].IsInhabited)
+                        AddDeposits(planetSys.Moons[moonIndex].ResourceDeposits, planetIndex, moonIndex, sources, resourceIds);
             }
 
             return sources;
         }
 
         private static void AddDeposits(
-            in StarSys sys,
             ResourceDeposit[] deposits,
             int planetIndex,
             int moonIndex,
@@ -275,21 +302,15 @@ namespace _Project.Scripts.Stations
                     continue;
 
                 resourceIds.Add(deposit.ResourceId);
-                sources.Add(Source(sys, planetIndex, moonIndex, deposit, recipe));
+                sources.Add(Source(planetIndex, moonIndex, deposit, recipe));
             }
         }
 
-        private static MiningSource Source(in StarSys sys, int planetIndex, int moonIndex, ResourceDeposit deposit, Recipe recipe)
+        private static MiningSource Source(int planetIndex, int moonIndex, ResourceDeposit deposit, Recipe recipe)
         {
-            var planet = sys.PlanetSysArr[planetIndex];
-            var center = GetPlanetPosition(planet);
-            bool moon = moonIndex >= 0;
             return new MiningSource
             {
-                Deposit = deposit, PlanetIndex = planetIndex, MoonIndex = moonIndex, Recipe = recipe,
-                Center = moon ? center + GetMoonPosition(planetIndex, moonIndex, planet.Moons[moonIndex]) : center,
-                ParentCenter = center, IsMoon = moon,
-                AnchorAngle = OrbitMath.SeedAngle(deposit.ResourceId, deposit.DepositId)
+                Deposit = deposit, PlanetIndex = planetIndex, MoonIndex = moonIndex >= 0 ? moonIndex : null, Recipe = recipe
             };
         }
 
@@ -320,12 +341,8 @@ namespace _Project.Scripts.Stations
         {
             public ResourceDeposit Deposit;
             public int PlanetIndex;
-            public int MoonIndex;
+            public int? MoonIndex;
             public Recipe Recipe;
-            public Vector3 Center;
-            public Vector3 ParentCenter;
-            public bool IsMoon;
-            public float AnchorAngle;
         }
 
         private static void SpawnForFraction(StarSys[] galaxy, Fraction fraction, ISet<int> authored)

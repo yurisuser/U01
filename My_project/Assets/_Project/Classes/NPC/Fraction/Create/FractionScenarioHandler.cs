@@ -138,6 +138,10 @@ namespace _Project.Scripts.NPC.Fraction.Create
                 occupied.Add(targetIndex);
                 if (sysDto.isHome) capitalIndex = targetIndex;
             }
+
+            // Здесь готовы все тела и шахты, в том числе за границей родного созвездия.
+            if (fixedSystems.Count > 0 && fraction.FractionType == EFractionTypes.Regular)
+                SettlementPopulation.Place(galaxy, scenario.systems.Select(s => fixedSystems[s.role]), capitalIndex);
         }
 
         private static string ResolveScenarioPath(string dir)

@@ -15,6 +15,7 @@ namespace _Project.Scripts.Const
         public const double ShareSumTolerance = 1e-8; // допустимое отклонение суммы долей от единицы
 
         // Расстановка в системе. Радиусы указаны в номерах орбит.
+        public const string TradeStationKey = "station_trade";
         public const int FallbackOrbit = 4;
         public const int PreferredOrbit = 5;
         public const int MinimumOrbit = 3;

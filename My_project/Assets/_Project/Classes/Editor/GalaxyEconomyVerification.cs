@@ -271,11 +271,11 @@ namespace _Project.Scripts.Editor
                     var body = system.PlanetSysArr[i];
                     occupied.Add(body.OrbitIndex);
                     bodies += 1 + (body.Moons?.Length ?? 0);
-                    if (!body.Planet.isHome) Measure(i, null, body.Planet.ResourceDeposits);
+                    if (!body.Planet.IsInhabited) Measure(i, null, body.Planet.ResourceDeposits);
                     else inhabited++;
                     for (int j = 0; j < (body.Moons?.Length ?? 0); j++)
                     {
-                        if (!body.Moons[j].isHome) Measure(i, j, body.Moons[j].ResourceDeposits);
+                        if (!body.Moons[j].IsInhabited) Measure(i, j, body.Moons[j].ResourceDeposits);
                         else inhabited++;
                     }
                 }

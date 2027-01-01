@@ -29,10 +29,14 @@ namespace _Project.Scripts.Editor
             GalaxyNameVerification.VerifyLimits();
             VerifyCompetition();
             VerifyAttemptLimit();
+            VerifyPopulationLimits();
+            VerifyRejectedSettlement();
             UnityEngine.Random.InitState(SettlementSeed);
             var timer = System.Diagnostics.Stopwatch.StartNew();
             var map = GalaxyCreator.CreateMap();
             long generated = timer.ElapsedMilliseconds;
+            Check(map.All(s => s.PlanetSysArr.All(p => p.Planet.Population == 0 &&
+                p.Moons.All(m => m.Population == 0))), "На первичной карте уже есть жители");
             var before = map.Select(s => (s.Uid, s.ConstellationId, s.GalaxyPosition, links: s.links.ToArray())).ToArray();
             timer.Restart();
             int attempts = 0;
@@ -114,6 +118,7 @@ namespace _Project.Scripts.Editor
             Check(states.Length == SettlementOwners, "Заселены не все государства");
             foreach (var state in states)
             {
+                VerifyPopulation(state);
                 Check(state.Count() >= SettlementRules.MinimumSystems && state.Count() <= SettlementRules.MaximumSystems &&
                     state.Count(s => s.isHome && s.ConstellationId == s.OwnerFrac.HomeSector) == 1 &&
                     state.All(s => s.Stations.Any(station => station.Owner.Id == state.Key &&
@@ -122,6 +127,99 @@ namespace _Project.Scripts.Editor
             }
             Debug.Log($"SETTLEMENT_START owners={states.Length} controlled={states.Sum(s => s.Count())} " +
                 $"position={map[1].GalaxyPosition} links={string.Join(",", map[1].links)}");
+        }
+
+        // Проверяем крайние бюджеты и все размеры государства, независимо от выпавшей карты.
+        private static void VerifyPopulationLimits()
+        {
+            foreach (int millions in new[] { SettlementRules.MinimumPopulationMillions, SettlementRules.MaximumPopulationMillions })
+            for (int worlds = SettlementRules.MinimumWorlds; worlds <= SettlementRules.MaximumWorlds; worlds++)
+            {
+                long total = millions * SettlementRules.Million;
+                long budget = total - total * SettlementRules.CapitalPercent / 100;
+                var colonies = SettlementPopulation.Divide(budget, worlds - 1);
+                Check(colonies.Length == worlds - 1 && colonies.Sum() == budget &&
+                    colonies.Min() >= SettlementRules.MinimumColonyPopulation &&
+                    colonies.Distinct().Count() == colonies.Length &&
+                    colonies.Max() * SettlementRules.MinimumColonyWeight <= colonies.Min() * SettlementRules.MaximumColonyWeight,
+                    $"Неверное распределение населения для {millions} млн жителей на {worlds} мирах");
+            }
+        }
+
+        // Неполный сценарий и повторное заселение должны завершиться до создания станции.
+        private static void VerifyRejectedSettlement()
+        {
+            var map = Enumerable.Range(0, SettlementRules.MaximumWorlds).Select(i => new StarSys
+            {
+                isHome = i == 0, Stations = Array.Empty<Station>(),
+                PlanetSysArr = new[] { new PlanetSys
+                {
+                    Planet = new Planet { isHome = i == 0, Type = EPlanetType.Stone }, Moons = Array.Empty<Moon>()
+                } }
+            }).ToArray();
+            var bodies = map[0].PlanetSysArr;
+            foreach (long previous in new[] { 0L, SettlementRules.MinimumColonyPopulation })
+            {
+                bodies[0].Planet.Population = previous;
+                try
+                {
+                    int count = previous == 0 ? 1 : map.Length;
+                    SettlementPopulation.Place(map, Enumerable.Range(0, count), 0);
+                    throw new InvalidOperationException("Принят неполный или уже заселённый сценарий");
+                }
+                catch (System.IO.InvalidDataException)
+                {
+                    Check(bodies[0].Planet.Population == previous && map.All(s => s.Stations.Length == 0),
+                        "При отказе изменилось население или появилась станция");
+                }
+            }
+        }
+
+        // Считаем население по телам и независимо сверяем адреса торговых станций.
+        internal static void VerifyPopulation(IEnumerable<StarSys> territory)
+        {
+            long capital = 0;
+            var colonies = new List<long>();
+            int ports = 0;
+            foreach (var system in territory)
+            {
+                int inhabited = 0;
+                for (int p = 0; p < system.PlanetSysArr.Length; p++)
+                {
+                    var body = system.PlanetSysArr[p];
+                    Verify(p, null, body.Planet.isHome, body.Planet.Population);
+                    for (int m = 0; m < body.Moons.Length; m++)
+                        Verify(p, m, body.Moons[m].isHome, body.Moons[m].Population);
+                }
+                Check(inhabited <= 1, $"Повторное заселение системы {system.Name}");
+                ports += system.Stations.Count(s => s.TypeKey == StationConsts.TradeStationKey);
+
+                void Verify(int p, int? m, bool home, long residents)
+                {
+                    if (residents == 0 && !home) return;
+                    inhabited++;
+                    Check(residents >= SettlementRules.MinimumColonyPopulation && home == system.isHome,
+                        $"Неверное население в {system.Name}");
+                    if (home) capital = residents;
+                    else colonies.Add(residents);
+                    var bound = system.Stations.Where(s => s.PlanetIndex == p && s.MoonIndex == m).ToArray();
+                    Check(bound.Length == 1 && bound[0].TypeKey == StationConsts.TradeStationKey &&
+                        bound[0].Owner.Id == system.OwnerFrac.Id && StationTradePlanner.MarketFor(bound[0]) != null &&
+                        bound[0].Modules.Any(x => x.Type == EStationModuleType.Dock) &&
+                        bound[0].Modules.Any(x => x.Type == EStationModuleType.Storage) &&
+                        bound[0].Modules.All(x => x.Type != EStationModuleType.Industry),
+                        $"Нарушена привязка торговой станции в {system.Name}, планета {p}, луна {m}");
+                }
+            }
+
+            long total = capital + colonies.Sum();
+            Check(ports == colonies.Count + 1 && ports >= SettlementRules.MinimumWorlds &&
+                ports <= SettlementRules.MaximumWorlds && colonies.Distinct().Count() == colonies.Count &&
+                total >= SettlementRules.MinimumPopulationMillions * SettlementRules.Million &&
+                total <= SettlementRules.MaximumPopulationMillions * SettlementRules.Million &&
+                capital * 100 == total * SettlementRules.CapitalPercent, "Неверное население государства");
+            Debug.Log($"SETTLEMENT_POPULATION id={territory.First().OwnerFrac.Id} worlds={ports} residents={total} " +
+                $"capital={capital} colonies={string.Join(",", colonies)}");
         }
 
         private static void VerifyAttemptLimit()

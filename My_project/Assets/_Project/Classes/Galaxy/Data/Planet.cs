@@ -14,6 +14,8 @@ namespace _Project.Scripts.Galaxy.Data
         public float Gravity;
         public ResourceDeposit[] ResourceDeposits;
         public bool isHome;
+        public long Population; // Число жителей на этом теле, без соседних миров.
+        public bool IsInhabited => isHome || Population > 0; // У старых родных миров численность не задана.
 
         public string DisplayName => string.IsNullOrWhiteSpace(Name) ? string.Empty : Name;
     }

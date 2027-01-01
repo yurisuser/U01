@@ -23,7 +23,7 @@ namespace _Project.Scripts.NPC.Fraction.Create
             if (plan == null || plan.Length == 0) return;
             ref var body = ref system.PlanetSysArr[planetIndex];
             bool moon = moonIndex >= 0;
-            bool inhabited = moon ? body.Moons[moonIndex].isHome : body.Planet.isHome;
+            bool inhabited = moon ? body.Moons[moonIndex].IsInhabited : body.Planet.IsInhabited;
             var resources = new HashSet<int>();
             var deposits = new ResourceDeposit[plan.Length];
             var lines = new List<ResourceDeposit>();

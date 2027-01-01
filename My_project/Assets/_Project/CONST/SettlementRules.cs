@@ -5,6 +5,18 @@ namespace _Project.Scripts.Const
     {
         public const int MapAttempts = 5; // На новой карте повторяем только отказ подбора территории.
         public const int TemplateOwner = 8; // Промышленность Freeholds, имена из каталога владельца.
+        // Численность государства выбираем с шагом в миллион, на телах храним число жителей.
+        public const int MinimumWorlds = 4;
+        public const int MaximumWorlds = 7;
+        public const int MinimumPopulationMillions = 25_000;
+        public const int MaximumPopulationMillions = 50_000;
+        public const long Million = 1_000_000L;
+        public const int CapitalPercent = 80;
+        public const long MinimumColonyPopulation = Million;
+        public const long TradeStationThreshold = Million; // Строго больше указанного числа.
+        public const int MinimumColonyWeight = 90;
+        public const int MaximumColonyWeight = 110;
+
         public const int MinimumSystems = 13;
         public const int PreferredSystems = 15;
         public const int MaximumSystems = 16;
