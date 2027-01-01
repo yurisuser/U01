@@ -20,7 +20,6 @@ namespace _Project.Scripts.Editor
         private readonly ItemKey _defense = Goods("defense_core");
         private readonly ItemKey _blocks = Goods("field_control_units");
         private readonly ItemKey _super = Goods("superconductors");
-        private readonly ItemKey _composites = Goods("structural_composites");
         private readonly Dictionary<(int home, int seller), int> _distance = new();
         private readonly Dictionary<(int station, int item, string name), int> _totals = new();
         private readonly HashSet<(int home, ItemKey key)> _assigned = new(), _loaded = new();
@@ -171,10 +170,9 @@ namespace _Project.Scripts.Editor
 
         private bool Tracked(ItemKey key) => key == _emitter || key == _defense || key == _blocks || key == _super;
 
-        // По каждому пропущенному ходу линии фиксируем состояние её снабжения на конец хода.
+        // Для каждой остановки шахты проверяем снабжение первым недостающим материалом её рецепта.
         public void Shortage(Station port, ItemKey key, Dictionary<int, TradeModuleState> markets)
         {
-            if (key != _composites && key != _emitter) return;
             int id = port.Uid.Id;
             Count(id, key.Id, "blocked");
             if (_idle.Contains(id)) Count(id, key.Id, "idle");

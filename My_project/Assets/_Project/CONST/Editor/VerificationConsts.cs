@@ -14,15 +14,19 @@ namespace _Project.Scripts.Const
         public const int FreeholdsId = 8;
         public const int FreeholdsSystems = 15;
         public const int FreeholdsFactories = 12;
-        public const int FreeholdsFactoryLines = 140;
-        public const int FreeholdsMineLines = 100;
-        // Расход при полной загрузке добычи и число заводов с заявками до начала перевозок.
-        public static readonly (string Item, int Demand, int Buyers)[] FreeholdsFactoryInputs =
+        public const int FreeholdsFactoryLines = 146;
+        public const int FreeholdsMineLines = 106;
+        // Шахты расходуют текстиль, но на старте уже имеют запас на первый период.
+        public static readonly (string Item, int Demand, int Consumers, int Buyers)[] FreeholdsFactoryInputs =
         {
-            ("textiles", 31_710, 5),
-            ("hydrocarbons", 29_000, 4),
-            ("polymers", 16_420, 4),
-            ("insulating_films", 30_120, 8)
+            ("textiles", 26_426, 16, 4),
+            ("hydrocarbons", 9_867, 4, 4),
+            ("polymers", 9_992, 5, 5),
+            ("insulating_films", 16_961, 8, 8),
+            ("industrial_chemicals", 615, 3, 3),
+            ("amino_acids", 2_618, 4, 4),
+            ("bioagents", 2_430, 4, 4),
+            ("item_506", 264, 2, 2)
         };
         public const decimal MinimumProcessingReserve = 0.30m; // Добыча и первая переработка.
         public const decimal MinimumFactoryReserve = 0.25m;

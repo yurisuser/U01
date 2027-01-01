@@ -150,14 +150,15 @@ namespace _Project.Scripts.Editor
             VerifyInputOrders(stations, demand);
             Debug.Log($"SECTOR_RESERVE raw={order.raw.Count} products={targets.Count} dock={demand.Count - targets.Count} " +
                 $"families={installed.Count} turns={IndustrySampleTurns} factoryTurns={full.factory}");
-            Debug.Log($"SECTOR_COMPOSITES mines={mineInputs[key]} total={required} capacity={capacity} surplus={surplus} " +
+            mineInputs.TryGetValue(key, out long mineDemand);
+            Debug.Log($"SECTOR_COMPOSITES mines={mineDemand} total={required} capacity={capacity} surplus={surplus} " +
                 $"turns={IndustrySampleTurns} raw={full.raw.Count} families={installed.Count}");
         }
 
         // Расход за период и наличие стартовых заявок проверяем раздельно. Несколько линий делят один склад.
         private static void VerifyInputOrders(Station[] stations, IReadOnlyDictionary<ItemKey, long> demand)
         {
-            foreach (var (name, expected, buyers) in FreeholdsFactoryInputs)
+            foreach (var (name, expected, sites, buyers) in FreeholdsFactoryInputs)
             {
                 var item = StationVerification.Goods(name);
                 Check(demand.TryGetValue(item, out long units) && units == expected,
@@ -165,8 +166,8 @@ namespace _Project.Scripts.Editor
                 var consumers = stations.Where(s => s.Modules.Any(m => m.Data is IndustryModuleData line &&
                     line.Recipe != null && line.Recipe.Inputs.Any(input => input.Key == item))).ToArray();
                 int orders = consumers.Count(s => StationTradePlanner.MarketFor(s)?.OrdersBuy.ContainsKey(item) == true);
-                Check(consumers.Length == buyers && orders == buyers,
-                    $"На старте {name} требуется {consumers.Length} заводам, заявок {orders}, ожидалось {buyers}");
+                Check(consumers.Length == sites && orders == buyers,
+                    $"На старте {name} требуется {consumers.Length} станциям из {sites}, заявок {orders}, ожидалось {buyers}");
                 Debug.Log($"SECTOR_INPUT item={name} demand={units} buyers={orders} turns={IndustrySampleTurns}");
             }
         }

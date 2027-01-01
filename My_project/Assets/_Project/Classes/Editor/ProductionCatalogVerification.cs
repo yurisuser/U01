@@ -20,6 +20,8 @@ namespace _Project.Scripts.Editor
         internal static void VerifyShipOrders(HashSet<ItemKey> raw, HashSet<ItemKey> products)
         {
             var sources = new HashSet<ItemKey>();
+            var mineInputs = MineMaterials.SelectMany(pair => pair.Recipes.Select(id =>
+                (Id: id, Extraction: Goods(pair.Extraction), Lift: Goods(pair.Lift)))).ToDictionary(pair => pair.Id);
             var cloud = Goods("worm_trail_matter");
             foreach (var recipe in CATALOG.Recipes.Where(r => r.Type == ERecipeType.Extraction))
             {
@@ -29,18 +31,19 @@ namespace _Project.Scripts.Editor
                 var site = CATALOG.ProductionByRecipeId[recipe.Id].Site;
                 if (site == EProductionSite.OrbitalMine)
                 {
-                    var extraction = Goods(StationStorage.Category(output.Key) == ECargoType.Gas
-                        ? "field_emitter" : "structural_composites");
+                    Check(mineInputs.TryGetValue(recipe.Id, out var expected), $"Нет контрольной пары для {recipe.Key}");
                     Check(recipe.Inputs.Length == 2 && recipe.InputRates?.Length == 2 &&
                         recipe.Inputs.All(x => products.Contains(x.Key)) &&
-                        recipe.Inputs[0].Key == extraction && !recipe.InputRates[0].ByOutput &&
-                        recipe.Inputs[1].Key == Goods("graphene") && recipe.InputRates[1].ByOutput,
+                        recipe.Inputs[0].Key == expected.Extraction && !recipe.InputRates[0].ByOutput &&
+                        recipe.Inputs[1].Key == expected.Lift && recipe.InputRates[1].ByOutput,
                         $"Ошибка входных товаров шахты {recipe.Key}");
                     // База хранит физическую норму. Стоимость проверяем только на эталонной залежи.
-                    double extractionCost = CATALOG.ItemsById[extraction.Id].Price * recipe.Inputs[0].Quantity /
-                        recipe.InputRates[0].PerUnits / SupplyReferencePurity;
-                    double liftCost = CATALOG.ItemsById[recipe.Inputs[1].Key.Id].Price * recipe.Inputs[1].Quantity /
-                        recipe.InputRates[1].PerUnits;
+                    double extraction = (double)recipe.Inputs[0].Quantity / recipe.InputRates[0].PerUnits / SupplyReferencePurity;
+                    double lift = (double)recipe.Inputs[1].Quantity / recipe.InputRates[1].PerUnits;
+                    Check(Math.Max(extraction, lift) <= MaximumInputRatio * Math.Min(extraction, lift),
+                        $"Слишком разные нормы входных товаров шахты {recipe.Key}");
+                    double extractionCost = CATALOG.ItemsById[expected.Extraction.Id].Price * extraction;
+                    double liftCost = CATALOG.ItemsById[expected.Lift.Id].Price * lift;
                     double share = (extractionCost + liftCost) / CATALOG.ItemsById[output.Id].Price;
                     Check(Math.Abs(share - ExpectedMiningCostShare) <= MiningCostShareTolerance,
                         $"Суммарные затраты {recipe.Key} на эталонной залежи составили {share:P4}");
@@ -110,8 +113,12 @@ namespace _Project.Scripts.Editor
             // Корпуса расходуют одни и те же материалы в разных количествах.
             var hullInputs = new HashSet<ItemKey>(CATALOG.HullRecipes.Values.First().Inputs.Select(i => i.Key));
             foreach (var hull in CATALOG.HullRecipes.Values)
+            {
                 Check(hullInputs.SetEquals(hull.Inputs.Select(i => i.Key)),
                     $"Состав материалов корпуса {hull.ModelKey} отличается от общего");
+                Check(hull.Inputs.Max(i => i.Quantity) <= MaximumInputRatio * hull.Inputs.Min(i => i.Quantity),
+                    $"Слишком разные количества входов корпуса {hull.ModelKey}");
+            }
 
             // Четыре размера одного изделия дают только одно применение материала.
             var consumers = CATALOG.Recipes

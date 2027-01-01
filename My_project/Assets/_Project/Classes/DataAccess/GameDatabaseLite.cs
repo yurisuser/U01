@@ -1044,7 +1044,6 @@ UPDATE items SET key = 'salts' WHERE id = 14 AND TRIM(key) = '';
 UPDATE items SET key = 'alloys' WHERE id = 501 AND TRIM(key) = '';
 UPDATE items SET key = 'ceramics' WHERE id = 502 AND TRIM(key) = '';
 UPDATE items SET key = 'industrial_chemicals' WHERE id = 503 AND TRIM(key) = '';
-UPDATE items SET key = 'fertilizers' WHERE id = 504 AND TRIM(key) = '';
 UPDATE items SET key = 'item_' || id WHERE TRIM(key) = '';
 CREATE UNIQUE INDEX IF NOT EXISTS ix_items_key ON items(key);";
             cmd.ExecuteNonQuery();
@@ -1256,40 +1255,7 @@ INSERT OR IGNORE INTO recipes
 VALUES
     (101, 'smelt_alloys', 'Выплавка промышленных сплавов', 'Первичная плавка конструкционных и тяжёлых металлов.', 0, 'Smelting', 1, 'structural_metals', 3, 'heavy_metals', 2, 'alloys', 1),
     (102, 'manufacture_ceramics', 'Производство керамики', 'Переработка минералов и льда в техническую керамику.', 0, 'Manufacturing', 1, 'minerals', 3, 'ice', 2, 'ceramics', 1),
-    (103, 'synthesize_industrial_chemicals', 'Синтез промышленных химикатов', 'Переработка активных металлов и солей в базовые химические реагенты.', 0, 'Chemistry', 1, 'reactive_metals', 3, 'salts', 2, 'industrial_chemicals', 1),
-    (104, 'synthesize_fertilizers', 'Синтез удобрений', 'Производство удобрений из промышленных химикатов и атмосферных газов.', 0, 'Chemistry', 1, 'industrial_chemicals', 2, 'atmospheric_gases', 2, 'fertilizers', 1);
-
-/*
-INSERT OR IGNORE INTO recipes (id, name, description, type, cycle_turns) VALUES
-    (1, 'Добыча конструкционных металлов', 'Базовый цикл добычи конструкционных металлов из доступного депозита.', 1, 1),
-    (2, 'Добыча минералов', 'Базовый цикл добычи минералов из доступного депозита.', 1, 1),
-    (3, 'Добыча активных металлов', 'Базовый цикл добычи активных металлов из доступного депозита.', 1, 1),
-    (4, 'Добыча льда', 'Базовый цикл добычи льда из доступного депозита.', 1, 1),
-    (101, 'Выплавка промышленных сплавов', 'Первичная плавка конструкционных и тяжёлых металлов.', 3, 1),
-    (102, 'Производство керамики', 'Переработка минералов и льда в техническую керамику.', 6, 1),
-    (103, 'Синтез промышленных химикатов', 'Переработка активных металлов и солей в базовые химические реагенты.', 4, 1),
-    (104, 'Синтез удобрений', 'Производство удобрений из промышленных химикатов и атмосферных газов.', 4, 1);
-
-INSERT OR IGNORE INTO recipe_inputs (recipe_id, item_type, item_id, quantity) VALUES
-    (101, 1, 10, 3),
-    (101, 1, 8, 2),
-    (102, 1, 12, 3),
-    (102, 1, 6, 2),
-    (103, 1, 7, 3),
-    (103, 1, 14, 2),
-    (104, 1, 503, 2),
-    (104, 1, 3, 2);
-
-INSERT OR IGNORE INTO recipe_outputs (recipe_id, item_type, item_id, quantity) VALUES
-    (1, 1, 10, 750),
-    (2, 1, 12, 1000),
-    (3, 1, 7, 500),
-    (4, 1, 6, 1200),
-    (101, 1, 501, 1),
-    (102, 1, 502, 1),
-    (103, 1, 503, 1),
-    (104, 1, 504, 1);
-*/
+    (103, 'synthesize_industrial_chemicals', 'Синтез промышленных химикатов', 'Переработка активных металлов и солей в базовые химические реагенты.', 0, 'Chemistry', 1, 'reactive_metals', 3, 'salts', 2, 'industrial_chemicals', 1);
 ";
             cmd.ExecuteNonQuery();
             tx.Commit();

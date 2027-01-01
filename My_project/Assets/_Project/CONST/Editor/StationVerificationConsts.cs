@@ -4,7 +4,22 @@ namespace _Project.Scripts.Const
     internal static class StationVerificationConsts
     {
         // Штатные функции корпуса больше не выпускаются отдельными изделиями.
-        public const int ProductionRecipeCount = 180;
+        public const int MaximumInputRatio = 3;
+        public static readonly int[] RetiredItemIds = { 504, 505, 507, 517, 610, 611 };
+        public static readonly int[] RetiredRecipeIds = { 104, 112, 208, 209, 211, 212 };
+        // Ожидаемые пары проверяем независимо от содержимого базы. Порядок задаёт основание нормы.
+        public static readonly (string Extraction, string Lift, int[] Recipes)[] MineMaterials =
+        {
+            ("ceramics", "carbons", new[] { 1, 14 }),
+            ("refined_metals", "textiles", new[] { 2 }),
+            ("ceramics", "silicates", new[] { 3, 12, 13 }),
+            ("refined_metals", "silicates", new[] { 4, 15 }),
+            ("ceramics", "textiles", new[] { 5 }),
+            ("carbons", "textiles", new[] { 6, 7, 8 }),
+            ("refined_metals", "carbons", new[] { 9, 10, 11 }),
+            ("ceramics", "refined_metals", new[] { 16, 17 })
+        };
+        public const int ProductionRecipeCount = 174;
         public const int HullRecipeCount = 12;
         public const int InputMaterialCount = 74;
         public const int MinimumMaterialUses = 2;
@@ -18,12 +33,12 @@ namespace _Project.Scripts.Const
         public const int SupplyPeriods = 3;
         // Расчётный интервал для сравнения мощностей, не частота заказов фракции.
         public const int IndustrySampleTurns = 400;
-        public const int OrderFactoryFamilies = 49;
-        public const int OrderFactoryModules = 67;
-        public const int OrderRawUnits = 64_472;
-        public const int ArmedOrderRawUnits = 64_705;
-        public const int OrderRawTypes = 14;
-        public const int OrderFactoryTurns = 15_756;
+        public const int OrderFactoryFamilies = 59;
+        public const int OrderFactoryModules = 79;
+        public const int OrderRawUnits = 75_312;
+        public const int ArmedOrderRawUnits = 75_560;
+        public const int OrderRawTypes = 17;
+        public const int OrderFactoryTurns = 20_629;
         // Полная потребность с учётом производства входных товаров самих шахт.
         public const int SupplyPassLimit = 32;
         public const float SupplyReferencePurity = 0.25f;
@@ -35,44 +50,47 @@ namespace _Project.Scripts.Const
         public const float MoonAbundance = 0.83f;
         public const float ExpectedOldAbundance = 0.50f;
         public const int FullMineBatchOutput = 1_163;
-        public const int FullMineBatchGraphene = 117;
-        public static readonly (float Availability, int Composites)[] MineralInputCases =
+        public const int FullMineBatchTextiles = 424;
+        public static readonly (float Availability, int Metals)[] MineralInputCases =
         {
-            (0f, 5_415), (0.05f, 1_250), (0.11f, 833), (0.25f, 609), (0.50f, 129), (0.75f, 54), (1f, 30)
+            (0f, 2_753), (0.05f, 636), (0.11f, 424), (0.25f, 310), (0.50f, 66), (0.75f, 28), (1f, 15)
         };
-        public const int SuppliedRawUnits = 106_277;
+        public const int SuppliedRawUnits = 104_645;
         public const int SuppliedMineLines = 98;
-        public const int SuppliedFactoryLines = 91;
-        public const int SuppliedFactoryTurns = 25_741;
+        public const int SuppliedFactoryLines = 86;
+        public const int SuppliedFactoryTurns = 23_603;
         // Пробная карта для контрольного заказа. Система → завод → базовые рецепты линий.
         public const int MinimumSourceCount = 2;
-        public const int ExpectedFactoryLinesWithBackup = 126;
-        public const int ExpectedMineLinesWithBackup = 102;
+        public const int ExpectedFactoryLinesWithBackup = 135;
+        public const int ExpectedMineLinesWithBackup = 104;
         public static readonly int[][][] FactoryLayout =
         {
             new[]
             {
-                new[] { 101, 102, 106, 117, 117, 117, 117, 128, 129, 130, 150 },
-                new[] { 105, 107, 108, 115, 119, 120, 121, 123, 124, 133 },
-                new[] { 102, 137, 141, 142, 143, 151, 152, 156, 162, 182, 184 }
+                new[] { 103, 107, 109, 116, 117, 117, 122, 125, 131, 134, 213 },
+                new[] { 101, 102, 105, 110, 111, 118, 135, 138, 139, 145, 147 }
             },
             new[]
             {
-                new[] { 101, 102, 117, 117, 117, 117, 118, 122, 131, 132 },
-                new[] { 105, 108, 111, 116, 134, 135, 138, 139, 145, 147 },
-                new[] { 101, 105, 108, 140, 144, 146, 148, 149, 153, 154, 155, 183 }
+                new[] { 101, 103, 117, 121, 123, 124, 130, 152, 153, 154, 210 },
+                new[] { 105, 129, 133, 142, 144, 146, 150, 151, 156, 162, 182, 183, 184 },
+                new[] { 101, 102, 108, 120, 132, 137, 140, 141, 143, 148, 149, 155 }
             },
             new[]
             {
-                new[] { 101, 102, 106, 117, 117, 117, 117, 121, 128, 130 },
-                new[] { 105, 107, 108, 115, 119, 120, 123, 124, 129, 133 },
-                new[] { 137, 141, 142, 143, 150, 151, 152, 156, 162, 183 }
+                new[] { 101, 105, 105, 108, 115, 120, 124, 133, 137, 138, 155, 182 },
+                new[] { 126, 129, 130, 134, 144, 150, 151, 152, 156, 162, 183, 184 },
+                new[] { 102, 113, 114, 117, 117, 122, 131, 136, 141, 142, 153 },
+                new[] { 101, 102, 108, 111, 132, 140, 143, 148, 149, 154 }
             },
             new[]
             {
-                new[] { 101, 102, 111, 117, 117, 117, 117, 122, 131, 132 },
-                new[] { 105, 108, 116, 118, 134, 135, 138, 139, 145, 146, 147 },
-                new[] { 101, 108, 140, 144, 148, 149, 153, 154, 155, 182, 184 }
+                new[] { 101, 102, 106, 107, 109, 110, 115, 119, 128, 136, 213 }
+            },
+            new[]
+            {
+                new[] { 102, 114, 118, 121, 123, 126, 128, 146, 210 },
+                new[] { 102, 105, 105, 106, 113, 116, 119, 125, 135, 139, 145, 147 }
             }
         };
         public const int OrderHullTurns = 270;
@@ -93,8 +111,8 @@ namespace _Project.Scripts.Const
         public const int DualOreLimit = 6_000;
         public const int DualIceLimit = 4_000;
         public const int DualCeramicLimit = 4_000;
-        public const int MineCompositeLimit = 8_142;
-        public const int MineGrapheneLimit = 350;
+        public const int MineMetalLimit = 4_139;
+        public const int MineTextileLimit = 1_274;
         public const int MineMineralLimit = 3_500;
 
         // Сравнение денежных форматов при неизменной структуре файла.
@@ -166,11 +184,10 @@ namespace _Project.Scripts.Const
         public const int ProductionTestHold = 50;
         public const int ProductionTestStorage = 300;
         public const int CeramicBatchOutput = 10;
-        public const int ArmorBatchOutput = 20;
-        public const int MiningFirstMaterial = 41;
-        public const int MiningSecondMaterial = 41;
-        public const int MiningGraphene = 2;
-        public const int MiningGrapheneThird = 2;
+        public const int ArmorBatchOutput = 25;
+        public const int MiningMetalsPerCycle = 21;
+        public const int MiningFirstTextiles = 7;
+        public const int MiningNextTextiles = 6;
         public const int SupplyPreparationTurns = 12;
         public const int SupplyObservationTurns = 80;
         public const int FreeTraderId = VerificationConsts.PlayerShipId + 2;
@@ -187,24 +204,28 @@ namespace _Project.Scripts.Const
         public const long ChainPlayerBudget = 1_000_000;
         public const int CeramicOreSupply = 150;
         public const int CeramicIceSupply = 100;
-        public const int ChainAlloySupply = 190;
-        public const int AssemblyStorage = 500;
-        public const int IndependentOreSupply = 40;
-        public const int FirstDeliveryTurn = 15;
-        public const int FirstAssemblyOrderTurn = 18;
+        public const int ChainCompositeSupply = 262;
+        public const int CompositePerModule = 35;
+        public const int CeramicPerModule = 13;
+        public const int IndependentCarbonSupply = 14;
+        public const int ChainAlloySupply = 160;
+        public const int AssemblyStorage = 728;
+        public const int IndependentOreSupply = 28;
+        public const int FirstDeliveryTurn = 18;
+        public const int FirstAssemblyOrderTurn = 21;
         public const int AssemblyCycleTurns = 2;
         public const int RepeatOrderBatch = 2;
-        public const int BatchesBeforeShortage = 7;
+        public const int BatchesBeforeShortage = 6;
 
-        // Ожидаемые заявки и результаты по складу на пять товаров.
-        public const int AssemblyItemLimit = 100;
-        public const int AssemblyTarget = 50;
-        public const int AssemblyMinimum = 40;
-        public const int AlloyPerModule = 20;
-        public const int RepeatCeramicDemand = 20;
-        public const int LastCeramicDelivery = 30;
-        public const int ExpectedSilicatesPerBatch = 30;
-        public const int ExpectedArmorCount = 160;
+        // Ожидаемые заявки и результаты по складу на семь товаров.
+        public const int AssemblyItemLimit = 104;
+        public const int AssemblyTarget = 52;
+        public const int AssemblyMinimum = 42;
+        public const int AlloyPerModule = 18;
+        public const int RepeatCeramicDemand = 26;
+        public const int LastCeramicDelivery = 22;
+        public const int ExpectedSilicatesPerBatch = 22;
+        public const int ExpectedArmorCount = 175;
 
         // Купленная и проданная партии керамики на станции без производства.
         public const int ResalePurchase = 100;
