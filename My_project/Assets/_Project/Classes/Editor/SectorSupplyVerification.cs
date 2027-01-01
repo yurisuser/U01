@@ -37,7 +37,7 @@ namespace _Project.Scripts.Editor
                 throw new ArgumentException("Для проверки снабжения нужна квота заводов из Jobs");
             CatalogPreloader.PreloadAll(forceReload: true);
             StarNameCatalog.Initialize();
-            var galaxy = GalaxyCreator.Create();
+            var galaxy = GalaxyCreator.CreateWithSectorReplacement();
             // Оставляем внутренние переходы и реальные координаты. Исходные станции только читаем.
             var indices = Enumerable.Range(0, galaxy.Length).Where(i => galaxy[i].OwnerFrac?.Id == FreeholdsId).ToArray();
             Check(indices.Length == FreeholdsSystems, "Состав сектора для проверки поставок");

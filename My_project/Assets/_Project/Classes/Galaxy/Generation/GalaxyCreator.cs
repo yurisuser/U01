@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using _Project.Scripts.Const;
 using _Project.Scripts.Core;
 using _Project.Scripts.Galaxy.Data;
@@ -15,10 +16,33 @@ namespace _Project.Scripts.Galaxy.Generation
         private static float _lastRawX;
         private static float _lastRawY;
 
-        public static StarSys[] Create()
+        public static StarSys[] Create() => Create(CreateMap);
+
+        internal static StarSys[] Create(Func<StarSys[]> createMap)
+        {
+            string reason = null;
+            for (int attempt = 0; attempt < SettlementRules.MapAttempts; attempt++)
+            {
+                var map = createMap();
+                if (SettlementPlanner.TryPopulate(map, out var authored, out reason))
+                    return Complete(map, authored);
+            }
+            throw new InvalidOperationException(
+                $"Не удалось заселить галактику за {SettlementRules.MapAttempts} попыток. {reason}");
+        }
+
+        // Проверки экономики и снабжения сравнивают результаты на одной ручной сети Фрихолда.
+        internal static StarSys[] CreateWithSectorReplacement()
+        {
+            var (map, authored) = SectorReplacement.Apply(CreateMap());
+            return Complete(map, authored);
+        }
+
+        // На этой границе все звёзды и переходы уже существуют, владения ещё не назначены.
+        internal static StarSys[] CreateMap()
         {
             var galaxy = CreateSpiralGalaxy(GalaxyConstants.StarCount, GalaxyConstants.GalaxyStarLayer); // Создаем заготовку спиральной галактики
-            StarNameCatalog.PrepareStarNames(galaxy.Length);
+            StarNameCatalog.PrepareStarNames(galaxy);
             StarNameCatalog.ResetDynamicValues();
 
             for (int i = 0; i < galaxy.Length; i++) // Обрабатываем каждую систему по порядку
@@ -85,10 +109,11 @@ namespace _Project.Scripts.Galaxy.Generation
 
             // Генерация созвездий и гиперпереходов после создания всех систем.
             ConstellationCreator.Generate(galaxy);
+            return galaxy;
+        }
 
-            // Сначала обычная галактика, затем ручные территории. В индекс попадает только итоговая карта.
-            var (finalMap, authored) = SectorReplacement.Apply(galaxy);
-            galaxy = finalMap;
+        private static StarSys[] Complete(StarSys[] galaxy, ISet<int> authored)
+        {
             FractionsSpawner.SpawnAll(galaxy, authored);
             ResourceDepositsCreator.AssignDeposits(galaxy, authored);
             StationSectorSeeder.SpawnFactionStations(galaxy, authored);

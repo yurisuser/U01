@@ -390,7 +390,10 @@ namespace _Project.Scripts.Core
 
         private PlanetSys Planets(PlanetSys sys)
         {
-            sys.MotherStar = Sun(sys.MotherStar);
+            // В старых файлах за UID шла полная копия звезды. Читаем её до конца, имя игнорируем.
+            sys.MotherStarUid = _version < ThinkerConsts.MotherStarUidFormat
+                ? Sun(default).Uid
+                : Id(sys.MotherStarUid);
             sys.OrbitIndex = I(sys.OrbitIndex);
             sys.OrbitPosition = F(sys.OrbitPosition);
             var p = sys.Planet;

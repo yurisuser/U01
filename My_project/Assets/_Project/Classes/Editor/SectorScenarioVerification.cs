@@ -37,16 +37,22 @@ namespace _Project.Scripts.Editor
 
             var territory = Enumerable.Range(0, galaxy.Length).Where(i => galaxy[i].OwnerFrac?.Id == FreeholdsId).ToArray();
             Check(territory.Length == FreeholdsSystems, "Состав Фрихолда зависит от случайной карты");
+            Check(territory.All(i => routes[i].Length <= GalaxyConstants.MaxConstellationLinks),
+                "Лишние переходы во Фрихолде");
+            VerifyTerritory(galaxy, routes, territory, AuxiliaryYardDistance + 1);
+        }
+
+        internal static void VerifyTerritory(StarSys[] galaxy, int[][] routes, int[] territory, int minimumYardDepth)
+        {
             int capital = territory.Single(i => galaxy[i].isHome);
             var border = territory.Where(i => routes[i].Any(j => !territory.Contains(j))).ToArray();
-            Check(border.Length > 0, "Нет выхода из Фрихолда");
+            Check(border.Length > 0, $"Нет выхода с территории {galaxy[capital].Name}");
             // Внутренние поставки не должны требовать вылета на чужую территорию.
             var local = routes.Select(row => row.Where(territory.Contains).ToArray()).ToArray();
             var distances = territory.ToDictionary(i => i, i => GalaxyEconomyVerification.Distances(local, new[] { i }));
             var depth = GalaxyEconomyVerification.Distances(local, border);
             Check(territory.All(i => distances[capital][i] < int.MaxValue &&
-                routes[i].Length == galaxy[i].links.Length && routes[i].Length <= GalaxyConstants.MaxConstellationLinks),
-                "Недоступная система или лишние переходы во Фрихолде");
+                routes[i].Length == galaxy[i].links.Length), $"Разрыв сети у {galaxy[capital].Name}");
 
             var sites = territory.SelectMany(i => galaxy[i].Stations.Select(station => (i, station))).ToArray();
             var factories = sites.Where(s => s.station.TypeKey == "station_factory").ToArray();
@@ -71,7 +77,7 @@ namespace _Project.Scripts.Editor
                     Check(station.Modules.Any(m => m.Type == EStationModuleType.Equipment) &&
                         factories.Any(f => distances[i][f.i] == 1), $"У верфи {galaxy[i].Name} нет дока или соседнего завода");
                     if (i != capital)
-                        Check(distances[capital][i] == AuxiliaryYardDistance && depth[i] > AuxiliaryYardDistance,
+                        Check(distances[capital][i] == AuxiliaryYardDistance && depth[i] >= minimumYardDepth,
                             $"Нарушена глубина размещения верфи {galaxy[i].Name}");
                 }
             }
@@ -94,16 +100,17 @@ namespace _Project.Scripts.Editor
             var consumers = lines.Select(x => x.i).Concat(yards).Concat(docks.Select(d => d.i)).Distinct();
             int farthest = consumers.Max(i => sources.Values.Max(group => group.Min(j => distances[i][j])));
             Check(farthest <= IndustryTradeConstants.MaxSupplyRadius, "До нужного поставщика требуется перевалка");
-            Debug.Log($"SECTOR_FREEHOLDS systems={territory.Length} entries={border.Length} depths={string.Join(",", yards.Select(i => depth[i]))} " +
+            string label = galaxy[capital].OwnerFrac.Id == FreeholdsId ? "SECTOR_FREEHOLDS" : "SECTOR_INDUSTRY";
+            Debug.Log($"{label} systems={territory.Length} entries={border.Length} depths={string.Join(",", yards.Select(i => depth[i]))} " +
                 $"factories={factories.Length} lines={plants.Length} mines={mines.Length} families={sources.Count} farthest={farthest}");
         }
 
         // Все шахты работают полный период. Сначала учитываем их измеренный расход и заказ на корабли,
         // затем проверяем, возможен ли выпуск всего резерва без дефицита на предыдущих ступенях.
         public static void VerifyProductionReserve(StarSys[] galaxy, Dictionary<ItemKey, long> raw,
-            Dictionary<ItemKey, long> mineInputs)
+            Dictionary<ItemKey, long> mineInputs, int ownerId = FreeholdsId)
         {
-            var stations = galaxy.Where(s => s.OwnerFrac?.Id == FreeholdsId).SelectMany(s => s.Stations).ToArray();
+            var stations = galaxy.Where(s => s.OwnerFrac?.Id == ownerId).SelectMany(s => s.Stations).ToArray();
             var installed = stations.SelectMany(s => s.Modules)
                 .Select(m => m.Data).OfType<IndustryModuleData>().Where(line => !line.MiningCategory.HasValue)
                 .GroupBy(line => CATALOG.ProductionByRecipeId[line.RecipeId].BaseRecipeId)

@@ -2,7 +2,7 @@
 {
     public struct PlanetSys
     {
-        public Star MotherStar; // Материнская звезда
+        public Core.UID MotherStarUid; // Имя и параметры берём у звезды в том же снимке.
         public int OrbitIndex;    // Номер орбиты вокруг звезды
         public Planet Planet;
         public float OrbitPosition; //Угловая позиция на орбите

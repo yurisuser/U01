@@ -27,6 +27,7 @@ namespace _Project.Scripts.Editor
             CatalogPreloader.PreloadAll(forceReload: true);
             StarNameCatalog.Initialize();
             var galaxy = GalaxyCreator.Create();
+            SettlementVerification.VerifyStart(galaxy);
             VerifyPlanetOrbits(galaxy);
             VerifySatelliteOrbits(galaxy);
             FleetSetup.Populate(galaxy);

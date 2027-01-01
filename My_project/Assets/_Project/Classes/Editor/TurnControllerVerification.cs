@@ -56,12 +56,42 @@ namespace _Project.Scripts.Editor
             VerifyLegacySave("StationV4.bytes", playerStation: true);
             VerifyLegacySave("StationV5.bytes", playerStation: true, docked: true);
             VerifyLegacySave("StationV6.bytes", playerStation: true, docked: true);
+            VerifyMotherStar();
             VerifyLegacyPurchase();
             VerifyPlayerTransit();
             VerifyOrders(1);
             VerifyOrders(2);
             ThinkerVerification.Run();
             Debug.Log("TURN_VERIFICATION_PASS");
+        }
+
+        // В файле версии 18 копия на орбите сохранила старое имя SAO-7777 в обоих снимках.
+        private static void VerifyMotherStar()
+        {
+            using var old = File.OpenRead(Path.Combine(Application.dataPath, VerificationConsts.SaveFixtures, "MotherStarV18.bytes"));
+            var save = Read(old);
+            using var current = new MemoryStream();
+            save.Write(current);
+            Check(current.Length < old.Length, "В архиве осталась полная копия материнской звезды");
+            current.Position = 0;
+            Read(current);
+
+            static TurnSave Read(Stream stream)
+            {
+                var result = TurnSave.Read(stream);
+                Check(stream.Position == stream.Length, "Нарушена граница записи планетной системы");
+                Verify(result.Current.Systems[0], "First");
+                Verify(result.Next.Systems[0], "Second");
+                return result;
+            }
+
+            static void Verify(StarSys system, string name)
+            {
+                var body = system.PlanetSysArr[0];
+                Check(body.MotherStarUid.Equals(system.Star.Uid) && system.Star.Name == name &&
+                    body.OrbitIndex == 3 && body.Planet.Name == "First b" && body.Moons[0].Name == "First b 1",
+                    $"Неверная связь планеты со звездой {name}");
+            }
         }
 
         private static void VerifyBoundary()

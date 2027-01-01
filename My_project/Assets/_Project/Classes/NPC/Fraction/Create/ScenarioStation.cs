@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using _Project.DataAccess;
 using _Project.Scripts.Const;
 using _Project.Scripts.Galaxy.Config;
@@ -19,23 +20,29 @@ namespace _Project.Scripts.NPC.Fraction.Create
         public int orbit;
         public int[] recipes;
 
-        public static Station[] CreateAll(ScenarioStation[] stations, Fraction owner, in StarSys system)
+        public static Station[] CreateAll(ScenarioStation[] stations, Fraction owner, in StarSys system,
+            bool establishControl = false)
         {
             if (stations == null || stations.Length == 0) return Array.Empty<Station>();
             var occupied = new HashSet<int>(system.PlanetOrbits ?? Array.Empty<int>());
             var result = new Station[stations.Length];
+            // В первую очередь выбираем обычную станцию, затем верфь или док, затем наименьший завод.
+            int admin = -1;
+            if (establishControl)
+                admin = Enumerable.Range(0, stations.Length).OrderBy(i => stations[i].type != "Default")
+                    .ThenBy(i => stations[i].recipes?.Length ?? 0).First();
             for (int i = 0; i < stations.Length; i++)
             {
                 var station = stations[i];
                 if (station.orbit < StationConsts.MinimumOrbit || station.orbit > StarSysemConstants.OrbitSlots ||
                     !occupied.Add(station.orbit))
                     throw new InvalidDataException($"{system.Name}: орбита {station.orbit} занята или недоступна для {station.type}");
-                result[i] = station.Create(owner, system.Name);
+                result[i] = station.Create(owner, system.Name, i == admin);
             }
             return result;
         }
 
-        private Station Create(Fraction owner, string system)
+        private Station Create(Fraction owner, string system, bool administration)
         {
             var def = new StationTypeDef { PrefabKey = "station_test", BaseHull = StationConsts.BaseHull };
             var modules = new List<StationModule>
@@ -76,6 +83,7 @@ namespace _Project.Scripts.NPC.Fraction.Create
                 if (type != "Default") modules.Add(StationFactory.Module(EStationModuleType.Equipment));
             }
 
+            if (administration) modules.Add(StationFactory.Module(EStationModuleType.Administration));
             StationFactory.AddReactors(modules);
             var position = Vector3.right * OrbitMath.PlanetOrbitIndexToUnits(orbit);
             var result = StationCreator.Create(def, owner, position, modules.ToArray());

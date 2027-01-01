@@ -310,8 +310,11 @@ namespace _Project.Scripts.UI
 
             if (_upStringObjectNameLabel != null)
             {
-                var starName = string.IsNullOrWhiteSpace(system.Star.Name) ? "Unknown star" : system.Star.Name;
-                _upStringObjectNameLabel.text = starName;
+                // Система уже найдена при выборе планеты. Показываем имя только её материнской звезды.
+                var star = system.Star;
+                bool matches = star.Uid.Type == EEntityType.Star && star.Uid.Id > 0 &&
+                    star.Uid.Equals(planetSys.MotherStarUid);
+                _upStringObjectNameLabel.text = matches && !string.IsNullOrWhiteSpace(star.Name) ? star.Name : "Unknown star";
             }
 
             if (_paramLabel == null || _valueLabel == null)

@@ -66,7 +66,8 @@ namespace _Project.Scripts.Galaxy.Generation
         {
             for (int i = 0; i < galaxy.Length; i++)
             {
-                if (authored?.Contains(galaxy[i].ConstellationId) == true) continue; // В ручной системе пустое тело тоже задано явно.
+                // Защищаем только фактически заселённые системы, в том числе за границей родного сектора.
+                if (galaxy[i].OwnerFrac is { } owner && authored?.Contains(owner.HomeSector) == true) continue;
                 var starSys = galaxy[i];
                 MakeStarSys(ref starSys);
                 galaxy[i] = starSys;

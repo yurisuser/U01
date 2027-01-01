@@ -8,6 +8,8 @@ namespace _Project.Scripts.Const
         public const int ShortRunTurns = 20;
         public const int ExtendedRunTurns = 100;
         public const int EconomySamples = 3; // Независимые генерации при проверке географии сырья.
+        public const int SettlementOwners = 10;
+        public const int SettlementSeed = 27010101; // Первая карта исходной серии, только для проверки.
         // Первая ручная территория. Условия её проверки не участвуют в создании карты.
         public const int FreeholdsId = 8;
         public const int FreeholdsSystems = 15;

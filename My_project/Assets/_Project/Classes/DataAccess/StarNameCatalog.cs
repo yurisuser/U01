@@ -1,7 +1,10 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Linq;
 using _Project.DataAccess;
+using _Project.Scripts.Const;
+using _Project.Scripts.Galaxy.Data;
 
 /// <summary>Генерация имён звёзд/планет/лун на основе каталога префиксов.</summary>
 public static class StarNameCatalog
@@ -11,7 +14,6 @@ public static class StarNameCatalog
     private static string[] _starNames = Array.Empty<string>();
     private static IReadOnlyList<string> _starPrefixes = Array.Empty<string>();
     private static bool _isInitialized;
-    private static bool _starNamesPrepared;
     public static IReadOnlyList<string> StarNames => _starNames;
 
     public static bool IsInitialized => _isInitialized;
@@ -28,7 +30,7 @@ public static class StarNameCatalog
             throw new InvalidOperationException("CATALOG must be loaded before StarNameCatalog.Initialize.");
         }
         _isInitialized = true;
-        _starNamesPrepared = false;
+        _starNames = Array.Empty<string>();
     }
 
     public static bool TryGet(int id, out string value)
@@ -44,8 +46,7 @@ public static class StarNameCatalog
 
         EnsureInitialized();
 
-        if (!_starNamesPrepared || id >= _starNames.Length)
-            PrepareStarNames(id + 1);
+        EnsurePrefixes(id + 1);
 
         if (id >= 0 && id < _starNames.Length)
         {
@@ -77,8 +78,7 @@ public static class StarNameCatalog
         if (index < 0)
             throw new ArgumentOutOfRangeException(nameof(index));
 
-        if (!_starNamesPrepared || index >= _starNames.Length)
-            PrepareStarNames(index + 1);
+        EnsurePrefixes(index + 1);
 
         var root = _starNames[index];
         return ComposeStarName(root, oldX, oldY);
@@ -92,8 +92,7 @@ public static class StarNameCatalog
             return false;
         }
 
-        if (!_starNamesPrepared || index >= _starNames.Length)
-            PrepareStarNames(index + 1);
+        EnsurePrefixes(index + 1);
 
         value = ComposeStarName(_starNames[index], oldX, oldY);
         return true;
@@ -116,29 +115,54 @@ public static class StarNameCatalog
         ResetDynamicValuesCore();
     }
 
-    public static void PrepareStarNames(int requiredCount)
+    // Учитываем готовые имена даже на тех звёздах, которые сценарий заселит позже.
+    internal static void PrepareStarNames(StarSys[] map)
     {
         EnsureInitialized();
-
-        if (requiredCount <= 0)
+        _starNames = Array.Empty<string>();
+        EnsurePrefixes(map.Length);
+        var used = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { NameKey(GalaxyConstants.CentralBlackHoleName) };
+        foreach (var zone in CATALOG.ConstellationNames) used.Add(NameKey(zone.Text));
+        foreach (var owner in CATALOG.FractionsById.Values)
         {
-            _starNames = Array.Empty<string>();
-            _starNamesPrepared = true;
-            return;
+            used.Add(NameKey(owner.Name));
+            foreach (var name in owner.StarNames.Concat(owner.PlanetNames).Concat(owner.MoonNames))
+                used.Add(NameKey(name));
         }
 
-        if (_starPrefixes == null || _starPrefixes.Count == 0)
-            throw new InvalidOperationException("Не найдены префиксы имён звёзд.");
-
-        _starNames = new string[requiredCount];
-        int baseCount = _starPrefixes.Count;
-        for (int i = 0; i < requiredCount; i++)
+        // Индекс 0 занимает чёрная дыра. При совпадении меняем только префикс, сохраняя координаты.
+        for (int i = 1; i < map.Length; i++)
         {
-            var value = _starPrefixes[i % baseCount];
-            _starNames[i] = string.IsNullOrWhiteSpace(value) ? "STAR" : value.Trim();
+            string root = _starNames[i];
+            int attempt = 0;
+            while (!used.Add(NameKey(ComposeStarName(_starNames[i], map[i].OldX, map[i].OldY))))
+            {
+                attempt++;
+                // Даже если все префиксы с этими координатами заняты, звезда получит своё имя.
+                _starNames[i] = attempt < _starPrefixes.Count
+                    ? Prefix(i + attempt)
+                    : root + "-" + (attempt - _starPrefixes.Count + 1).ToString(CultureInfo.InvariantCulture);
+            }
         }
+    }
 
-        _starNamesPrepared = true;
+    // Слитное и раздельное написание одного имени считаем совпадением.
+    internal static string NameKey(string name) =>
+        string.Concat(name.Where(c => !char.IsWhiteSpace(c))).Normalize();
+
+    private static string Prefix(int index)
+    {
+        var value = _starPrefixes[index % _starPrefixes.Count];
+        return string.IsNullOrWhiteSpace(value) ? "STAR" : value.Trim();
+    }
+
+    // Дополнительный запрос по индексу не должен сбрасывать выбор, сделанный для карты.
+    private static void EnsurePrefixes(int requiredCount)
+    {
+        int first = _starNames.Length;
+        if (requiredCount <= first) return;
+        Array.Resize(ref _starNames, requiredCount);
+        for (int i = first; i < requiredCount; i++) _starNames[i] = Prefix(i);
     }
 
     public static string ComposePlanetName(string starName, int planetIndex)

@@ -134,6 +134,7 @@ namespace _Project.Scripts.Editor
                 switch (_stage)
                 {
                     case 0 when scene == "GalaxyMap" && state.AtBoundary:
+                        SettlementVerification.VerifyStart(state.Galaxy);
                         _expected = state.CurrentTurnNumber + 1;
                         state.SetRequestedRunMode(ERunMode.Step);
                         _stage++;

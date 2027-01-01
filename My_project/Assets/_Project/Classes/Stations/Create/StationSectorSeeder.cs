@@ -57,7 +57,7 @@ namespace _Project.Scripts.Stations
                 if (sys.OwnerFrac == null || sys.OwnerFrac.Id <= 0)
                     continue;
 
-                if (authored?.Contains(sys.ConstellationId) == true) continue; // Включая залежи без действующих шахт.
+                if (authored?.Contains(sys.OwnerFrac.HomeSector) == true) continue; // Включая залежи без действующих шахт.
 
                 foreach (var group in CollectMiningSources(sys).GroupBy(s => (s.PlanetIndex, s.MoonIndex)))
                     PlaceMine(ref sys, group.ToArray());
@@ -293,7 +293,7 @@ namespace _Project.Scripts.Stations
             };
         }
 
-        private static Recipe FindExtractionRecipe(int resourceId)
+        internal static Recipe FindExtractionRecipe(int resourceId)
         {
             if (resourceId <= 0 || CATALOG.Recipes == null)
                 return null;

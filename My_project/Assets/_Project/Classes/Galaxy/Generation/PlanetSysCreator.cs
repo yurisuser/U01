@@ -45,7 +45,7 @@ namespace _Project.Scripts.Galaxy.Generation
             // 5) Собираем PlanetSys
             return new PlanetSys
             {
-                MotherStar  = star,
+                MotherStarUid = star.Uid,
                 OrbitIndex  = planetOrbitIndex,
                 Planet      = planet,
                 OrbitPosition = angle, // радианы — единый формат; если нужен градус, переведи при отрисовке

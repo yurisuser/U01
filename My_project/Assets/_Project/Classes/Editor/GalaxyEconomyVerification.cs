@@ -23,10 +23,12 @@ namespace _Project.Scripts.Editor
         {
             CatalogPreloader.PreloadAll(forceReload: true);
             StarNameCatalog.Initialize();
+            GalaxyNameVerification.VerifyCatalogs();
             StationVerification.VerifyIndustry();
             for (int sample = 1; sample <= VerificationConsts.EconomySamples; sample++)
             {
-                var galaxy = GalaxyCreator.Create();
+                var galaxy = GalaxyCreator.CreateWithSectorReplacement();
+                GalaxyNameVerification.VerifyMap(galaxy);
                 if (galaxy.Length == 0) throw new InvalidOperationException("Пустая галактика");
                 ReportDeposits(galaxy, sample);
                 var stations = galaxy.SelectMany(s => s.Stations ?? Array.Empty<Station>()).ToArray();
@@ -188,7 +190,7 @@ namespace _Project.Scripts.Editor
         }
 
         // Измеряем действующие и возможные назначения одной и той же линией с пустым складом.
-        private static int MeasureMine(in StarSys system, int? planet, int? moon, Recipe recipe, int deposit,
+        internal static int MeasureMine(in StarSys system, int? planet, int? moon, Recipe recipe, int deposit,
             out float availability, Dictionary<ItemKey, long> used = null)
         {
             int turns = StationVerificationConsts.IndustrySampleTurns;
@@ -333,7 +335,7 @@ namespace _Project.Scripts.Editor
         }
 
         // Для входа и выхода нужны обе точки перехода, как при расчёте рейса.
-        private static IEnumerable<int> Neighbours(StarSys[] galaxy, int current)
+        internal static IEnumerable<int> Neighbours(StarSys[] galaxy, int current)
         {
             foreach (int next in galaxy[current].links ?? Array.Empty<int>())
                 if ((uint)next < galaxy.Length && JumpPoint.TryCreate(galaxy, current, next, out _) &&
