@@ -77,9 +77,11 @@ namespace _Project.Scripts.Thinker
         internal static void ConfigureGoods(in Station station)
         {
             var previous = station.Storage.Configure(station.Modules);
-            if (previous.Count == 0) return;
             var market = station.Module<TradeModuleState>();
             if (market == null) return;
+            // Назначенный ресурс может уже продаваться как товар для перепродажи.
+            foreach (var key in station.Storage.AssignedGoods)
+                if (market.OrdersSell.ContainsKey(key) && IsProductionInput(station, key)) market.OrdersSell.Remove(key);
             foreach (var key in previous)
             {
                 if (station.Storage.Shares.ContainsKey(key)) continue;
@@ -103,7 +105,7 @@ namespace _Project.Scripts.Thinker
             foreach (var station in system.Stations) Refresh(station);
         }
 
-        // Настройка игрока сдвигает обе границы для одного товара.
+        // Настройка игрока сдвигает цель и порог закупки одного товара.
         public static bool TrySetStockTargetPercent(in Station station, ItemKey key, int percent)
         {
             if (station.Owner?.FractionType != EFractionTypes.Player || key.IsEmpty ||
@@ -125,42 +127,42 @@ namespace _Project.Scripts.Thinker
             return true;
         }
 
-        // Сколько не хватает до цели и до остановки отправок. Прогноз живёт только во время выдачи поручений.
-        internal static Dictionary<ItemKey, (int Amount, int UntilLower)> SupplyNeeds(in Station station, TradeModuleState market)
+        // Публичный спрос основан на свободном месте. Прогноз своих доставок составляет SupplyPlanner.
+        internal static Dictionary<ItemKey, (int Amount, int UntilLower, int Space)> SupplyNeeds(in Station station, TradeModuleState market)
         {
-            Dictionary<ItemKey, (int Amount, int UntilLower)> need = null;
-            if (market != null)
+            if (market == null) return null; // Возврат сырья не требует поручения на закупку.
+            Dictionary<ItemKey, (int Amount, int UntilLower, int Space)> need = null;
+            var storage = station.Storage;
+            bool npc = station.Owner?.FractionType != EFractionTypes.Player;
+            var trade = station.Module<TradeModuleData>();
+            foreach (var (key, bid) in market.OrdersBuy)
             {
-                var trade = station.Module<TradeModuleData>();
-                foreach (var pair in market.OrdersBuy)
+                if (bid.Amount <= 0) continue;
+                if (npc)
                 {
-                    int amount = pair.Value.Amount;
-                    if (amount <= 0) continue;
-                    // При перепродаже действует только объём заявки. У производственного входа есть ещё нижняя граница.
-                    int untilLower = RecipeUse(station, pair.Key).Consumed
-                        ? Decide(station.Storage, trade, pair.Key, true).UntilLower : amount;
-                    if (untilLower > 0) (need ??= new()).Add(pair.Key, (amount, untilLower));
+                    int target = (int)((long)storage.Limit(key) * IndustryTradeConstants.NpcPurchasePercent /
+                        IndustryTradeConstants.FullPercent);
+                    int amount = Math.Min(bid.Amount, Math.Min(target - storage.GetAmount(key), storage.FreeFor(key)));
+                    if (amount > 0) (need ??= new()).Add(key, (amount, amount, amount));
+                    continue;
                 }
-            }
-            else
-            {
-                // Без рынка можно вернуть на склад сырьё из трюма.
-                foreach (var key in station.Storage.AssignedGoods)
-                {
-                    if (!RecipeUse(station, key).Consumed) continue;
-                    var decision = Decide(station.Storage, null, key, true);
-                    if (decision.Buy > 0) (need ??= new()).Add(key, (decision.Buy, decision.UntilLower));
-                }
+                bool input = IsProductionInput(station, key);
+                int untilLower = input ? Decide(storage, trade, key, true, false).UntilLower : bid.Amount;
+                int space = input ? storage.FreeFor(key) : int.MaxValue;
+                if (untilLower > 0 && space > 0) (need ??= new()).Add(key, (bid.Amount, untilLower, space));
             }
             return need;
         }
 
+        // Роль товара определяется назначенными линиями, независимо от запаса и наличия заявки.
+        internal static bool IsProductionInput(in Station station, ItemKey key) => RecipeUse(station, key).Consumed;
+
         // Проверка при сделке только читает текущие данные, без публикации новых заявок.
         internal static int AvailableForSale(in Station station, ItemKey key) =>
-            Decide(station.Storage, station.Module<TradeModuleData>(), key, RecipeUse(station, key).Consumed).Sell;
+            IsProductionInput(station, key) ? 0 : station.Storage.GetAmount(key);
 
-        // Сырьё и промежуточный продукт подчиняются одному правилу, пока есть потребляющая линия.
-        private static (int Buy, int Sell, int UntilLower) Decide(StationStorage storage, TradeModuleData trade, ItemKey key, bool consumed)
+        // Вход производства разрешено только закупать, в том числе при ручной настройке перепродажи.
+        private static (int Buy, int Sell, int UntilLower) Decide(StationStorage storage, TradeModuleData trade, ItemKey key, bool consumed, bool npc)
         {
             int stock = storage.GetAmount(key);
             if (!consumed)
@@ -170,13 +172,18 @@ namespace _Project.Scripts.Thinker
                 return (buy, stock, buy);
             }
 
+            if (npc)
+            {
+                int free = storage.FreeFor(key);
+                return (free, 0, free);
+            }
+
             int percent = IndustryTradeConstants.StockBasePercent;
             if (trade?.StockTargetPercent != null && trade.StockTargetPercent.TryGetValue(key, out int configured))
                 percent = configured;
             int limit = storage.Limit(key);
             long scaled = (long)stock * IndustryTradeConstants.FullPercent;
             int lower = Math.Max(0, percent - IndustryTradeConstants.StockTolerancePercent);
-            int upper = Math.Min(IndustryTradeConstants.FullPercent, percent + IndustryTradeConstants.StockTolerancePercent);
             // Границы сравниваем до округления. Целую единицу на границе оставляем производству.
             int target = (int)Math.Ceiling((double)limit * percent / IndustryTradeConstants.FullPercent);
             if (scaled < (long)limit * lower)
@@ -185,8 +192,6 @@ namespace _Project.Scripts.Thinker
                 int threshold = (int)Math.Ceiling((double)limit * lower / IndustryTradeConstants.FullPercent);
                 return (Math.Min(target - stock, storage.FreeFor(key)), 0, threshold - stock);
             }
-            if (scaled > (long)limit * upper)
-                return (0, stock - target, 0);
             return (0, 0, 0);
         }
 
@@ -224,7 +229,7 @@ namespace _Project.Scripts.Thinker
             {
                 var use = RecipeUse(station, key);
                 if (!use.Consumed && !use.Produced && !trade.Settings.Includes(key)) continue;
-                var amounts = Decide(station.Storage, trade, key, use.Consumed);
+                var amounts = Decide(station.Storage, trade, key, use.Consumed, station.Owner?.FractionType != EFractionTypes.Player);
                 // Предыдущая заявка не задаёт цену следующей. При нулевом объёме снимаем её.
                 int sellPrice = amounts.Sell > 0 ? SalePrice(trade, key) : 0;
                 if (sellPrice > 0)

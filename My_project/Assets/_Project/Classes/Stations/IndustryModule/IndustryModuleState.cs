@@ -11,6 +11,7 @@ namespace _Project.Scripts.Stations
         public int ResourceId; // ресурс линии
         public int DepositId; // месторождение линии
         public int LastProductionTurn; // последний ход, учтённый производством
+        public int BlockedTurns; // Сколько ходов подряд выпуску не хватает места.
         public int ProductionProgressTurns; // накопленный прогресс текущего цикла в ходах
     }
 }

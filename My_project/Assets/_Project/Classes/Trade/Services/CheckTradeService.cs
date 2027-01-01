@@ -22,7 +22,8 @@ namespace _Project.Trade
                 var market = StationTradePlanner.MarketFor(seller, offer.Buyer.Owner);
                 if (market == null) return TradeResult.Fail(ETradeFailReason.AccessDenied);
                 if (!market.OrdersSell.TryGetValue(offer.Key, out var sale) ||
-                    sale.Amount < offer.Amount || sale.Price != offer.UnitPrice)
+                    sale.Amount < offer.Amount || sale.Price != offer.UnitPrice ||
+                    StationTradePlanner.IsProductionInput(seller, offer.Key))
                     return TradeResult.Fail(ETradeFailReason.OrderMissing);
             }
             if (offer.Buyer is Station buyer)

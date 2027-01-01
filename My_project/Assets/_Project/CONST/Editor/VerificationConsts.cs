@@ -16,10 +16,10 @@ namespace _Project.Scripts.Const
         public const int FreeholdsFactories = 12;
         public const int FreeholdsFactoryLines = 146;
         public const int FreeholdsMineLines = 106;
-        // Шахты расходуют текстиль, но на старте уже имеют запас на первый период.
+        // Шахты с запасом текстиля на первый период принимают дополнительные поставки до лимита.
         public static readonly (string Item, int Demand, int Consumers, int Buyers)[] FreeholdsFactoryInputs =
         {
-            ("textiles", 26_426, 16, 4),
+            ("textiles", 26_426, 16, 16),
             ("hydrocarbons", 9_867, 4, 4),
             ("polymers", 9_992, 5, 5),
             ("insulating_films", 16_961, 8, 8),

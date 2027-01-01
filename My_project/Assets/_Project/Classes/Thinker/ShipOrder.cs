@@ -13,6 +13,8 @@ namespace _Project.Scripts.Thinker
         public Vector3 Point;
         public ItemKey Goods;
         public int Amount;
+        // Только для поручения материнской станции. Обычная торговля начинается с покупки.
+        internal bool LoadFromHome;
         public bool IsRoute => Type == EOrderType.Deliver || Type == EOrderType.Trade;
 
         public static ShipOrder Move(Vector3 point) => new() { Type = EOrderType.Move, Point = point };

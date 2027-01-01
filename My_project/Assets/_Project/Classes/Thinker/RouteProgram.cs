@@ -30,16 +30,16 @@ namespace _Project.Scripts.Thinker
         };
 
         // Имя этапа в сохранении не зависит от индекса развёрнутой инструкции.
-        internal static string Name(int step, EOrderType type)
+        internal static string Name(int step, in ShipOrder order)
         {
-            var operation = At(step, type);
+            var operation = At(step, order);
             return (Returning(step) ? "receiver." : "seller.") + operation;
         }
 
-        internal static int Resolve(string name, EOrderType type)
+        internal static int Resolve(string name, in ShipOrder order)
         {
             for (int step = 0; step < Delivery.Length; step++)
-                if (Name(step, type) == name) return step;
+                if (Name(step, order) == name) return step;
             throw new System.IO.InvalidDataException($"Неизвестный шаг рейса {name}");
         }
 
@@ -69,11 +69,13 @@ namespace _Project.Scripts.Thinker
         }
 
         // Обе ветви пользуются одним маршрутом. У покупателя свободный торговец проводит сделку.
-        internal static ECommandType At(int step, EOrderType type)
+        internal static ECommandType At(int step, in ShipOrder order)
         {
             if (step == Delivery.Length) return ECommandType.None;
             var operation = Delivery[step].Operation;
-            return type == EOrderType.Trade && operation == ECommandType.Unload ? ECommandType.Sell : operation;
+            if (order.Type != EOrderType.Trade) return operation;
+            if (operation == ECommandType.Buy && order.LoadFromHome) return ECommandType.Load;
+            return operation == ECommandType.Unload ? ECommandType.Sell : operation;
         }
         internal static bool Returning(int step) => step >= ReturnStart;
 
@@ -81,13 +83,13 @@ namespace _Project.Scripts.Thinker
         internal static void ContinueAfterDock(ref TaskFrame task)
         {
             if (!task.Order.IsRoute || task.Command.Status != ECommandStatus.Success ||
-                At(task.Step, task.Order.Type) != ECommandType.Dock) return;
+                At(task.Step, task.Order) != ECommandType.Dock) return;
             int next = task.Step + 1;
             if (next >= Delivery.Length || !Delivery[next].Immediate) return;
             task.Step = next;
             task.Command = new ShipCommand
             {
-                Type = At(next, task.Order.Type), Target = task.Command.Target, Status = ECommandStatus.Running
+                Type = At(next, task.Order), Target = task.Command.Target, Status = ECommandStatus.Running
             };
         }
     }

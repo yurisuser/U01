@@ -23,7 +23,7 @@ namespace _Project.Scripts.Thinker
                     return false;
                 case EOrderType.Deliver:
                 case EOrderType.Trade:
-                    return order.TargetId >= 0 && order.DestinationId > 0 && !order.Goods.IsEmpty && order.Amount > 0;
+                    return !order.LoadFromHome && order.TargetId >= 0 && order.DestinationId > 0 && !order.Goods.IsEmpty && order.Amount > 0;
                 case EOrderType.Jump:
                     return order.TargetSystem >= 0;
                 case EOrderType.Hold:
@@ -219,7 +219,7 @@ namespace _Project.Scripts.Thinker
                 // Перелёт между системами не завершает ветку прибытия к станции.
                 if (command.Type == ECommandType.Jump) return false;
                 task.Step++;
-                if (RouteProgram.At(task.Step, task.Order.Type) != ECommandType.None) return false;
+                if (RouteProgram.At(task.Step, task.Order) != ECommandType.None) return false;
             }
             work.Pop();
             work.CompletedOn = turn;
@@ -350,8 +350,8 @@ namespace _Project.Scripts.Thinker
                 }
 
                 var station = location.station;
-                var operation = delivery ? RouteProgram.At(task.Step, order.Type) : ECommandType.Dock;
-                if (operation == ECommandType.Buy || operation == ECommandType.Unload || operation == ECommandType.Sell)
+                var operation = delivery ? RouteProgram.At(task.Step, order) : ECommandType.Dock;
+                if (operation is ECommandType.Buy or ECommandType.Load or ECommandType.Unload or ECommandType.Sell)
                 {
                     if (dock == target) return Running(operation, target);
                     // Пока рейс был прерван, корабль мог покинуть док. Возвращаемся к стыковке на той же ветке.

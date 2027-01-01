@@ -635,7 +635,8 @@ namespace _Project.Scripts.Core
                         Remainder = LegacyStation ? 0 : D(industry?.Remainder ?? 0),
                         ProcessedUnits = _version >= ThinkerConsts.RecipeRateFormat ? L(industry?.ProcessedUnits ?? 0) : 0,
                         ProducedUnits = _version >= ThinkerConsts.RecipeRateFormat ? L(industry?.ProducedUnits ?? 0) : 0,
-                        LastProductionTurn = I(industry?.LastProductionTurn ?? 0), ProductionProgressTurns = I(industry?.ProductionProgressTurns ?? 0)
+                        LastProductionTurn = I(industry?.LastProductionTurn ?? 0), ProductionProgressTurns = I(industry?.ProductionProgressTurns ?? 0),
+                        BlockedTurns = _version >= ThinkerConsts.OutputDispatchFormat ? I(industry?.BlockedTurns ?? 0) : 0
                     };
                     break;
                 default: throw new InvalidDataException(type.ToString());
@@ -766,8 +767,8 @@ namespace _Project.Scripts.Core
             int step = 0;
             if (order.IsRoute)
             {
-                if (Reading) step = RouteProgram.Resolve(Text(null), order.Type);
-                else Text(RouteProgram.Name(frame.Step, order.Type));
+                if (Reading) step = RouteProgram.Resolve(Text(null), order);
+                else Text(RouteProgram.Name(frame.Step, order));
             }
             var command = new ShipCommand
             {
@@ -793,7 +794,8 @@ namespace _Project.Scripts.Core
         private ShipOrder Order(ShipOrder o) => new()
         {
             Type = (EOrderType)I((int)o.Type), TargetId = I(o.TargetId), DestinationId = I(o.DestinationId),
-            TargetSystem = I(o.TargetSystem), Point = Point(o.Point), Goods = Key(o.Goods), Amount = I(o.Amount)
+            TargetSystem = I(o.TargetSystem), Point = Point(o.Point), Goods = Key(o.Goods), Amount = I(o.Amount),
+            LoadFromHome = _version >= ThinkerConsts.OutputDispatchFormat && B(o.LoadFromHome)
         };
 
         internal void Playback(ref int count, int[] ends, List<(Ship source, Vector3 position, Quaternion rotation)> poses)

@@ -151,9 +151,7 @@ namespace _Project.Scripts.Const
         public const int TradeStock = 800;
         public const int TradeTarget = 500;
         public const int LowerBoundary = 400;
-        public const int UpperBoundary = 600;
         public const int FullSupplyLoad = 200;
-        public const int ExpectedSurplus = 300;
         public const float NewPriceMultiplier = 2f;
 
         // Цены предложений и бюджет в копейках.
@@ -183,6 +181,10 @@ namespace _Project.Scripts.Const
         public const int SupplyStorage = 60;
         public const int ProductionTestHold = 50;
         public const int ProductionTestStorage = 300;
+        public const int NpcTestLimit = 100;
+        public const int NpcTestTarget = 80;
+        public const int NpcTestStock = 41;
+        public const int NpcDispatchDelay = 100;
         public const int CeramicBatchOutput = 10;
         public const int ArmorBatchOutput = 25;
         public const int MiningMetalsPerCycle = 21;
@@ -241,7 +243,7 @@ namespace _Project.Scripts.Const
         public const int ExpectedReturnOutput = 10;
         public const int ReturnObservationTurns = 105;
         public const int CustomStockPercent = 65;
-        public const int ExpectedCustomSurplus = 150;
+        public const int CustomStockTarget = 650;
 
         // Две линии конкурируют за одну партию сырья.
         public const int ShortageTurns = 1_000;

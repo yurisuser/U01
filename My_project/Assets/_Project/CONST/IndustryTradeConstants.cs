@@ -8,8 +8,10 @@ namespace _Project.CONST
         public const int InitialStockTurns = 3; // стартовый запас продукции в ходах
         public const int InitialMineInputTurns = 400; // разовый запас материалов на первый расчётный период
         public const int FullPercent = 100;
+        public const int NpcPurchasePercent = 80; // Предел новых поручений, включая свои грузы в пути.
+        public const int BlockedOutputTurns = 100; // Ходов подряд без места для готовой партии.
         public const int StockBasePercent = 50; // целевой запас потребляемого товара в процентах его лимита
-        public const int StockTolerancePercent = 10; // отклонение от цели в процентных пунктах в обе стороны
+        public const int StockTolerancePercent = 10; // отступ порога закупки от цели в процентных пунктах
         public const int MaxSupplyRadius = 5; // От станции-покупателя до поставщика, в гиперпереходах включительно.
         // Первая оценка рейса. Реальные перелёты и стыковки выполняются командами корабля.
         public const int MaxTradeRadius = 3; // От центра области свободного торговца.

@@ -151,6 +151,7 @@ namespace _Project.Scripts.Stations
                 }
             }
             if (!dock || supply == 0 || demand > supply || supply > int.MaxValue || capacity > int.MaxValue) return false;
+            if (!StationIndustry.HasSeparateProducts(modules)) return false;
             station.PowerCapacity = (int)supply;
             station.PowerDemand = (int)demand;
             station.Modules = (StationModule[])modules.Clone();

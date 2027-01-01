@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using _Project.DataAccess;
 using _Project.Industry.Recipes;
 using _Project.Items;
@@ -9,6 +10,24 @@ namespace _Project.Scripts.Thinker
 {
     public static class StationIndustry
     {
+        // Проверяем будущий состав целиком до изменения модулей, прогресса и склада.
+        // Повторы одной линии допустимы. Ни один выход не должен стать входом на той же станции.
+        internal static bool HasSeparateProducts(StationModule[] modules, int slot = -1, Recipe replacement = null)
+        {
+            HashSet<ItemKey> inputs = null, outputs = null;
+            for (int i = 0; i < modules.Length; i++)
+            {
+                if (modules[i].Data is not IndustryModuleData line) continue;
+                var recipe = i == slot ? replacement : line.Recipe;
+                if (recipe == null) continue;
+                inputs ??= new();
+                outputs ??= new();
+                foreach (var input in recipe.Inputs ?? Array.Empty<ItemStack>()) inputs.Add(input.Key);
+                foreach (var output in recipe.Outputs) outputs.Add(output.Key);
+            }
+            return inputs == null || !inputs.Overlaps(outputs);
+        }
+
         public static bool TryBind(in StarSys system, int stationIndex, int planetIndex, int? moonIndex = null)
         {
             if (system.PlanetSysArr == null || (uint)planetIndex >= system.PlanetSysArr.Length) return false;
@@ -73,6 +92,7 @@ namespace _Project.Scripts.Thinker
                 if (assigned.DepositId == depositId && assigned.ResourceId == key.Id && --remaining == 0)
                     return false;
             }
+            if (!HasSeparateProducts(station.Modules, slot, recipe)) return false;
             Assign(station, module, recipe, key.Id, depositId);
             return true;
         }
@@ -83,7 +103,9 @@ namespace _Project.Scripts.Thinker
             if (module.Data is not IndustryModuleData data || !Valid(recipe) ||
                 recipe.Type == ERecipeType.Extraction || data.MiningCategory.HasValue) return false;
             if (!Compatible(data.Recipe, recipe)) return false;
-            if (data.RecipeId != recipe.Id) Assign(station, module, recipe, 0, 0);
+            if (data.RecipeId == recipe.Id) return true;
+            if (!HasSeparateProducts(station.Modules, slot, recipe)) return false;
+            Assign(station, module, recipe, 0, 0);
             return true;
         }
 
@@ -128,6 +150,7 @@ namespace _Project.Scripts.Thinker
             state.ResourceId = resource;
             state.DepositId = deposit;
             state.ProductionProgressTurns = 0;
+            state.BlockedTurns = 0;
             state.Remainder = 0;
             state.ProcessedUnits = 0;
             state.ProducedUnits = 0;

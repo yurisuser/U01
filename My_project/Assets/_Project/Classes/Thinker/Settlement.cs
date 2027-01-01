@@ -104,14 +104,62 @@ namespace _Project.Scripts.Thinker
                 return;
             }
             int transferred;
-            if (command.Type is ECommandType.Buy or ECommandType.Sell)
+            if (command.Type == ECommandType.Load)
+            {
+                if (!order.LoadFromHome || order.Type != EOrderType.Trade || ship.Work.SupervisorId != station.Uid.Id ||
+                    order.TargetId != station.Uid.Id || ship.Owner?.Id != station.Owner?.Id ||
+                    station.Module<TradeModuleState>() is not { } market ||
+                    !market.OrdersSell.TryGetValue(order.Goods, out var sale))
+                {
+                    command.Reason = "Нет поручения своей станции на вывоз продукции";
+                    return;
+                }
+                command.Available = Math.Min(sale.Amount, StationTradePlanner.AvailableForSale(station, order.Goods));
+                if (ship.Cargo.Stock.Count != 0 || !ship.Cargo.CanAdd(order.Goods, order.Amount) ||
+                    command.Available < order.Amount)
+                {
+                    command.Reason = "Невозможно погрузить всю партию";
+                    return;
+                }
+                // В очереди уже мог пройти другой покупатель. Повторно проверяем место без выпуска.
+                bool blocked = false;
+                foreach (var module in station.Modules)
+                    if (module.State is IndustryModuleState state &&
+                        StationTickService.BlockedProduct(target.Systems[system], station,
+                            (IndustryModuleData)module.Data, state) == order.Goods)
+                    {
+                        blocked = true;
+                        break;
+                    }
+                if (!blocked)
+                {
+                    command.Reason = "Вывоз продукции больше не нужен";
+                    return;
+                }
+                transferred = order.Amount;
+                station.Storage.Remove(order.Goods, transferred);
+                ship.Cargo.Add(order.Goods, transferred);
+                sale.Amount -= transferred;
+                if (sale.Amount > 0) market.OrdersSell[order.Goods] = sale;
+                else market.OrdersSell.Remove(order.Goods);
+            }
+            else if (command.Type is ECommandType.Buy or ECommandType.Sell)
             {
                 // Прямой приказ меняет рейс, но транспорт по-прежнему торгует от имени своей станции.
                 int homeId = ship.Work.SupervisorId;
-                if (homeId != 0 && (!index.Find(homeId, out var home) || home.station.Module<TradeModuleState>() == null))
+                if (homeId != 0)
                 {
-                    command.Reason = "У станции-заказчика нет торгового модуля";
-                    return;
+                    if (!index.Find(homeId, out var home) || home.station.Module<TradeModuleState>() == null)
+                    {
+                        command.Reason = "У станции-заказчика нет торгового модуля";
+                        return;
+                    }
+                    // Пока транспорт летел, его станция могла начать потреблять этот товар.
+                    if (command.Type == ECommandType.Sell && StationTradePlanner.IsProductionInput(home.station, order.Goods))
+                    {
+                        command.Reason = "Станция-заказчик расходует этот товар";
+                        return;
+                    }
                 }
                 var market = StationTradePlanner.MarketFor(station, ship.Owner);
                 if (market == null)

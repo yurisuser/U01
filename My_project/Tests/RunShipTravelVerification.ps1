@@ -1,9 +1,11 @@
 ﻿param(
     [string]$UnityEditor,
     [ValidateSet('Travel','Thinker','Turn','Galaxy','Economy','Settlement','Supply','SupplyChain','Extended','Scenes','Overview')]
-    [string]$Suite = 'Travel'
+    [string]$Suite = 'Travel',
+    [switch]$HalfStock
 )
 $ErrorActionPreference = 'Stop'
+if ($HalfStock -and $Suite -notin 'Supply','SupplyChain') { throw 'HalfStock применяется только к проверкам снабжения' }
 $projectRoot = Split-Path $PSScriptRoot -Parent
 $workspace = Join-Path (Split-Path $projectRoot -Parent) '.tests'
 $testRoot = Join-Path $workspace 'Unity'
@@ -143,6 +145,7 @@ try {
             throw 'Нужна одна квота Supply для заводов с округлением вверх'
         }
         $arguments += ' -factoryModulesPerShip ' + [int]$supply[0].modulesPerShip
+        if ($HalfStock) { $arguments += ' -halfStock' }
     }
     # Проверки в Play Mode сами завершают редактор после выполнения.
     if ($Suite -notin 'Travel','Scenes','Overview') { $arguments += ' -quit' }

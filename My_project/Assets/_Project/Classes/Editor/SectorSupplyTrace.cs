@@ -27,15 +27,13 @@ namespace _Project.Scripts.Editor
         private readonly Dictionary<(int station, ItemKey key), int> _arrivals = new();
         private readonly Dictionary<(int station, ItemKey key), int> _balance = new();
         private readonly ItemKey[] _trackedStock;
-        public bool Split { get; }
 
-        public SectorSupplyTrace(bool split)
+        public SectorSupplyTrace()
         {
-            Split = split;
             _trackedStock = new[] { _blocks, _super, _emitter };
         }
 
-        // В сценарии стадии разделены. Для сравнения объединяем их после выдачи тех же кораблей.
+        // Для отслеживания поставок нужны раздельные производители обеих стадий.
         public void Prepare(WorldSnapshot world)
         {
             int pairs = 0;
@@ -46,12 +44,7 @@ namespace _Project.Scripts.Editor
                 if (target < 0) continue;
                 int source = Array.FindIndex(system.Stations, p => p.Modules.Any(m => Makes(m, _defense)));
                 Check(source >= 0 && source != target, $"В {system.Name} нужен отдельный завод защитных подсистем");
-                var module = system.Stations[source].Modules.Single(m => Makes(m, _defense));
                 pairs++;
-                if (Split) continue;
-                Refit(ref system, source, module, false);
-                Refit(ref system, target, module, true);
-                StationTradePlanner.Refresh(system);
             }
             Check(pairs >= MinimumSourceCount,
                 "Недостаточно систем с парой заводов излучателей и защитных подсистем");
@@ -76,22 +69,6 @@ namespace _Project.Scripts.Editor
 
         private static bool Makes(StationModule module, ItemKey key) =>
             module.Data is IndustryModuleData line && line.Recipe?.Outputs[0].Key == key;
-
-        // При переносе пересчитываем склады и проверяем корпус и мощность штатным способом.
-        private static void Refit(ref StarSys system, int index, StationModule moved, bool add)
-        {
-            var port = system.Stations[index];
-            Check(port.Storage.Stock.Count == 0, "Перекомпоновка допустима только до первых поставок");
-            var modules = port.Modules.Where(m => m.Type != EStationModuleType.Storage &&
-                m.Type != EStationModuleType.Reactor && m != moved).ToList();
-            if (add) modules.Add(moved);
-            var plan = new ProductionStoragePlan();
-            foreach (var line in modules.Select(m => m.Data).OfType<IndustryModuleData>()) plan.AddLine(line.Recipe);
-            modules.AddRange(plan.Stores());
-            StationFactory.AddReactors(modules);
-            Check(StationFactory.TryRefit(ref system, index, modules.ToArray()), "Нельзя перенести линию на этот завод");
-            plan.Apply(system.Stations[index].Storage);
-        }
 
         // Различаем выпуск, местный расход и продажи. У заводов счётчик добычи не ведётся.
         public void Measure(WorldSnapshot before, WorldSnapshot after, Dictionary<int, Ship> ships,
@@ -140,7 +117,9 @@ namespace _Project.Scripts.Editor
                     if (module.Data is not IndustryModuleData line || line.MiningCategory.HasValue ||
                         line.Recipe is not { } recipe) continue;
                     var output = recipe.Outputs[0];
-                    if (!Tracked(output.Key)) continue;
+                    // Для остальных товаров тоже видим простои, в том числе у позиций контрольного заказа.
+                    bool tracked = Tracked(output.Key);
+                    if (!tracked && recipe.CycleTurns <= 1) continue;
                     var old = (IndustryModuleState)previous.Modules[k].State;
                     var state = (IndustryModuleState)module.State;
                     Check(recipe.CycleTurns > 1, "Для одноходового цикла нужен отдельный учёт выпуска");
@@ -148,6 +127,7 @@ namespace _Project.Scripts.Editor
                     if (old.ProductionProgressTurns > 0 && state.ProductionProgressTurns == 0)
                     {
                         Count(id, key, "made", output.Quantity);
+                        if (!tracked) continue;
                         if (output.Key != _defense) _balance[(id, output.Key)] += output.Quantity;
                         foreach (var input in recipe.Inputs)
                         {
@@ -158,12 +138,11 @@ namespace _Project.Scripts.Editor
                     }
                     else if (old.ProductionProgressTurns == state.ProductionProgressTurns)
                     {
-                        if (state.ProductionProgressTurns == recipe.CycleTurns) Count(id, key, "full");
+                        if (state.BlockedTurns > 0) Count(id, key, "full");
                         else foreach (var part in recipe.Inputs)
                             if (port.Storage.GetAmount(part.Key) < part.Quantity) Count(id, key, "lack" + part.Key.Id);
                     }
-                    // На предприятии только одна линия каждого из наблюдаемых изделий.
-                    if (markets[id].OrdersSell.ContainsKey(output.Key)) Count(id, key, "offered");
+                    if (tracked && markets[id].OrdersSell.ContainsKey(output.Key)) Count(id, key, "offered");
                 }
             }
         }
@@ -206,9 +185,10 @@ namespace _Project.Scripts.Editor
         public void Trade(int turn, int id, ItemKey key, ECommandType action, int amount)
         {
             if (!Tracked(key)) return;
-            Count(id, key.Id, action == ECommandType.Buy ? "sold" : "received", amount);
-            if (_balance.ContainsKey((id, key))) _balance[(id, key)] += action == ECommandType.Buy ? -amount : amount;
-            if (action == ECommandType.Buy) return;
+            bool outgoing = action is ECommandType.Buy or ECommandType.Load;
+            Count(id, key.Id, action == ECommandType.Load ? "loaded" : outgoing ? "sold" : "received", amount);
+            if (_balance.ContainsKey((id, key))) _balance[(id, key)] += outgoing ? -amount : amount;
+            if (outgoing) return;
             // Перепродажа уже входит в полученный объём. Сохраняем её долю отдельно.
             if (action == ECommandType.Sell) Count(id, key.Id, "resale", amount);
             _arrivals.TryGetValue((id, key), out int n);

@@ -45,16 +45,16 @@ namespace _Project.Scripts.Editor
             for (int i = 0; i < systems.Length; i++)
                 systems[i].links = systems[i].links.Select(n => Array.IndexOf(indices, n)).Where(n => n >= 0).ToArray();
 
+            if (Array.IndexOf(args, "-halfStock") >= 0) FillHalf(systems);
             var initial = new WorldSnapshot { Systems = systems };
             var order = FinalDemand();
             if (chain)
             {
-                // Сравниваем компоновки при тех же кораблях. Контроль без вывоза отделяет конкуренцию за товар.
+                // Сравниваем снабжение раздельных предприятий при двух нормах флота и без вывоза.
                 foreach (int norm in new[] { quota, SupplyLinesPerTransport }.Distinct())
-                foreach (bool split in new[] { false, true })
                 {
-                    Observe(initial, order, norm, skipMines: true, trace: new SectorSupplyTrace(split));
-                    Observe(initial, null, norm, trace: new SectorSupplyTrace(split));
+                    Observe(initial, order, norm, skipMines: true, trace: new SectorSupplyTrace());
+                    Observe(initial, null, norm, trace: new SectorSupplyTrace());
                 }
                 Debug.Log("SUPPLY_CHAIN_PASS");
                 return;
@@ -68,6 +68,39 @@ namespace _Project.Scripts.Editor
             if (quota != SupplyLinesPerTransport) Observe(initial, order, SupplyLinesPerTransport, skipMines: true);
             Observe(WithoutCapitalTextileFactory(initial), order, quota, mode: "missingFactory");
             Debug.Log("SUPPLY_VERIFICATION_PASS");
+        }
+
+        // Меняем только старт опыта, до первого производственного хода и назначения рейсов.
+        private static void FillHalf(StarSys[] systems)
+        {
+            int stations = 0, positions = 0;
+            long total = 0;
+            foreach (var system in systems)
+            {
+                foreach (var port in system.Stations)
+                {
+                    var storage = port.Storage;
+                    if (storage == null || storage.AssignedGoods.Count == 0) continue;
+                    stations++;
+                    foreach (var key in storage.AssignedGoods)
+                    {
+                        int extra = storage.GetAmount(key) - storage.Limit(key) / 2;
+                        if (extra > 0) storage.Remove(key, extra);
+                    }
+                    foreach (var key in storage.AssignedGoods)
+                    {
+                        int half = storage.Limit(key) / 2;
+                        int missing = half - storage.GetAmount(key);
+                        if (missing > 0) storage.Add(key, missing);
+                        Check(storage.GetAmount(key) == half, "Не удалось заполнить склад наполовину");
+                        positions++;
+                        total += half;
+                    }
+                }
+                StationTradePlanner.Refresh(system);
+            }
+            Check(positions > 0, "Нет складов для проверки");
+            Debug.Log($"SUPPLY_HALF stations={stations} positions={positions} stock={total}");
         }
 
         // Покупателю нужны только компоненты корпусов, заводское оснащение и входы мгновенной сборки.
@@ -175,7 +208,6 @@ namespace _Project.Scripts.Editor
             trace?.Prepare(world);
             var backlog = new Dictionary<ItemKey, long>();
             mode ??= loss ? "loss" : order == null ? "idle" : skipMines ? "factories" : "orders";
-            if (trace != null) mode += trace.Split ? "-split" : "-joint";
             var report = new SectorSupplyReport(trace);
             for (int period = 1; period <= SupplyPeriods; period++)
             {
@@ -196,7 +228,7 @@ namespace _Project.Scripts.Editor
                     if (order != null) Collect(world.Systems, backlog, skipMines, trace);
                     trace?.VerifyStocks(world);
                 }
-                report.Finish(mode, period, quota, fleet, backlog.Values.Sum());
+                report.Finish(mode, period, quota, fleet, backlog);
             }
         }
     }

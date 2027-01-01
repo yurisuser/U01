@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using _Project.CONST;
 using _Project.Items;
+using _Project.Scripts.NPC.Fraction;
 using _Project.Scripts.Ships;
 using _Project.Scripts.Stations;
 
@@ -21,6 +22,20 @@ namespace _Project.Scripts.Thinker
                 var station = home.station;
                 var market = station.Module<TradeModuleState>();
                 var need = StationTradePlanner.SupplyNeeds(station, market);
+                // Свободный транспорт нужен и тогда, когда входы полностью обеспечены.
+                HashSet<ItemKey> blocked = null;
+                if (market != null)
+                {
+                    foreach (var module in station.Modules)
+                    {
+                        if (module.State is not IndustryModuleState state ||
+                            state.BlockedTurns < IndustryTradeConstants.BlockedOutputTurns) continue;
+                        var key = StationTickService.BlockedProduct(index.Source.Systems[home.system], station,
+                            (IndustryModuleData)module.Data, state);
+                        if (!key.IsEmpty && market.OrdersSell.ContainsKey(key))
+                            (blocked ??= new()).Add(key);
+                    }
+                }
 
                 // Вычитаем свои рейсы из прогноза станции. Публичные заявки и реальные запасы остаются прежними.
                 Dictionary<(int seller, ItemKey goods), int> planned = null;
@@ -41,7 +56,8 @@ namespace _Project.Scripts.Thinker
                         if (!order.IsRoute || task.Command.Status == ECommandStatus.Failed) return;
                         bool success = task.Command.Status == ECommandStatus.Success;
                         if (success && task.Command.Type is ECommandType.Unload or ECommandType.Sell) return;
-                        bool loaded = RouteProgram.Returning(task.Step) || (success && task.Command.Type == ECommandType.Buy);
+                        bool loaded = RouteProgram.Returning(task.Step) ||
+                            (success && task.Command.Type is ECommandType.Buy or ECommandType.Load);
                         if (loaded)
                         {
                             int used = 0;
@@ -51,14 +67,16 @@ namespace _Project.Scripts.Thinker
                             if (ship.Work.Suspended != null)
                                 (counted ??= new())[order.Goods] = used + order.Amount;
                         }
-                        if (order.Type == EOrderType.Trade && order.TargetId == 0) AccountSale(order);
+                        if (order.Type == EOrderType.Trade && (order.TargetId == 0 || order.LoadFromHome))
+                            AccountSale(order);
                         if (order.Type != EOrderType.Deliver || order.DestinationId != group.Key ||
                             need == null || !need.ContainsKey(order.Goods)) return;
                         if (loaded) Account(order.Goods, order.Amount);
                         else if (index.Find(order.TargetId, out _)) Account(order.Goods, order.Amount, order.TargetId);
                     }
                 }
-                if (!hasCargo && (need == null || need.Count == 0)) continue;
+                bool HasWork() => need?.Count > 0 || blocked?.Count > 0;
+                if (!hasCargo && !HasWork()) continue;
 
                 // Сначала возвращаем свой груз. В каждой группе порядок задаёт ID.
                 group.Value.Sort(CompareTransports);
@@ -66,8 +84,8 @@ namespace _Project.Scripts.Thinker
                 {
                     if (system < 0 || !ShipDecisions.RequestsSupply(ship, index)) continue;
                     bool loaded = ship.Cargo.Stock.Count > 0;
-                    if (!loaded && (need == null || need.Count == 0)) break; // Все гружёные уже рассмотрены.
-                    ShipOrder order = loaded && need != null ? ReturnCargo(station, ship, need) : default;
+                    if (!loaded && !HasWork()) break; // Все гружёные уже рассмотрены.
+                    ShipOrder order = loaded ? ReturnCargo(station, ship, need, market) : default;
                     if (order.Type == EOrderType.None && market != null)
                     {
                         // Область поиска строим от заказчика, даже если транспорт далеко от него.
@@ -76,9 +94,10 @@ namespace _Project.Scripts.Thinker
                             area = new List<int>(index.StationSystemsWithin(home.system, IndustryTradeConstants.MaxSupplyRadius));
                             areas.Add(home.system, area);
                         }
-                        // С остатком на борту можно только продать его или дождаться следующего поиска.
-                        order = loaded ? SellCargo(index, station, area, ship, system, sales)
-                            : Select(index, home, area, market, ship, system, need, planned);
+                        if (loaded || blocked?.Count > 0)
+                            order = SellCargo(index, home, area, ship, system, sales, loaded ? null : blocked);
+                        if (!loaded && order.Type == EOrderType.None && need?.Count > 0)
+                            order = Select(index, home, area, market, ship, system, need, planned);
                     }
 
                     if (order.Type == EOrderType.None) continue;
@@ -90,6 +109,7 @@ namespace _Project.Scripts.Thinker
                 // Только свои продажи по пути к этому покупателю. Конкуренты могут закрыть спрос раньше.
                 void AccountSale(ShipOrder order)
                 {
+                    if (order.LoadFromHome) blocked?.Remove(order.Goods);
                     sales ??= new();
                     var key = (order.DestinationId, order.Goods);
                     sales.TryGetValue(key, out int previous);
@@ -99,11 +119,12 @@ namespace _Project.Scripts.Thinker
                 // После каждой ожидаемой поставки проверяем и остаток заявки, и расстояние до нижней границы.
                 void Account(ItemKey goods, int amount, int seller = 0)
                 {
-                    if (amount <= 0) return;
-                    var left = need[goods];
+                    // Свой ресурс возвращается и при закрытой заявке, которую уже нечего уменьшать.
+                    if (amount <= 0 || need == null || !need.TryGetValue(goods, out var left)) return;
                     left.Amount -= amount;
                     left.UntilLower -= amount;
-                    if (left.Amount <= 0 || left.UntilLower <= 0)
+                    left.Space -= amount;
+                    if (left.Amount <= 0 || left.UntilLower <= 0 || left.Space <= 0)
                     {
                         need.Remove(goods);
                         return;
@@ -124,58 +145,80 @@ namespace _Project.Scripts.Thinker
             return byLoad != 0 ? byLoad : a.ship.Uid.Id.CompareTo(b.ship.Uid.Id);
         }
 
-        // Если нужна часть партии, возвращаем всю. Фактическое место повторно проверяется при разгрузке.
-        private static ShipOrder ReturnCargo(in Station home, Ship ship, Dictionary<ItemKey, (int Amount, int UntilLower)> need)
+        // Ресурс возвращаем даже при закрытой закупке. Фактическое место проверяется при разгрузке.
+        private static ShipOrder ReturnCargo(in Station home, Ship ship,
+            Dictionary<ItemKey, (int Amount, int UntilLower, int Space)> need, TradeModuleState market)
         {
-            foreach (var key in need.Keys)
+            foreach (var (key, amount) in ship.Cargo.Stock)
             {
-                int amount = ship.Cargo.GetAmount(key);
-                if (amount > 0 && home.Storage.FreeFor(key) > 0)
+                if (amount > 0 && home.Storage.FreeFor(key) > 0 &&
+                    (StationTradePlanner.IsProductionInput(home, key) || need?.ContainsKey(key) == true ||
+                     (home.Owner?.FractionType != EFractionTypes.Player && market?.OrdersBuy.ContainsKey(key) == true)))
                     return ShipOrder.DeliverFromHold(home.Uid.Id, key, amount);
             }
             return default;
         }
 
-        // Прямая продажа из трюма в радиусе домашней станции. Для такого маршрута этап покупки пропускается.
-        private static ShipOrder SellCargo(TurnIndex index, in Station home, List<int> area, Ship ship, int system,
-            Dictionary<(int buyer, ItemKey goods), int> sales)
+        // Один поиск для остатка в трюме и вывоза со склада. При простое ценового порога нет,
+        // зато до погрузки нужен покупатель на всю партию. Другие станции место не резервируют.
+        private static ShipOrder SellCargo(TurnIndex index, (int system, Station station) home, List<int> area,
+            Ship ship, int system, Dictionary<(int buyer, ItemKey goods), int> sales, HashSet<ItemKey> blocked)
         {
-            var trade = home.Module<TradeModuleData>();
+            var station = home.station;
+            var trade = station.Module<TradeModuleData>();
             var travel = new TradeTravel(index, ship);
             int dock = index.DockOf(ship);
             var position = index.Find(dock, out var berth) ? berth.station.Position : ship.Position;
+            bool load = blocked != null;
             ShipOrder best = default;
             (int price, int amount, long distance, int buyer, int item) bestScore = default;
-            foreach (var (key, stock) in ship.Cargo.Stock)
+            if (load)
             {
-                int minimum = StationTradePlanner.SalePrice(trade, key);
-                if (stock <= 0 || minimum <= 0) continue;
+                if (dock != station.Uid.Id && travel.Turns(system, position, home.system, station.Position) < 0)
+                    return default;
+                var offers = station.Module<TradeModuleState>().OrdersSell;
+                foreach (var key in blocked)
+                {
+                    int available = Math.Min(offers[key].Amount, StationTradePlanner.AvailableForSale(station, key));
+                    Consider(key, Math.Min(ship.Cargo.Capacity, available));
+                }
+            }
+            else
+                foreach (var (key, stock) in ship.Cargo.Stock)
+                    if (!StationTradePlanner.IsProductionInput(station, key)) Consider(key, stock);
+            return best;
+
+            void Consider(ItemKey key, int stock)
+            {
+                int minimum = load ? 0 : StationTradePlanner.SalePrice(trade, key);
+                if (stock <= 0 || (!load && minimum <= 0)) return;
                 foreach (int number in area)
                 foreach (var buyer in index.Source.Systems[number].Stations)
                 {
                     int id = buyer.Uid.Id;
-                    if (id == home.Uid.Id) continue;
-                    var market = index.MarketForPlanning(buyer, home.Owner);
-                    if (market == null || !market.OrdersBuy.TryGetValue(key, out var bid) || bid.Price < minimum) continue;
+                    if (id == station.Uid.Id) continue;
+                    var market = index.MarketForPlanning(buyer, station.Owner);
+                    if (market == null || !market.OrdersBuy.TryGetValue(key, out var bid) ||
+                        bid.Price <= 0 || bid.Price < minimum) continue;
                     int demand = bid.Amount;
                     if (sales != null && sales.TryGetValue((id, key), out int pending)) demand -= pending;
-                    if (demand <= 0) continue;
-                    long turns = dock == id ? 0 : travel.Turns(system, position, number, buyer.Position);
+                    if (demand <= 0 || (load && demand < stock)) continue;
+                    long turns = load ? travel.Turns(home.system, station.Position, number, buyer.Position)
+                        : dock == id ? 0 : travel.Turns(system, position, number, buyer.Position);
                     if (turns < 0) continue;
                     int amount = Math.Min(stock, demand);
-                    // При одной цене предпочитаем выгрузить больше, затем выбираем короткий путь.
-                    var score = (bid.Price, amount, -turns, -id, -key.Id);
+                    var score = (load ? 0 : bid.Price, load ? 0 : amount, -turns, -id, -key.Id);
                     if (best.Type != EOrderType.None && score.CompareTo(bestScore) <= 0) continue;
-                    best = new ShipOrder { Type = EOrderType.Trade, DestinationId = id, Goods = key, Amount = amount };
+                    best = new ShipOrder { Type = EOrderType.Trade, TargetId = load ? station.Uid.Id : 0,
+                        LoadFromHome = load, DestinationId = id, Goods = key, Amount = amount };
                     bestScore = score;
                 }
             }
-            return best;
         }
 
         // Один проход по доступным предложениям. Цена ограничивает выбор, окончательный расчёт выполняет Settlement.
         private static ShipOrder Select(TurnIndex index, in (int system, Station station) home, List<int> area,
-            TradeModuleState market, Ship ship, int system, Dictionary<ItemKey, (int Amount, int UntilLower)> need,
+            TradeModuleState market, Ship ship, int system, Dictionary<ItemKey, (int Amount, int UntilLower, int Space)> need,
             Dictionary<(int seller, ItemKey goods), int> planned)
         {
             int capacity = ship.Cargo.Capacity;
@@ -203,7 +246,7 @@ namespace _Project.Scripts.Thinker
                     if (sale.Price > limit) continue;
                     int available = sale.Amount;
                     if (planned != null && planned.TryGetValue((id, key), out int pending)) available -= pending;
-                    int amount = Math.Min(capacity, available);
+                    int amount = Math.Min(request.Value.Space, Math.Min(capacity, available));
                     if (amount <= 0) continue;
                     if (turns == 0)
                     {
