@@ -9,6 +9,7 @@ namespace _Project.CONST
         public const int InitialMineInputTurns = 400; // разовый запас материалов на первый расчётный период
         public const int FullPercent = 100;
         public const int NpcPurchasePercent = 80; // Предел новых поручений, включая свои грузы в пути.
+        public const int NpcPurchaseGapPercent = 10; // Минимальная нехватка до цели в процентах лимита товара.
         public const int BlockedOutputTurns = 100; // Ходов подряд без места для готовой партии.
         public const int StockBasePercent = 50; // целевой запас потребляемого товара в процентах его лимита
         public const int StockTolerancePercent = 10; // отступ порога закупки от цели в процентных пунктах

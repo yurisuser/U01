@@ -598,7 +598,8 @@ namespace _Project.Scripts.Editor
             foreach (var station in new[] { home, resale })
             {
                 Check(station.Storage.Limit(Ore) == NpcTestLimit, "Лимит контрольного склада");
-                foreach (int stock in new[] { 0, NpcTestStock, NpcTestTarget - 1, NpcTestTarget, NpcTestTarget + 1, NpcTestLimit })
+                foreach (int stock in new[] { 0, NpcTestStock, NpcTestThreshold - 1, NpcTestThreshold,
+                    NpcTestThreshold + 1, NpcTestTarget - 1, NpcTestTarget, NpcTestTarget + 1, NpcTestLimit })
                 {
                     station.Cargo.SetAmount(Ore, stock);
                     StationTradePlanner.Refresh(new StarSys { Stations = new[] { station } });
@@ -608,7 +609,8 @@ namespace _Project.Scripts.Editor
                         $"Внешний спрос при запасе {stock}");
                     var needs = StationTradePlanner.SupplyNeeds(station, bids);
                     int active = needs != null && needs.TryGetValue(Ore, out var need) ? need.Amount : 0;
-                    Check(active == Math.Max(0, NpcTestTarget - stock), $"Активный спрос при запасе {stock}");
+                    Check(active == (stock <= NpcTestThreshold ? NpcTestTarget - stock : 0),
+                        $"Активный спрос при запасе {stock}");
                 }
             }
 
@@ -623,15 +625,16 @@ namespace _Project.Scripts.Editor
             var mine = system.Stations[PlanetStation];
             var input = ((IndustryModuleData)mine.Modules[LineSlot(mine)].Data).Recipe.Inputs[0].Key;
             int limit = mine.Storage.Limit(input);
-            int boundary = (int)((long)limit * NpcTestTarget / NpcTestLimit);
-            mine.Cargo.SetAmount(input, boundary);
+            int boundary = (int)((long)limit * NpcTestThreshold / NpcTestLimit);
+            mine.Cargo.SetAmount(input, boundary + 1);
             StationTradePlanner.Refresh(system);
             var activeMine = StationTradePlanner.SupplyNeeds(mine, Market(mine));
-            Check(Market(mine).OrdersBuy[input].Amount == limit - boundary && activeMine?.ContainsKey(input) != true,
+            Check(Market(mine).OrdersBuy[input].Amount == limit - boundary - 1 && activeMine?.ContainsKey(input) != true,
                 "Шахта продолжила свои закупки в зоне пассивного спроса");
             mine.Cargo.Remove(input, 1);
             StationTradePlanner.Refresh(system);
-            Check(StationTradePlanner.SupplyNeeds(mine, Market(mine))[input].Space == 1, "Шахта не запросила последнюю единицу");
+            Check(StationTradePlanner.SupplyNeeds(mine, Market(mine))[input].Space ==
+                (long)limit * NpcTestTarget / NpcTestLimit - boundary, "Шахта не запросила пополнение до цели");
 
             // Один уже везёт партию. Второму можно заказать только остаток до 80 %.
             home.Cargo.SetAmount(Ore, NpcTestStock);
@@ -647,6 +650,20 @@ namespace _Project.Scripts.Editor
             var trip = next.State.Ships.Single(s => s.Uid.Id == nextId).Work.Mission.Order;
             Check(trip.Goods == Ore && trip.Amount == NpcTestTarget - NpcTestStock - SupplyHold &&
                 market.OrdersBuy[Ore].Amount == NpcTestLimit - NpcTestStock, "Свой рейс учтён неверно или изменил публичную заявку");
+
+            // С учётом летящей партии прогноз ровно на пороге. Трюм больше всей потребности.
+            home.Cargo.SetAmount(Ore, NpcTestThreshold - SupplyHold);
+            StationTradePlanner.Refresh(system);
+            Market(system.Stations[MoonStation]).OrdersSell.Remove(Ice);
+            var boundaryTrip = Step(world, local).Systems[0].State.Ships.Single(s => s.Uid.Id == nextId);
+            Check(boundaryTrip.Work.Mission.Order.Amount == NpcTestTarget - NpcTestThreshold,
+                "На пороге отказано в неполном рейсе до цели");
+            home.Cargo.Add(Ore, 1);
+            StationTradePlanner.Refresh(system);
+            Market(system.Stations[MoonStation]).OrdersSell.Remove(Ice);
+            Check(Berth(Step(world, local).Systems[0].Stations[Factory]).DockedShips.Count == 2,
+                "После учёта своей доставки не хватает меньше порога, но второй корабль вылетел");
+
             home.Cargo.SetAmount(Ore, NpcTestTarget);
             StationTradePlanner.Refresh(system);
             Market(system.Stations[MoonStation]).OrdersSell.Remove(Ice); // Свободному кораблю некуда лететь за льдом.

@@ -1217,7 +1217,8 @@ namespace _Project.Scripts.Editor
             int turn = 0;
             station.Cargo.Add(Ore, SupplyBatches * BatchOre);
             Advance(system, ref turn, delay);
-            Check(Line(station, slot).ProductionProgressTurns == 0 && station.Cargo.Used == SupplyBatches * BatchOre,
+            Check(Line(station, slot).ProductionProgressTurns == 0 && Line(station, slot).ProducedUnits == 0 &&
+                station.Cargo.Used == SupplyBatches * BatchOre,
                 "Прогресс или списание до поставки льда");
             station.Cargo.Add(Ice, SupplyBatches * BatchIce);
             for (int batch = 1; batch <= SupplyBatches; batch++)
@@ -1225,10 +1226,19 @@ namespace _Project.Scripts.Editor
                 Advance(system, ref turn, cycle - 1);
                 Check(station.Cargo.GetAmount(Ceramic) == batch - 1, $"Ранний выпуск на ходу {turn}");
                 StationTickService.TickTurn(system, ++turn);
+                StationTickService.TickTurn(system, turn); // Повтор не меняет выпуск за тот же ход.
                 int left = SupplyBatches - batch;
-                Check(station.Cargo.GetAmount(Ceramic) == batch && station.Cargo.GetAmount(Ore) == left * BatchOre &&
+                Check(Line(station, slot).ProducedUnits == batch && station.Cargo.GetAmount(Ceramic) == batch &&
+                    station.Cargo.GetAmount(Ore) == left * BatchOre &&
                     station.Cargo.GetAmount(Ice) == left * BatchIce, $"Неверный остаток после выпуска на ходу {turn}");
             }
+            // Выпуск без места должен отличаться от успешного цикла и ожидания сырья.
+            station.Cargo.Add(Ore, BatchOre);
+            station.Cargo.Add(Ice, BatchIce);
+            station.Cargo.Add(Ceramic, station.Storage.FreeFor(Ceramic));
+            Advance(system, ref turn, cycle);
+            Check(Line(station, slot).BlockedTurns == 1 && Line(station, slot).ProducedUnits == SupplyBatches,
+                "Счётчик выпуска изменился при полном складе");
         }
 
         private static void VerifyInterruption(bool player)

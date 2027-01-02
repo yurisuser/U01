@@ -140,10 +140,16 @@ namespace _Project.Scripts.Thinker
                 if (bid.Amount <= 0) continue;
                 if (npc)
                 {
-                    int target = (int)((long)storage.Limit(key) * IndustryTradeConstants.NpcPurchasePercent /
-                        IndustryTradeConstants.FullPercent);
-                    int amount = Math.Min(bid.Amount, Math.Min(target - storage.GetAmount(key), storage.FreeFor(key)));
-                    if (amount > 0) (need ??= new()).Add(key, (amount, amount, amount));
+                    long limit = storage.Limit(key);
+                    int stock = storage.GetAmount(key);
+                    int target = (int)(limit * IndustryTradeConstants.NpcPurchasePercent / IndustryTradeConstants.FullPercent);
+                    int threshold = (int)(limit * (IndustryTradeConstants.NpcPurchasePercent -
+                        IndustryTradeConstants.NpcPurchaseGapPercent) / IndustryTradeConstants.FullPercent);
+                    if (stock > threshold) continue;
+
+                    // При точном совпадении с порогом рейс разрешён. Одна единица сверх него закроет выдачу.
+                    int amount = Math.Min(bid.Amount, Math.Min(target - stock, storage.FreeFor(key)));
+                    if (amount > 0) (need ??= new()).Add(key, (amount, threshold - stock + 1, amount));
                     continue;
                 }
                 bool input = IsProductionInput(station, key);

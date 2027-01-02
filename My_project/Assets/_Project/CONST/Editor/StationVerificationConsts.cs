@@ -182,6 +182,7 @@ namespace _Project.Scripts.Const
         public const int ProductionTestHold = 50;
         public const int ProductionTestStorage = 300;
         public const int NpcTestLimit = 100;
+        public const int NpcTestThreshold = 70;
         public const int NpcTestTarget = 80;
         public const int NpcTestStock = 41;
         public const int NpcDispatchDelay = 100;

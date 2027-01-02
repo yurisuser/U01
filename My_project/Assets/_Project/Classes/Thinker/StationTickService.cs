@@ -93,7 +93,6 @@ namespace _Project.Scripts.Thinker
             if (!ExtractionBatch(storage, recipe, state, deposit, inputs, outputs, out double extracted) ||
                 !TryProduce(storage, recipe.CycleTurns, state, inputs, outputs, blocked)) return;
             state.ProcessedUnits += recipe.Outputs[0].Quantity;
-            state.ProducedUnits += outputs[0].Quantity;
             state.Remainder = extracted - outputs[0].Quantity;
         }
 
@@ -146,7 +145,12 @@ namespace _Project.Scripts.Thinker
             }
 
             foreach (var input in inputs) storage.Remove(input.Key, input.Quantity);
-            foreach (var output in outputs) storage.Add(output.Key, output.Quantity);
+            // Считаем фактическое зачисление со всех выходов линии, в том числе за одноходовый цикл.
+            foreach (var output in outputs)
+            {
+                storage.Add(output.Key, output.Quantity);
+                state.ProducedUnits += output.Quantity;
+            }
             state.ProductionProgressTurns = 0;
             return true;
         }

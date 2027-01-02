@@ -90,17 +90,17 @@ namespace _Project.Scripts.Editor
                     {
                         var module = port.Modules[k];
                         if (module.Data is not IndustryModuleData line || line.Recipe == null) continue;
+                        var state = (IndustryModuleState)module.State;
+                        var old = (IndustryModuleState)previous.Modules[k].State;
                         if (!line.MiningCategory.HasValue)
                         {
-                            var current = (IndustryModuleState)module.State;
-                            if (current.BlockedTurns > 0) _factoryFull++;
-                            else if (((IndustryModuleState)previous.Modules[k].State).ProductionProgressTurns ==
-                                current.ProductionProgressTurns && line.Recipe.CycleTurns > 1) _factoryEmpty++;
+                            // У одноходового цикла при выпуске и простое прогресс одинаково равен нулю.
+                            if (state.BlockedTurns > 0) _factoryFull++;
+                            else if (old.ProducedUnits == state.ProducedUnits &&
+                                     old.ProductionProgressTurns == state.ProductionProgressTurns) _factoryEmpty++;
                             continue;
                         }
                         _mineIds.Add(port.Uid.Id);
-                        var state = (IndustryModuleState)module.State;
-                        var old = (IndustryModuleState)previous.Modules[k].State;
                         _mined += checked((int)(state.ProducedUnits - old.ProducedUnits));
                         if (state.BlockedTurns > 0) _full++;
                         else if (old.ProcessedUnits == state.ProcessedUnits &&

@@ -119,12 +119,12 @@ namespace _Project.Scripts.Editor
                     var output = recipe.Outputs[0];
                     // Для остальных товаров тоже видим простои, в том числе у позиций контрольного заказа.
                     bool tracked = Tracked(output.Key);
-                    if (!tracked && recipe.CycleTurns <= 1) continue;
                     var old = (IndustryModuleState)previous.Modules[k].State;
                     var state = (IndustryModuleState)module.State;
-                    Check(recipe.CycleTurns > 1, "Для одноходового цикла нужен отдельный учёт выпуска");
                     int key = output.Key.Id;
-                    if (old.ProductionProgressTurns > 0 && state.ProductionProgressTurns == 0)
+                    // При первом отказе из-за места прогресс ещё мог вырасти до длины цикла.
+                    if (state.BlockedTurns > 0) Count(id, key, "full");
+                    else if (state.ProducedUnits > old.ProducedUnits)
                     {
                         Count(id, key, "made", output.Quantity);
                         if (!tracked) continue;
@@ -138,8 +138,7 @@ namespace _Project.Scripts.Editor
                     }
                     else if (old.ProductionProgressTurns == state.ProductionProgressTurns)
                     {
-                        if (state.BlockedTurns > 0) Count(id, key, "full");
-                        else foreach (var part in recipe.Inputs)
+                        foreach (var part in recipe.Inputs)
                             if (port.Storage.GetAmount(part.Key) < part.Quantity) Count(id, key, "lack" + part.Key.Id);
                     }
                     if (tracked && markets[id].OrdersSell.ContainsKey(output.Key)) Count(id, key, "offered");
