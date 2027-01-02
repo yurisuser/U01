@@ -33,6 +33,8 @@ namespace _Project.Scripts.Editor
             foreach (int local in new[] { 0, -1 })
             {
                 VerifyNpcDemand(local);
+                VerifySharedWarehouse(local, player: false);
+                VerifySharedWarehouse(local, player: true);
                 VerifyOutputDispatch(local);
                 VerifyResourceProtection(local);
                 VerifyMarketKnowledge(local);
@@ -672,6 +674,91 @@ namespace _Project.Scripts.Editor
                 Berth(arrived).DockedShips.Count == 2, "Пассивный спрос помешал возвращению своего груза");
         }
 
+        private static void VerifySharedWarehouse(int local, bool player)
+        {
+            var gas = Goods("atmospheric_gases");
+            var home = Port(1, player, Store(ECargoType.Solid, NpcTestLimit), Store(ECargoType.Gas, NpcTestLimit),
+                Module(EStationModuleType.Trade));
+            home.Owner.Money = ChainPlayerBudget;
+            StationTradePlanner.ApplySettings(home, new StationTradeSettings(true, new[] { Ore, Ice, gas }));
+            home.Cargo.Add(Ceramic, NpcTestLimit - PartialDemand);
+            var seller = Port(2, false, Store(ECargoType.Solid, NpcTestLimit), Store(ECargoType.Gas, NpcTestLimit),
+                Module(EStationModuleType.Trade));
+            seller.Cargo.Add(Ore, SupplyHold);
+            seller.Cargo.Add(Ice, SupplyHold);
+            seller.Cargo.Add(gas, SupplyHold);
+            seller.Position = Vector3.right;
+            var system = new StarSys { Stations = new[] { home, seller }, State = new LocalSysRuntimeContext() };
+            StationTradePlanner.Refresh(system);
+            var ships = Berth(home).DockedShips;
+            for (int i = 0; i < 2; i++)
+            {
+                var ship = Transport(VerificationConsts.PlayerShipId + i, home.Owner);
+                ship.Cargo.Capacity = SupplyHold;
+                ship.Work = SupplyFor(home);
+                ships.Add(ship);
+            }
+            var world = new WorldSnapshot { Systems = new[] { system } };
+            world.InitializeStationContacts();
+            var offers = Market(seller).OrdersSell;
+            void Offer(ItemKey goods) => offers[goods] = new OrderSell { Key = goods, Price = 1, Amount = SupplyHold };
+            Offer(Ore);
+            Offer(Ice);
+            var next = Step(world, local).Systems[0];
+            var purchase = next.Residents().Select(s => s.Work.Mission.Order).Single(o => o.Type == EOrderType.Deliver);
+            Check(purchase.Amount == PartialDemand && Market(next.Stations[0]).OrdersBuy[Ore].Amount == PartialDemand &&
+                Market(next.Stations[0]).OrdersBuy[Ice].Amount == PartialDemand,
+                "Два товара поделили одно место неправильно или поручение закрыло публичную заявку");
+
+            // У своего транспорта уже есть три единицы, второй везёт столько же. Для гружёного решение — домой.
+            ships[0].Cargo.Add(Ore, PartialDemand);
+            var returning = ShipOrder.DeliverFromHold(home.Uid.Id, Ore, PartialDemand);
+            ships[0].Work.Mission = RouteProgram.Start(returning);
+            ShipDecisions.TryEdit(ships[0], world.Turn, EOrderEdit.Add, new ShipOrder { Type = EOrderType.Hold });
+            ships[1].Cargo.Add(Ore, PartialDemand);
+            Market(seller).OrdersBuy[Ore] = new OrderBy { Key = Ore, Price = StationTradePlanner.SalePrice(
+                home.Module<TradeModuleData>(), Ore), Amount = SupplyHold };
+            next = Step(world, local).Systems[0];
+            var second = next.Residents().Single(s => s.Uid.Id == ships[1].Uid.Id);
+            Check(second.Work.Mission.Order.Type == EOrderType.Deliver && second.Work.Mission.Order.TargetId == 0 &&
+                second.Work.Mission.Order.DestinationId == home.Uid.Id, "Ожидаемая поставка перенаправила груз внешнему покупателю");
+
+            // По личному лимиту у руды осталось одно место. Из трёх общих мест два доступны для льда.
+            ships[1].Cargo.Remove(Ore, PartialDemand);
+            offers.Remove(Ore);
+            int oreStock = home.Storage.Limit(Ore) - 1;
+            home.Cargo.Remove(Ceramic, oreStock);
+            home.Cargo.Add(Ore, oreStock);
+            StationTradePlanner.Refresh(system);
+            second = Step(world, local).Systems[0].Residents().Single(s => s.Uid.Id == ships[1].Uid.Id);
+            Check(second.Work.Mission.Order.Goods == Ice && second.Work.Mission.Order.Amount == PartialDemand - 1,
+                "Приостановленный возврат вытеснил из категории больше товара, чем база могла принять");
+
+            // Заполненная твёрдая категория не занимает газовый склад.
+            home.Cargo.Add(Ceramic, PartialDemand);
+            StationTradePlanner.Refresh(system);
+            Offer(gas);
+            second = Step(world, local).Systems[0].Residents().Single(s => s.Uid.Id == ships[1].Uid.Id);
+            Check(second.Work.Mission.Order.Goods == gas && second.Work.Mission.Order.Amount == SupplyHold,
+                "Переполнение твёрдой категории заблокировало закупку газа");
+
+            if (player)
+            {
+                // В категории хватит места на несколько трюмов, партию ограничивает доля товара.
+                ships[0].Work = SupplyFor(home);
+                ships[0].Cargo.Remove(Ore, PartialDemand);
+                home.Cargo.SetAmount(Ceramic, 0);
+                home.Cargo.SetAmount(Ore, home.Storage.Limit(Ore) - PartialDemand);
+                StationTradePlanner.Refresh(system);
+                offers.Clear();
+                Offer(Ore);
+                next = Step(world, local).Systems[0];
+                var trips = next.Residents().Select(s => s.Work.Mission.Order).Where(o => o.IsRoute).ToArray();
+                Check(trips.Length == 1 && trips[0].Goods == Ore && trips[0].Amount == PartialDemand,
+                    "Закупка товара для перепродажи превысила лимит его места на складе игрока");
+            }
+        }
+
         private static void VerifyOutputDispatch(int local)
         {
             var factory = Port(1, false, Store(ECargoType.Solid, ProductionTestStorage), Module(EStationModuleType.Trade),
@@ -717,6 +804,7 @@ namespace _Project.Scripts.Editor
             Check(Line(ready).BlockedTurns == NpcDispatchDelay, "Не накоплены сто ходов простоя");
 
             AddShip(ready);
+            VerifyBuyerPolicies(ready, local);
             var loaded = Step(ready, local);
             Check(loaded.Events.Single(e => e.Command == ECommandType.Load).Value == SupplyHold &&
                 !loaded.Events.Any(e => e.Command == ECommandType.Buy) && Line(loaded).BlockedTurns == 0 &&
@@ -776,6 +864,39 @@ namespace _Project.Scripts.Editor
                 Supplier(AwaitTransfer(restored, local, ECommandType.Sell, true)).Cargo.Used == 0,
                 "Погрузка при стыковке или продолжение рейса после загрузки");
             Debug.Log($"OUTPUT_DISPATCH_PASS local={local}");
+        }
+
+        // На одном рынке сначала проверяем допуск покупателя, затем выбор между двумя допустимыми.
+        private static void VerifyBuyerPolicies(WorldSnapshot ready, int local)
+        {
+            var world = Reload(ready);
+            var ship = Supplier(world);
+            var ports = world.Systems[0].Stations;
+            var near = ports[1];
+            var far = Port(3, false, Store(ECargoType.Solid, NpcTestLimit), Module(EStationModuleType.Trade));
+            far.Position = Vector3.right * ShipSpeed.GetMetricMaxSpeed(ship) * SimulationConsts.GlobalStepSeconds * DistantSupplyTurns;
+            world.Systems[0].Stations = new[] { ports[0], near, far };
+            int minimum = Market(ports[0]).OrdersSell[Ceramic].Price;
+            void Bid(Station buyer, int price, int amount) =>
+                Market(buyer).OrdersBuy[Ceramic] = new OrderBy { Key = Ceramic, Price = price, Amount = amount };
+
+            void Expect(int residual)
+            {
+                var export = Supplier(Step(world, local)).Work.Mission.Order;
+                Check(export.LoadFromHome && export.DestinationId == near.Uid.Id && export.Amount == SupplyHold,
+                    "Для простоя не выбран ближайший покупатель на всю партию");
+                ship.Cargo.Add(Ceramic, SupplyHold);
+                var sale = Supplier(Step(world, local)).Work.Mission.Order;
+                Check(sale.Type == EOrderType.Trade && sale.TargetId == 0 && sale.DestinationId == far.Uid.Id &&
+                    sale.Amount == residual, "Остаток в трюме не предложен покупателю с лучшей допустимой ценой");
+                ship.Cargo.Remove(Ceramic, SupplyHold);
+            }
+            Bid(near, minimum - 1, SupplyHold);
+            Bid(far, minimum + 2, PartialDemand);
+            Expect(PartialDemand);
+            Bid(near, minimum + 1, SupplyHold);
+            Bid(far, minimum + 2, SupplyHold);
+            Expect(SupplyHold);
         }
 
         private static void VerifyResourceProtection(int local)

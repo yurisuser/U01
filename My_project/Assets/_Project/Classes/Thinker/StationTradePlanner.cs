@@ -154,7 +154,7 @@ namespace _Project.Scripts.Thinker
                 }
                 bool input = IsProductionInput(station, key);
                 int untilLower = input ? Decide(storage, trade, key, true, false).UntilLower : bid.Amount;
-                int space = input ? storage.FreeFor(key) : int.MaxValue;
+                int space = storage.FreeFor(key);
                 if (untilLower > 0 && space > 0) (need ??= new()).Add(key, (bid.Amount, untilLower, space));
             }
             return need;
