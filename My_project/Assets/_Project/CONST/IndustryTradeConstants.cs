@@ -4,8 +4,8 @@ namespace _Project.CONST
     public static class IndustryTradeConstants
     {
         public const bool AllowExternalTradeByDefault = true; // собственные транспорты обслуживаются всегда
-        public const int StorageCycles = 200; // Вместимость на товар по суммарным партиям всех линий.
-        public const int InitialStockTurns = 3; // стартовый запас продукции в ходах
+        public const int WareStorageCoverageTurns = 2_000; // Запас сырья и место для продукции в ходах игры.
+        public const int InitialStockTurns = 3; // стартовый запас продукции в ходах игры
         public const int InitialMineInputTurns = 400; // разовый запас материалов на первый расчётный период
         public const int FullPercent = 100;
         public const int NpcPurchasePercent = 80; // Предел новых поручений, включая свои грузы в пути.

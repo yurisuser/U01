@@ -106,15 +106,6 @@ namespace _Project.Scripts.Const
         public const int FuelGasDelivery = 5;
         public const int ExpectedFuelOutput = 2;
 
-        // Два модуля керамики и одна шахта минералов. Ожидания заданы независимо от игрового плана.
-        public const int WarehouseTestCycles = 200;
-        public const int DualOreLimit = 6_000;
-        public const int DualIceLimit = 4_000;
-        public const int DualCeramicLimit = 4_000;
-        public const int MineMetalLimit = 4_139;
-        public const int MineTextileLimit = 1_274;
-        public const int MineMineralLimit = 3_500;
-
         // Сравнение денежных форматов при неизменной структуре файла.
         public const int OldCreditFormat = 11;
         public const int OldCreditBalance = 127;

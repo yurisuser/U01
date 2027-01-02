@@ -176,25 +176,41 @@ namespace _Project.Scripts.Editor
                 StationTradePlanner.MarketFor(saved).OrdersBuy[graphene].Price == ConvertedPrice, "Повторный пересчёт копеек");
         }
 
-        // Вместимость двух линий, общий вход и выпуск при полностью заполненном складе сырья.
+        // Общий срок автономности для двух линий керамики и более быстрой химической линии.
         private static void VerifyStoragePlan()
         {
+            int coverage = IndustryTradeConstants.WareStorageCoverageTurns;
             var ceramics = CATALOG.Recipes.Single(r => r.Key == "manufacture_ceramics");
+            var chemicals = CATALOG.Recipes.Single(r => r.Key == "synthesize_industrial_chemicals");
             var plan = new ProductionStoragePlan();
             plan.AddLine(ceramics);
             plan.AddLine(ceramics);
-            var factory = Port(1, false, ProductionLine(ceramics.Id), ProductionLine(ceramics.Id), plan.Stores().Single());
+            plan.AddLine(chemicals);
+            var modules = new[] { ProductionLine(ceramics.Id), ProductionLine(ceramics.Id), ProductionLine(chemicals.Id) };
+            var factory = Port(1, false, modules.Concat(plan.Stores()).ToArray());
             plan.Apply(factory.Storage);
-            Check(factory.Storage.Limit(Ore) == DualOreLimit && factory.Storage.Limit(Ice) == DualIceLimit &&
-                factory.Storage.Limit(Ceramic) == DualCeramicLimit, "Ошибка пропорций склада двух линий");
-            factory.Cargo.Add(Ore, DualOreLimit);
-            factory.Cargo.Add(Ice, DualIceLimit);
+            var recipes = new[] { (ceramics, 2), (chemicals, 1) };
+            foreach (var (recipe, lines) in recipes)
+            {
+                int batches = (int)Math.Ceiling((decimal)coverage / recipe.CycleTurns) * lines;
+                foreach (var item in recipe.Inputs.Concat(recipe.Outputs))
+                    Check(factory.Storage.Limit(item.Key) == batches * item.Quantity, $"Неверный лимит {item.Key}");
+                foreach (var input in recipe.Inputs) factory.Cargo.Add(input.Key, batches * input.Quantity);
+            }
             var system = Reload(new StarSys { Stations = new[] { factory } }, 0);
             int turn = 0;
-            Advance(system, ref turn, WarehouseTestCycles * ceramics.CycleTurns);
+            Advance(system, ref turn, coverage);
             var stock = system.Stations[0].Storage;
-            Check(stock.GetAmount(Ceramic) == DualCeramicLimit && stock.Used == DualCeramicLimit &&
-                stock.Limit(Ore) == DualOreLimit && stock.Limit(Ice) == DualIceLimit, "Склад фабрики не выдержал 200 циклов");
+            foreach (var (recipe, lines) in recipes)
+            {
+                var output = recipe.Outputs.Single();
+                Check(stock.GetAmount(output.Key) == coverage / recipe.CycleTurns * lines * output.Quantity,
+                    $"Линии {recipe.Key} остановились до конца расчётного срока");
+            }
+            int lastCeramicsTurn = (int)Math.Ceiling((decimal)coverage / ceramics.CycleTurns) * ceramics.CycleTurns;
+            Advance(system, ref turn, lastCeramicsTurn - turn);
+            Check(stock.GetAmount(Ceramic) == stock.Limit(Ceramic) && stock.GetAmount(Ore) == 0 && stock.GetAmount(Ice) == 0,
+                "Склад двух линий керамики не обеспечил последнюю целую партию");
 
             // При чистоте 50 % у шахты разные основания для списания металлов и текстиля.
             var ore = CATALOG.Recipes.Single(r => r.Key == "extract_minerals");
@@ -207,11 +223,20 @@ namespace _Project.Scripts.Editor
                 "Привязка контрольной шахты");
             mine = system.Stations[0]; // После привязки индекс планеты записан в экземпляр системы.
             plan.Apply(mine.Storage);
-            Check(mine.Storage.Limit(Goods("refined_metals")) == MineMetalLimit &&
-                mine.Storage.Limit(Goods("textiles")) == MineTextileLimit && mine.Storage.Limit(Ore) == MineMineralLimit,
-                "Неверная вместимость складов шахты");
+            int mineCycles = (int)Math.Ceiling((decimal)coverage / ore.CycleTurns);
+            int raw = mineCycles * ore.Outputs[0].Quantity;
+            double expectedYield = raw * (double)OrePurity;
+            int outputLimit = (int)Math.Ceiling(expectedYield);
+            Check(mine.Storage.Limit(Ore) == outputLimit, "Неверный лимит добываемого сырья");
+            for (int i = 0; i < ore.Inputs.Length; i++)
+            {
+                var input = ore.Inputs[i];
+                var rate = ore.InputRates[i];
+                int required = rate.Required(input.Quantity, 0, rate.ByOutput ? outputLimit : raw, 0f);
+                Check(mine.Storage.Limit(input.Key) == required, $"Неверный лимит {input.Key} на шахте");
+            }
             turn = 0;
-            int turns = WarehouseTestCycles * ore.CycleTurns;
+            int turns = mineCycles * ore.CycleTurns;
             var textile = Goods("textiles");
             mine.Cargo.Add(textile, mine.Storage.Limit(textile));
             bool rejected = false;
@@ -220,10 +245,10 @@ namespace _Project.Scripts.Editor
             Check(rejected && mine.Storage.GetAmount(Goods("refined_metals")) == 0,
                 "При отказе во втором материале шахте зачислили первый");
             mine.Cargo.Remove(textile, mine.Cargo.GetAmount(textile));
-            StationTickService.InitializeExtraction(system, mine, slot, turns, 0);
+            StationTickService.InitializeExtraction(system, mine, slot, int.MaxValue, 0);
             Advance(system, ref turn, turns);
-            Check(mine.Storage.GetAmount(Ore) == MineMineralLimit && mine.Storage.Used == MineMineralLimit,
-                "Склад шахты не выдержал 200 циклов");
+            Check(mine.Storage.GetAmount(Ore) == (int)Math.Floor(expectedYield) && Line(mine, slot).ProcessedUnits == raw &&
+                Line(mine, slot).Remainder == expectedYield - Math.Floor(expectedYield), "Шахта потеряла часть расчётного выпуска");
         }
 
         private static void VerifyMiningBalance()
@@ -250,8 +275,9 @@ namespace _Project.Scripts.Editor
                     var system = MineSystem(ore, 3, SupplyReferenceAvailability);
                     var mine = system.Stations.Single();
                     var lines = mine.Modules.Select(m => m.State).OfType<IndustryModuleState>().ToArray();
-                    int start = Math.Min(IndustryTradeConstants.StorageCycles, IndustryTradeConstants.InitialStockTurns / duration);
-                    int cycles = (int)Math.Min(IndustryTradeConstants.StorageCycles, (long)start + IndustryTradeConstants.InitialMineInputTurns / duration);
+                    int capacity = (int)Math.Ceiling((decimal)IndustryTradeConstants.WareStorageCoverageTurns / duration);
+                    int start = Math.Min(capacity, IndustryTradeConstants.InitialStockTurns / duration);
+                    int cycles = (int)Math.Min(capacity, (long)start + IndustryTradeConstants.InitialMineInputTurns / duration);
                     int raw = ore.Outputs[0].Quantity;
                     double yieldPerCycle = raw * system.PlanetSysArr[0].Planet.ResourceDeposits[0].ResourcePurity;
                     Check(lines.Length == 3 && lines.All(l => l.ProcessedUnits == (long)start * raw), "Стартовый выпуск трёх линий");
@@ -279,22 +305,27 @@ namespace _Project.Scripts.Editor
             finally { ore.CycleTurns = original; }
 
             var carbon = CATALOG.Recipes.Single(r => r.Key == "extract_inorganic_carbon");
-            foreach (int count in new[] { 1, 2 })
+            original = carbon.CycleTurns;
+            try
             {
-                var system = MineSystem(carbon, count, 0.95f);
-                var mine = system.Stations.Single();
-                var material = carbon.Inputs[0].Key;
-                mine.Cargo.SetAmount(material, 0);
-                StationTradePlanner.Refresh(system);
-                var needs = StationTradePlanner.SupplyNeeds(mine, StationTradePlanner.MarketFor(mine));
-                var source = system.PlanetSysArr[0].Planet.ResourceDeposits[0];
-                int normalStock = ProductionStoragePlan.Input(carbon, 0, IndustryTradeConstants.StorageCycles,
-                    ProductionStoragePlan.Extracted(carbon, source.ResourcePurity, IndustryTradeConstants.StorageCycles), source.Availability);
-                int batch = ProductionStoragePlan.Input(carbon, 0, 1, Math.Max(1, ProductionStoragePlan.Extracted(carbon, source.ResourcePurity, 1)), source.Availability);
-                int expectedLimit = Math.Max(count * normalStock, ProductionStoragePlan.MinimumInputCapacity(batch));
-                Check(mine.Storage.Limit(material) == expectedLimit && needs != null &&
-                    needs.TryGetValue(material, out var need) && need.Amount >= batch, "Шахта не заказывает вход с пустого склада");
+                // Один цикл чертежа длиннее расчётного срока. Для закупки одной единицы нужен лимит две.
+                carbon.CycleTurns = IndustryTradeConstants.WareStorageCoverageTurns + 1;
+                foreach (int count in new[] { 1, 2 })
+                {
+                    var system = MineSystem(carbon, count, 0.95f);
+                    var mine = system.Stations.Single();
+                    var source = system.PlanetSysArr[0].Planet.ResourceDeposits[0];
+                    var output = carbon.Outputs.Single();
+                    int batchOutput = (int)Math.Ceiling(output.Quantity * (double)source.ResourcePurity);
+                    Check(mine.Storage.Limit(output.Key) == count * batchOutput, "Для длинного цикла чертежа нужна одна партия на линию");
+                    var material = carbon.Inputs[0].Key;
+                    StationTradePlanner.Refresh(system);
+                    var needs = StationTradePlanner.SupplyNeeds(mine, StationTradePlanner.MarketFor(mine));
+                    Check(mine.Storage.Limit(material) == 2 && needs != null &&
+                        needs.TryGetValue(material, out var need) && need.Amount >= 1, "Шахта не заказывает вход с пустого склада");
+                }
             }
+            finally { carbon.CycleTurns = original; }
         }
 
         private static void VerifySmallInputStore()

@@ -161,8 +161,9 @@ namespace _Project.Scripts.Editor
             int horizon = IndustryTradeConstants.InitialMineInputTurns;
             foreach (var (_, recipe) in mines)
             {
-                int initial = Math.Min(IndustryTradeConstants.StorageCycles, IndustryTradeConstants.InitialStockTurns / recipe.CycleTurns);
-                horizon = (int)Math.Min(horizon, (long)(IndustryTradeConstants.StorageCycles - initial) * recipe.CycleTurns);
+                int capacity = ProductionStoragePlan.CoverageCycles(recipe);
+                int initial = Math.Min(capacity, IndustryTradeConstants.InitialStockTurns / recipe.CycleTurns);
+                horizon = (int)Math.Min(horizon, (long)(capacity - initial) * recipe.CycleTurns);
             }
             for (int turn = start; turn <= end; turn++)
             {
@@ -170,7 +171,7 @@ namespace _Project.Scripts.Editor
                 if (turn != horizon) continue;
                 foreach (var (line, recipe) in mines)
                 {
-                    int initial = Math.Min(IndustryTradeConstants.StorageCycles, IndustryTradeConstants.InitialStockTurns / recipe.CycleTurns);
+                    int initial = Math.Min(ProductionStoragePlan.CoverageCycles(recipe), IndustryTradeConstants.InitialStockTurns / recipe.CycleTurns);
                     long cycles = initial + (long)(turn / recipe.CycleTurns);
                     if (line.ProcessedUnits != cycles * recipe.Outputs[0].Quantity)
                         throw new InvalidOperationException($"Остановка {recipe.Key} на общем складе в системе {system.Uid.Id}, ход {turn}");
@@ -249,7 +250,7 @@ namespace _Project.Scripts.Editor
             plan.Apply(mine.Storage);
             StationTickService.InitializeExtraction(test, mine, slot, turns, 0);
             var initial = mine.Cargo.Stock.ToDictionary(p => p.Key, p => p.Value);
-            int observed = (int)Math.Min(turns, (long)IndustryTradeConstants.StorageCycles * recipe.CycleTurns);
+            int observed = (int)Math.Min(turns, (long)ProductionStoragePlan.CoverageCycles(recipe) * recipe.CycleTurns);
             for (int turn = 1; turn <= observed; turn++) StationTickService.TickTurn(test, turn);
             if (line.ProcessedUnits != (long)(observed / recipe.CycleTurns) * product.Quantity)
                 throw new InvalidOperationException($"Остановка {recipe.Key}: обработано {line.ProcessedUnits}, " +

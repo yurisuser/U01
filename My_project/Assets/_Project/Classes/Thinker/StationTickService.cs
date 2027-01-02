@@ -110,9 +110,10 @@ namespace _Project.Scripts.Thinker
             var source = StationIndustry.Deposit(system, station, state.DepositId, state.ResourceId)
                 ?? throw new InvalidOperationException($"Нет месторождения для {recipe.Key}");
             float purity = source.ResourcePurity;
-            // Каждой линии отведён склад на StorageCycles. Сначала учитываем её стартовый выпуск.
-            int initialCycles = Math.Min(productionTurns / recipe.CycleTurns, IndustryTradeConstants.StorageCycles);
-            int cycles = initialCycles + Math.Min(inputTurns / recipe.CycleTurns, IndustryTradeConstants.StorageCycles - initialCycles);
+            // Сначала учитываем завершённые циклы чертежа для стартового выпуска, затем запас на добычу.
+            int capacityCycles = ProductionStoragePlan.CoverageCycles(recipe);
+            int initialCycles = Math.Min(productionTurns / recipe.CycleTurns, capacityCycles);
+            int cycles = initialCycles + Math.Min(inputTurns / recipe.CycleTurns, capacityCycles - initialCycles);
             int product = ProductionStoragePlan.Extracted(recipe, purity, cycles);
             Span<ItemStack> materials = stackalloc ItemStack[recipe.Inputs?.Length ?? 0];
             for (int i = 0; i < materials.Length; i++)

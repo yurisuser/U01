@@ -21,10 +21,14 @@ namespace _Project.Scripts.Thinker
 
         private readonly Dictionary<ECargoType, Dictionary<ItemKey, StockAllowance>> _limits = new();
 
+        // Запас покрывает общий срок в ходах игры, включая последний неполный цикл чертежа.
+        internal static int CoverageCycles(Recipe recipe) =>
+            1 + (IndustryTradeConstants.WareStorageCoverageTurns - 1) / recipe.CycleTurns;
+
         // Для каждой линии учитываем одновременно запас сырья и место для вывоза продукции.
         public void AddLine(Recipe recipe, ResourceDeposit? source = null)
         {
-            int cycles = IndustryTradeConstants.StorageCycles;
+            int cycles = CoverageCycles(recipe);
             if (recipe.Type == ERecipeType.Extraction && !source.HasValue)
                 throw new ArgumentException("Для расчёта склада шахты нужно месторождение");
             var deposit = source.GetValueOrDefault();
