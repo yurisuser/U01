@@ -50,6 +50,11 @@ namespace _Project.Scripts.Editor
             VerifyArrivalPrice(ReducedPrice, ChainPlayerBudget);
             VerifyArrivalPrice(RaisedPrice, ChainPlayerBudget);
             VerifyArrivalPrice(RaisedPrice, DispatchPrice * SupplyHold);
+            int price = 100 * EconomyConstants.CentsPerCredit;
+            foreach (int balance in new[] { 0, price - 1, price * (SupplyHold - 1), price * SupplyHold })
+                VerifyAffordablePurchase(balance, price);
+            VerifyAffordablePurchase(price * (SupplyHold - 1), price, sameOwner: true);
+            VerifyAffordableSupplier(price);
             foreach (bool player in new[] { true, false })
                 foreach (int fleet in new[] { 1, 2 })
                     foreach (int local in new[] { 0, -1 })
@@ -1111,6 +1116,50 @@ namespace _Project.Scripts.Editor
             world.Systems[2].links = new[] { 1, 3, 0 };
             var rerouted = Step(world, 0).Systems[SupplyEdgeJumps].State.Ships.Single();
             Check(rerouted.Work.Mission.Order.TargetId == ports[2].Uid.Id, "Короткий путь к поставщику не учтён");
+        }
+
+        private static void VerifyAffordableSupplier(int price)
+        {
+            var world = MarketWorld(price, (long)price * SupplyHold, price, price * 9 / 10);
+            var ports = world.Systems[0].Stations;
+            Market(ports[2]).OrdersSell[Ore] = new OrderSell { Key = Ore, Price = price * 9 / 10, Amount = SupplyHold - 1 };
+            world.InitializeStationContacts();
+            var full = Step(world, 0).Systems[0].State.Ships.Single().Work.Mission.Order;
+            ports[0].Owner.Money -= price;
+            var partial = Step(world, 0).Systems[0].State.Ships.Single().Work.Mission.Order;
+            Check(full.TargetId == ports[1].Uid.Id && full.Amount == SupplyHold &&
+                partial.TargetId == ports[2].Uid.Id && partial.Amount == SupplyHold - 1,
+                "Станция сравнила предложения до ограничения партии по бюджету");
+        }
+
+        private static void VerifyAffordablePurchase(int budget, int price, bool sameOwner = false)
+        {
+            int expected = Math.Min(SupplyHold, budget / price);
+            var world = MarketWorld(price, budget, price);
+            if (sameOwner) world.Systems[0].Stations[1].Owner = world.Systems[0].Stations[0].Owner;
+            world.InitializeStationContacts();
+            world = Step(world, 0);
+            var home = world.Systems[0].Stations[0];
+            Check(home.Owner.Money == budget, "Выдача поручения изменила баланс владельца");
+            if (expected == 0)
+            {
+                Check(Berth(home).DockedShips.Single().Work.Mission.Order.Type == EOrderType.None,
+                    "Снабженец вылетел без денег на одну единицу");
+                return;
+            }
+            Check(world.Systems[0].State.Ships.Single().Work.Mission.Order.Amount == expected, "Объём закупки сверх бюджета");
+            for (int i = 0; i < VerificationConsts.ShortRunTurns; i++)
+            {
+                world = Step(world, 0);
+                var stations = world.Systems[0].Stations;
+                var ship = Berth(stations[1]).DockedShips.SingleOrDefault();
+                if (ship == null) continue;
+                long endingBalance = sameOwner ? budget : budget - (long)expected * price;
+                Check(ship.Cargo.GetAmount(Ore) == expected && stations[1].Cargo.GetAmount(Ore) == SupplyHold - expected &&
+                    stations[0].Owner.Money == endingBalance, "Не оплачена доступная партия");
+                return;
+            }
+            throw new InvalidOperationException("Снабженец не добрался до продавца");
         }
 
         // Смена цены после вылета не переназначает рейс. Платёж возможен только при наличии денег.

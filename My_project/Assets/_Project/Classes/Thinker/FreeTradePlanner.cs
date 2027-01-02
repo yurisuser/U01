@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using _Project.CONST;
 using _Project.Items;
+using _Project.Trade;
 using _Project.Scripts.Const;
 using _Project.Scripts.Ships;
 using _Project.Scripts.Stations;
@@ -63,7 +64,7 @@ namespace _Project.Scripts.Thinker
             foreach (var (area, seller, offer) in sellers)
             {
                 if (!buyers.TryGetValue(offer.Key, out var bids)) continue;
-                int available = (int)Math.Min(Math.Min(free, offer.Amount), ship.Owner.Money / offer.Price);
+                int available = Credits.AffordableQuantity(ship.Owner.Money, offer.Price, Math.Min(free, offer.Amount));
                 if (available <= 0) continue;
                 long outbound = index.DockOf(ship) == seller.Uid.Id ? 0 :
                     travel.Turns(system, ship.Position, area, seller.Position);

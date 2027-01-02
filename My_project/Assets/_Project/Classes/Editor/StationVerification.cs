@@ -55,6 +55,7 @@ namespace _Project.Scripts.Editor
         {
             VerifyProductionCatalog();
             VerifyStoragePlan();
+            VerifyMiningBalance();
             VerifyAvailabilityCosts();
             VerifyMiningInputs();
         }
@@ -62,6 +63,7 @@ namespace _Project.Scripts.Editor
         private static void VerifyStations()
         {
             VerifyIndustry();
+            VerifySmallInputStore();
             VerifyCreditPrecision();
             VerifyJumpFuelBatch();
             VerifyFrame();
@@ -210,10 +212,117 @@ namespace _Project.Scripts.Editor
                 "Неверная вместимость складов шахты");
             turn = 0;
             int turns = WarehouseTestCycles * ore.CycleTurns;
+            var textile = Goods("textiles");
+            mine.Cargo.Add(textile, mine.Storage.Limit(textile));
+            bool rejected = false;
+            try { StationTickService.InitializeExtraction(system, mine, slot, turns, 0); }
+            catch (InvalidOperationException) { rejected = true; }
+            Check(rejected && mine.Storage.GetAmount(Goods("refined_metals")) == 0,
+                "При отказе во втором материале шахте зачислили первый");
+            mine.Cargo.Remove(textile, mine.Cargo.GetAmount(textile));
             StationTickService.InitializeExtraction(system, mine, slot, turns, 0);
             Advance(system, ref turn, turns);
             Check(mine.Storage.GetAmount(Ore) == MineMineralLimit && mine.Storage.Used == MineMineralLimit,
                 "Склад шахты не выдержал 200 циклов");
+        }
+
+        private static void VerifyMiningBalance()
+        {
+            StarSys MineSystem(Recipe recipe, int count, float availability)
+            {
+                var body = MiningSite();
+                ref var deposit = ref body.Planet.ResourceDeposits[0];
+                deposit.Availability = availability;
+                deposit.Abundance = 1f;
+                deposit.ResourceId = recipe.Outputs[0].Id;
+                var system = new StarSys { OwnerFrac = Port(1, false).Owner, PlanetSysArr = new[] { body } };
+                StationSectorSeeder.PlaceMine(ref system, 0, -1, Enumerable.Repeat(deposit, count).ToList());
+                return system;
+            }
+
+            var ore = CATALOG.Recipes.Single(r => r.Key == "extract_minerals");
+            int original = ore.CycleTurns;
+            try
+            {
+                foreach (int duration in new[] { 3, 2 })
+                {
+                    ore.CycleTurns = duration;
+                    var system = MineSystem(ore, 3, SupplyReferenceAvailability);
+                    var mine = system.Stations.Single();
+                    var lines = mine.Modules.Select(m => m.State).OfType<IndustryModuleState>().ToArray();
+                    int start = Math.Min(IndustryTradeConstants.StorageCycles, IndustryTradeConstants.InitialStockTurns / duration);
+                    int cycles = (int)Math.Min(IndustryTradeConstants.StorageCycles, (long)start + IndustryTradeConstants.InitialMineInputTurns / duration);
+                    int raw = ore.Outputs[0].Quantity;
+                    double yieldPerCycle = raw * system.PlanetSysArr[0].Planet.ResourceDeposits[0].ResourcePurity;
+                    Check(lines.Length == 3 && lines.All(l => l.ProcessedUnits == (long)start * raw), "Стартовый выпуск трёх линий");
+                    for (int i = 0; i < ore.Inputs.Length; i++)
+                    {
+                        var input = ore.Inputs[i];
+                        int planned = ProductionStoragePlan.Input(ore, i, cycles, (int)Math.Ceiling(yieldPerCycle * cycles), SupplyReferenceAvailability);
+                        int processed = ProductionStoragePlan.Input(ore, i, start, (int)Math.Floor(yieldPerCycle * start), SupplyReferenceAvailability);
+                        int remaining = planned - processed;
+                        Check(mine.Storage.GetAmount(input.Key) == 3 * remaining,
+                            $"Начальный остаток {input.Key} у трёх линий {ore.Key}, цикл {duration}");
+                    }
+                    int turn = 0;
+                    Advance(system, ref turn, (cycles - start) * duration);
+                    Check(lines.All(l => l.ProcessedUnits == (long)cycles * ore.Outputs[0].Quantity),
+                        $"Шахте не хватило общего запаса на {cycles} циклов");
+                    if (lines.All(l => Math.Floor(yieldPerCycle + l.Remainder) > mine.Storage.FreeFor(Ore)))
+                    {
+                        Advance(system, ref turn, duration);
+                        Check(lines.All(l => l.ProcessedUnits == (long)cycles * raw),
+                            "Шахта превысила проектный запас после его исчерпания");
+                    }
+                }
+            }
+            finally { ore.CycleTurns = original; }
+
+            var carbon = CATALOG.Recipes.Single(r => r.Key == "extract_inorganic_carbon");
+            foreach (int count in new[] { 1, 2 })
+            {
+                var system = MineSystem(carbon, count, 0.95f);
+                var mine = system.Stations.Single();
+                var material = carbon.Inputs[0].Key;
+                mine.Cargo.SetAmount(material, 0);
+                StationTradePlanner.Refresh(system);
+                var needs = StationTradePlanner.SupplyNeeds(mine, StationTradePlanner.MarketFor(mine));
+                var source = system.PlanetSysArr[0].Planet.ResourceDeposits[0];
+                int normalStock = ProductionStoragePlan.Input(carbon, 0, IndustryTradeConstants.StorageCycles,
+                    ProductionStoragePlan.Extracted(carbon, source.ResourcePurity, IndustryTradeConstants.StorageCycles), source.Availability);
+                int batch = ProductionStoragePlan.Input(carbon, 0, 1, Math.Max(1, ProductionStoragePlan.Extracted(carbon, source.ResourcePurity, 1)), source.Availability);
+                int expectedLimit = Math.Max(count * normalStock, ProductionStoragePlan.MinimumInputCapacity(batch));
+                Check(mine.Storage.Limit(material) == expectedLimit && needs != null &&
+                    needs.TryGetValue(material, out var need) && need.Amount >= batch, "Шахта не заказывает вход с пустого склада");
+            }
+        }
+
+        private static void VerifySmallInputStore()
+        {
+            // Фиксированная партия проверяет границу 19/20 независимо от баланса каталога.
+            var ceramics = TestRecipe(new Recipe { Type = ERecipeType.Manufacturing, CycleTurns = 3,
+                Inputs = new[] { new ItemStack(Ore, 15), new ItemStack(Ice, 10) }, Outputs = new[] { new ItemStack(Ceramic, 10) } });
+            Check(ProductionStoragePlan.MinimumInputCapacity(15) == 20, "Минимум для партии 15");
+            foreach (int limit in new[] { 19, 20 })
+            {
+                var home = Port(1, false, Store(ECargoType.Solid, 3 * limit), Module(EStationModuleType.Trade),
+                    Module(EStationModuleType.Industry));
+                Check(StationIndustry.TryAssignRecipe(home, LineSlot(home), ceramics), "Назначение контрольной партии");
+                var system = new StarSys { Stations = new[] { home } };
+                home.Cargo.Add(Ore, 14);
+                home.Cargo.Add(Ice, 10);
+                bool compatible = true;
+                try { GalaxyEconomyVerification.VerifyInputCapacities(system); }
+                catch (InvalidOperationException) { compatible = false; }
+                Check(compatible == (limit == 20), "Проверка баланса пропустила неверный лимит сырья");
+                StationTradePlanner.Refresh(system);
+                var needs = StationTradePlanner.SupplyNeeds(home, StationTradePlanner.MarketFor(home));
+                int amount = needs != null && needs.TryGetValue(Ore, out var need) ? need.Amount : 0;
+                Check(amount == (compatible ? 2 : 0), "Проверка склада расходится с решением о закупке");
+                home.Cargo.Add(Ore, amount);
+                for (int turn = 1; turn <= ceramics.CycleTurns; turn++) StationTickService.TickTurn(system, turn);
+                Check(home.Cargo.GetAmount(Ceramic) == (compatible ? 10 : 0), "Проверка склада расходится с выпуском керамики");
+            }
         }
 
         private static void VerifyProductionCatalog()

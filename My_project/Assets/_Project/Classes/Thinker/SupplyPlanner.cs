@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using _Project.CONST;
 using _Project.Items;
+using _Project.Trade;
 using _Project.Scripts.Ships;
 using _Project.Scripts.Stations;
 
@@ -111,6 +112,7 @@ namespace _Project.Scripts.Thinker
                     int limit = market.OrdersBuy[key].Price;
                     if (sale.Price > limit) continue;
                     int amount = forecast.PurchaseAmount(id, key, sale.Amount, request.Value.Space, capacity);
+                    amount = Credits.AffordableQuantity(ship.Owner?.Money ?? 0, sale.Price, amount);
                     if (amount <= 0) continue;
                     if (turns == 0)
                     {

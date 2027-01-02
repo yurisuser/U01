@@ -110,17 +110,19 @@ namespace _Project.Scripts.Thinker
             var source = StationIndustry.Deposit(system, station, state.DepositId, state.ResourceId)
                 ?? throw new InvalidOperationException($"Нет месторождения для {recipe.Key}");
             float purity = source.ResourcePurity;
-            int initialCycles = productionTurns / recipe.CycleTurns;
-            int cycles = initialCycles + inputTurns / recipe.CycleTurns;
+            // Каждой линии отведён склад на StorageCycles. Сначала учитываем её стартовый выпуск.
+            int initialCycles = Math.Min(productionTurns / recipe.CycleTurns, IndustryTradeConstants.StorageCycles);
+            int cycles = initialCycles + Math.Min(inputTurns / recipe.CycleTurns, IndustryTradeConstants.StorageCycles - initialCycles);
             int product = ProductionStoragePlan.Extracted(recipe, purity, cycles);
-            for (int i = 0; i < (recipe.Inputs?.Length ?? 0); i++)
+            Span<ItemStack> materials = stackalloc ItemStack[recipe.Inputs?.Length ?? 0];
+            for (int i = 0; i < materials.Length; i++)
             {
-                var input = recipe.Inputs[i];
                 int amount = ProductionStoragePlan.Input(recipe, i, cycles, product, source.Availability);
-                if (!storage.CanAdd(input.Key, amount))
-                    throw new InvalidOperationException($"Нет места для начальных материалов {recipe.Key}");
-                storage.Add(input.Key, amount);
+                materials[i] = new ItemStack(recipe.Inputs[i].Key, amount);
             }
+            if (!MissingSpace(storage, ReadOnlySpan<ItemStack>.Empty, materials).IsEmpty)
+                throw new InvalidOperationException($"Нет места для начальных материалов {recipe.Key}");
+            foreach (var material in materials) storage.Add(material.Key, material.Quantity);
             for (int i = 0; i < initialCycles; i++)
             {
                 state.ProductionProgressTurns = recipe.CycleTurns;

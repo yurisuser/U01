@@ -39,8 +39,8 @@ namespace _Project.Scripts.Editor
                 foreach (var system in galaxy)
                 {
                     if (system.Stations == null) continue;
-                    for (int turn = 1; turn <= VerificationConsts.EconomyProductionTurns; turn++)
-                        StationTickService.TickTurn(system, turn);
+                    VerifyInputCapacities(system);
+                    AdvanceGeneratedStores(system, 0, VerificationConsts.EconomyProductionTurns);
                     StationTradePlanner.Refresh(system);
                 }
 
@@ -75,7 +75,10 @@ namespace _Project.Scripts.Editor
                         $"bids={markets.Sum(m => m.OrdersBuy.Count)} offers={markets.Sum(m => m.OrdersSell.Count)} " +
                         $"deposits={Vector(id => deposits[id].Count())} net={Vector(NetOutput)}");
                 }
-                VerifyGeneratedStores(galaxy, sample);
+                int mines = galaxy.Where(s => s.Stations != null).Sum(s => AdvanceGeneratedStores(s,
+                    VerificationConsts.EconomyProductionTurns, IndustryTradeConstants.InitialMineInputTurns));
+                if (mines == 0) throw new InvalidOperationException("На карте нет действующих шахт");
+                Debug.Log($"ECON_STORES sample={sample} lines={mines} turns={IndustryTradeConstants.InitialMineInputTurns}");
             }
             Debug.Log("ECONOMY_VERIFICATION_PASS");
         }
@@ -118,31 +121,62 @@ namespace _Project.Scripts.Editor
             Debug.Log(FormattableString.Invariant($"ECON_DEPOSITS sample={sample} count={rows.Length} pa={pa:F5} pb={pb:F5} ab={ab:F5} poorEasy={poor} richHard={rich} rare={rare} belowStep={belowStep} modules={rows.Sum(d => d.MiningModuleLimit)} maxModules={rows.Max(d => d.MiningModuleLimit)}"));
         }
 
-        // После основных замеров доводим общие склады реальных станций до конца стартового периода.
-        private static void VerifyGeneratedStores(StarSys[] galaxy, int sample)
+        // Сверяем фактические доли склада после генерации с условиями отправки снабженцев.
+        internal static void VerifyInputCapacities(StarSys system)
         {
-            int lines = 0;
-            foreach (var system in galaxy)
+            foreach (var station in system.Stations)
             {
-                if (system.Stations == null) continue;
-                for (int turn = VerificationConsts.EconomyProductionTurns + 1; turn <= IndustryTradeConstants.InitialMineInputTurns; turn++)
-                    StationTickService.TickTurn(system, turn);
-
-                foreach (var port in system.Stations)
-                foreach (var module in port.Modules)
+                if (station.Owner?.FractionType == EFractionTypes.Player) continue;
+                foreach (var module in station.Modules)
                 {
-                    if (module.Data is not IndustryModuleData data || !data.MiningCategory.HasValue ||
-                        data.Recipe is not { } recipe) continue;
-                    var state = (IndustryModuleState)module.State;
-                    int cycles = IndustryTradeConstants.InitialMineInputTurns / recipe.CycleTurns +
-                        IndustryTradeConstants.InitialStockTurns / recipe.CycleTurns;
-                    if (state.ProcessedUnits != (long)cycles * recipe.Outputs.Single().Quantity)
-                        throw new InvalidOperationException($"Шахта {port.Uid.Id}, остановка {recipe.Key} на общем складе");
-                    lines++;
+                    if (module.Data is not IndustryModuleData data || data.Recipe is not { } recipe) continue;
+                    ResourceDeposit source = default;
+                    int output = 0;
+                    if (data.MiningCategory.HasValue)
+                    {
+                        var line = (IndustryModuleState)module.State;
+                        source = StationIndustry.Deposit(system, station, line.DepositId, line.ResourceId).Value;
+                        output = Math.Max(1, ProductionStoragePlan.Extracted(recipe, source.ResourcePurity, 1));
+                    }
+                    foreach (var input in Enumerable.Range(0, recipe.Inputs?.Length ?? 0).GroupBy(i => recipe.Inputs[i].Key))
+                    {
+                        int batch = input.Sum(i => ProductionStoragePlan.Input(recipe, i, 1, output, source.Availability));
+                        int limit = station.Storage.Limit(input.Key);
+                        var (target, threshold) = StationTradePlanner.NpcPurchaseLevels(limit);
+                        if (target < batch || threshold < batch - 1)
+                            throw new InvalidOperationException($"Станция {station.Uid.Id}, {recipe.Key}, вход {input.Key}: " +
+                                $"партия {batch}, лимит {limit}, порог {threshold}, цель {target}");
+                    }
                 }
             }
-            if (lines == 0) throw new InvalidOperationException("На карте нет действующих шахт");
-            Debug.Log($"ECON_STORES sample={sample} lines={lines} turns={IndustryTradeConstants.InitialMineInputTurns}");
+        }
+
+        // После исчерпания запаса одной линии остальные могут расходовать её остатки на общем складе.
+        private static int AdvanceGeneratedStores(StarSys system, int start, int end)
+        {
+            var mines = (from station in system.Stations
+                         from module in station.Modules
+                         where module.Data is IndustryModuleData { MiningCategory: not null, Recipe: not null }
+                         select (line: (IndustryModuleState)module.State, recipe: ((IndustryModuleData)module.Data).Recipe)).ToArray();
+            int horizon = IndustryTradeConstants.InitialMineInputTurns;
+            foreach (var (_, recipe) in mines)
+            {
+                int initial = Math.Min(IndustryTradeConstants.StorageCycles, IndustryTradeConstants.InitialStockTurns / recipe.CycleTurns);
+                horizon = (int)Math.Min(horizon, (long)(IndustryTradeConstants.StorageCycles - initial) * recipe.CycleTurns);
+            }
+            for (int turn = start; turn <= end; turn++)
+            {
+                if (turn > start) StationTickService.TickTurn(system, turn);
+                if (turn != horizon) continue;
+                foreach (var (line, recipe) in mines)
+                {
+                    int initial = Math.Min(IndustryTradeConstants.StorageCycles, IndustryTradeConstants.InitialStockTurns / recipe.CycleTurns);
+                    long cycles = initial + (long)(turn / recipe.CycleTurns);
+                    if (line.ProcessedUnits != cycles * recipe.Outputs[0].Quantity)
+                        throw new InvalidOperationException($"Остановка {recipe.Key} на общем складе в системе {system.Uid.Id}, ход {turn}");
+                }
+            }
+            return mines.Length;
         }
 
         // Для каждой действующей шахты берём её месторождение, но пустой отдельный склад.
@@ -215,10 +249,12 @@ namespace _Project.Scripts.Editor
             plan.Apply(mine.Storage);
             StationTickService.InitializeExtraction(test, mine, slot, turns, 0);
             var initial = mine.Cargo.Stock.ToDictionary(p => p.Key, p => p.Value);
-            for (int turn = 1; turn <= turns; turn++) StationTickService.TickTurn(test, turn);
-            if (line.ProcessedUnits != (long)(turns / recipe.CycleTurns) * product.Quantity)
+            int observed = (int)Math.Min(turns, (long)IndustryTradeConstants.StorageCycles * recipe.CycleTurns);
+            for (int turn = 1; turn <= observed; turn++) StationTickService.TickTurn(test, turn);
+            if (line.ProcessedUnits != (long)(observed / recipe.CycleTurns) * product.Quantity)
                 throw new InvalidOperationException($"Остановка {recipe.Key}: обработано {line.ProcessedUnits}, " +
                     $"на складе {mine.Storage.GetAmount(product.Key)} из {mine.Storage.Limit(product.Key)}");
+            for (int turn = observed + 1; turn <= turns; turn++) StationTickService.TickTurn(test, turn);
             long produced = mine.Cargo.GetAmount(product.Key);
             if (line.ProducedUnits != produced) throw new InvalidOperationException($"Потерян выпуск {recipe.Key}");
             for (int i = 0; i < recipe.Inputs.Length; i++)

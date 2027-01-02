@@ -742,6 +742,7 @@ namespace _Project.Scripts.Editor
         private static void VerifyNextAssignment()
         {
             var start = World(200);
+            start.Systems[0].OwnerFrac.Money = 2L * DeliveryQuantity * SalePrice;
             start.Systems[0].State.Ships[0].Work.SupervisorId = 2;
             start.Systems[0].State.Ships[0].Work.Behavior = EShipBehavior.Supply;
             while (start.Turn < 22) start = Step(start, -1);

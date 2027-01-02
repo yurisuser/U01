@@ -127,6 +127,10 @@ namespace _Project.Scripts.Thinker
             return true;
         }
 
+        internal static (int target, int threshold) NpcPurchaseLevels(long limit) =>
+            ((int)(limit * IndustryTradeConstants.NpcPurchasePercent / IndustryTradeConstants.FullPercent),
+             (int)(limit * IndustryTradeConstants.NpcDispatchPercent / IndustryTradeConstants.FullPercent));
+
         // Публичный спрос основан на свободном месте. Прогноз своих доставок составляет SupplyPlanner.
         internal static Dictionary<ItemKey, (int Amount, int UntilLower, int Space)> SupplyNeeds(in Station station, TradeModuleState market)
         {
@@ -140,11 +144,8 @@ namespace _Project.Scripts.Thinker
                 if (bid.Amount <= 0) continue;
                 if (npc)
                 {
-                    long limit = storage.Limit(key);
                     int stock = storage.GetAmount(key);
-                    int target = (int)(limit * IndustryTradeConstants.NpcPurchasePercent / IndustryTradeConstants.FullPercent);
-                    int threshold = (int)(limit * (IndustryTradeConstants.NpcPurchasePercent -
-                        IndustryTradeConstants.NpcPurchaseGapPercent) / IndustryTradeConstants.FullPercent);
+                    var (target, threshold) = NpcPurchaseLevels(storage.Limit(key));
                     if (stock > threshold) continue;
 
                     // При точном совпадении с порогом рейс разрешён. Одна единица сверх него закроет выдачу.

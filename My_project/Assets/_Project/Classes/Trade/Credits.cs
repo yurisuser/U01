@@ -14,6 +14,10 @@ namespace _Project.Trade
             return Math.Max(1, checked((int)Math.Round(cents, MidpointRounding.AwayFromZero)));
         }
 
+        // Планирование по опубликованной цене. Деньги списываются только при исполнении сделки.
+        internal static int AffordableQuantity(long balance, int unitPrice, int maximum) =>
+            balance <= 0 || unitPrice <= 0 || maximum <= 0 ? 0 : (int)Math.Min(maximum, balance / unitPrice);
+
         public static string Format(long cents) =>
             ((decimal)cents / EconomyConstants.CentsPerCredit).ToString("F2");
     }
